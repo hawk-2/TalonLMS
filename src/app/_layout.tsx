@@ -1,0 +1,42 @@
+import { Inter_400Regular, Inter_500Medium, Inter_700Bold } from '@expo-google-fonts/inter';
+import { Manrope_700Bold } from '@expo-google-fonts/manrope';
+import { useFonts } from 'expo-font';
+import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { useColorScheme } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { StoreProvider } from '@/data/store';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  const [loaded, error] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_700Bold,
+    Manrope_700Bold,
+  });
+  // A font failure falls back to the system face; it must not leave the splash screen up.
+  const ready = loaded || !!error;
+
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
+
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <StatusBar style="auto" />
+        <StoreProvider>
+          <Slot />
+        </StoreProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}

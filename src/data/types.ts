@@ -1,0 +1,40 @@
+export type Source = 'Google Classroom' | 'Blackbaud';
+
+export type Due = {
+  /** Local calendar date, YYYY-MM-DD. */
+  date: string;
+  /** Local 24-hour time, HH:MM. Absent when the source gives no time. */
+  time?: string;
+};
+
+export type Assignment = {
+  id: string;
+  title: string;
+  course: string;
+  source: Source;
+  status: 'open' | 'returned';
+  due?: Due;
+  instructions?: string;
+};
+
+export type Announcement = { id: string; course: string; text: string };
+
+export type StudyBlock = {
+  id: string;
+  /** Absent for time that isn't tied to an assignment; `title` names it then. */
+  assignmentId?: string;
+  title?: string;
+  /** Local calendar date, YYYY-MM-DD. */
+  date: string;
+  /** Local 24-hour times, HH:MM. */
+  start: string;
+  end: string;
+};
+
+/** A suggested slot for one assignment. Its length comes from the estimate. */
+export type Proposal = {
+  assignmentId: string;
+  date: string;
+  start: string;
+  note: string;
+};
