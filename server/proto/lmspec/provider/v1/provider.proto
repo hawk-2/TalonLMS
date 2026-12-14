@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package lmspec.provider.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message ProtocolVersion {
+  uint32 major = 1;
+  uint32 minor = 2;
+  uint32 patch = 3;
+}
+
+message Provider {
+  string id = 1;
+  string display_name = 2;
+
+  optional string homepage_url = 3;
+  optional string documentation_url = 4;
+}
+
+message ProviderInstance {
+  string id = 1;
+  string provider_id = 2;
+
+  optional string display_name = 3;
+  optional string base_url = 4;
+  optional string timezone = 5;
+}
+
+message AdapterInfo {
+  string name = 1;
+  string version = 2;
+
+  repeated ProtocolVersion protocol_versions = 3;
+  repeated string conformance_profiles = 4;
+
+  optional string implementation_url = 5;
+}
+
+enum ConnectionStatus {
+  CONNECTION_STATUS_UNSPECIFIED = 0;
+  CONNECTION_STATUS_ACTIVE = 1;
+  CONNECTION_STATUS_EXPIRED = 2;
+  CONNECTION_STATUS_REVOKED = 3;
+  CONNECTION_STATUS_DEGRADED = 4;
+}
+
+message ConnectionInfo {
+  string id = 1;
+
+  ProviderInstance instance = 2;
+  ConnectionStatus status = 3;
+
+  google.protobuf.Timestamp established_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}

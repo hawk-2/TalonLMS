@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package lmspec.academic.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/content.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+message Course {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef organization = 2;
+
+  string title = 3 [(buf.validate.field).string.min_len = 1];
+
+  optional string code = 4;
+  lmspec.common.v1.Content description = 5;
+  optional string subject = 6;
+}

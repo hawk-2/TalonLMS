@@ -80,7 +80,7 @@ export function TimeField({
       <Label>{label}</Label>
       <TextInput
         accessibilityLabel={`${label} time`}
-        value={value}
+        defaultValue={value}
         onChangeText={onChange}
         autoCapitalize="characters"
         autoCorrect={false}

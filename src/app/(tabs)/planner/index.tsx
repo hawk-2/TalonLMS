@@ -3,10 +3,10 @@ import { Fragment, useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AgendaRow } from '@/components/agenda-row';
+import { DataGate, EmptyState } from '@/components/data-states';
 import { PlannerNav, type PlannerView } from '@/components/planner-nav';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen, TextLink } from '@/components/ui';
-import { assignments, DEMO_TODAY, proposals } from '@/data/demo';
 import { planItems } from '@/data/intelligence';
 import { countWord, needsStudyBlock, timeRange } from '@/data/logic';
 import { agendaFor, longDate, weekDays, weekLabel } from '@/data/planner';
@@ -24,8 +24,9 @@ export default function PlannerScreen() {
   const added = Number(params.count ?? 1);
   const view = params.view ?? 'week';
   // Only days in the demo week can be selected; anything else falls back to today.
-  const days = weekDays(DEMO_TODAY);
-  const date = days.some((d) => d.date === params.date) ? params.date! : DEMO_TODAY;
+  const { today } = useStore();
+  const days = weekDays(today);
+  const date = days.some((d) => d.date === params.date) ? params.date! : today;
   // The confirmation is shown once: leaving the screen dismisses it.
   const [seen, setSeen] = useState<string>();
   useFocusEffect(useCallback(() => () => setSeen(params.added), [params.added]));
@@ -33,12 +34,13 @@ export default function PlannerScreen() {
   return (
     <>
       <PlannerNav view={view} date={date} />
+      <DataGate area="planner">
       <Screen>
         <Text variant="title" accessibilityRole="header">
           Planner
         </Text>
         <Text variant="subtitle" color="textMuted">
-          {weekLabel(DEMO_TODAY)}
+          {weekLabel(today)}
         </Text>
         {params.added && params.added !== seen ? (
           <Text variant="label" color="primary" accessibilityLiveRegion="polite">
@@ -47,21 +49,24 @@ export default function PlannerScreen() {
         ) : null}
         {view === 'list' ? <WeekList /> : <Week date={date} />}
       </Screen>
+      </DataGate>
     </>
   );
 }
 
 function Week({ date }: { date: string }) {
   const colors = useColors();
-  const { blocks, estimates } = useStore();
+  const { assignments, blocks, estimates, proposals, today } = useStore();
   const entries = agendaFor(date, blocks, assignments);
   const suggested = planItems(proposals, blocks, estimates, assignments);
-  const waiting = needsStudyBlock(assignments, blocks, DEMO_TODAY);
+  const days = weekDays(today);
+  const emptyWeek = !blocks.some((b) => days.some((d) => d.date === b.date));
+  const waiting = needsStudyBlock(assignments, blocks, today);
 
   return (
     <>
       <View style={styles.days}>
-        {weekDays(DEMO_TODAY).map((d) => {
+        {weekDays(today).map((d) => {
           const selected = d.date === date;
           return (
             <Pressable
@@ -93,11 +98,23 @@ function Week({ date }: { date: string }) {
         ) : (
           <Text color="textMuted">Nothing scheduled.</Text>
         )}
-        <Button
-          label="New study block"
+        {/* An empty week has its own card with this action. */}
+        {emptyWeek ? null : (
+          <Button
+            label="New study block"
+            onPress={() => router.push({ pathname: '/planner/new', params: { date } })}
+          />
+        )}
+      </Card>
+
+      {!emptyWeek ? null : (
+        <EmptyState
+          title="No study blocks scheduled"
+          detail="Your assignment deadlines still appear. Add a study block when you have time to work."
+          action="New study block"
           onPress={() => router.push({ pathname: '/planner/new', params: { date } })}
         />
-      </Card>
+      )}
 
       {waiting.length ? (
         <Card title="Unscheduled work">
@@ -115,7 +132,7 @@ function Week({ date }: { date: string }) {
                       ? router.navigate('/intelligence/review')
                       : router.push({
                           pathname: '/planner/new',
-                          params: { assignment: a.id, date: DEMO_TODAY },
+                          params: { assignment: a.id, date: today },
                         })
                   }
                 />
@@ -129,8 +146,8 @@ function Week({ date }: { date: string }) {
 }
 
 function WeekList() {
-  const { blocks } = useStore();
-  const entries = weekDays(DEMO_TODAY).flatMap((d) => agendaFor(d.date, blocks, assignments));
+  const { assignments, blocks, today } = useStore();
+  const entries = weekDays(today).flatMap((d) => agendaFor(d.date, blocks, assignments));
 
   return (
     <Card>

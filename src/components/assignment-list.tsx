@@ -2,8 +2,8 @@ import { router } from 'expo-router';
 import { Fragment } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { DEMO_TODAY } from '@/data/demo';
 import { dueLabel, isUrgent } from '@/data/logic';
+import { useStore } from '@/data/store';
 import type { Assignment } from '@/data/types';
 import { fonts, space } from '@/theme/tokens';
 
@@ -11,6 +11,7 @@ import { Text } from './text';
 import { Divider } from './ui';
 
 export function AssignmentList({ items }: { items: Assignment[] }) {
+  const { today } = useStore();
   return items.map((item, index) => (
     <Fragment key={item.id}>
       {index > 0 ? <Divider /> : null}
@@ -26,9 +27,9 @@ export function AssignmentList({ items }: { items: Assignment[] }) {
         </View>
         <Text
           variant="meta"
-          color={isUrgent(item, DEMO_TODAY) ? 'error' : 'textMuted'}
+          color={isUrgent(item, today) ? 'error' : 'textMuted'}
           style={styles.due}>
-          {dueLabel(item.due, DEMO_TODAY)}
+          {dueLabel(item.due, today)}
         </Text>
       </Pressable>
     </Fragment>

@@ -11,7 +11,10 @@ export function Screen({ children }: { children: ReactNode }) {
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={styles.screen}>
+      contentContainerStyle={styles.screen}
+      // Keeps fields and their buttons usable while the keyboard is up.
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

@@ -6,7 +6,6 @@ import { IntelligenceNav } from '@/components/intelligence/nav';
 import { slotLabel } from '@/components/intelligence/plan';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen } from '@/components/ui';
-import { assignments, DEMO_TODAY, proposals } from '@/data/demo';
 import { planItems, shortestBreak } from '@/data/intelligence';
 import { saveStamp } from '@/data/planner';
 import { useStore } from '@/data/store';
@@ -15,7 +14,7 @@ import { useColors } from '@/theme/use-colors';
 
 export default function ReviewPlanScreen() {
   const colors = useColors();
-  const { blocks, estimates, addBlock } = useStore();
+  const { assignments, blocks, estimates, addBlock, proposals, today } = useStore();
   const [skipped, setSkipped] = useState<string[]>([]);
   const items = planItems(proposals, blocks, estimates, assignments);
   const fresh = items.filter((i) => i.status === 'new');
@@ -43,7 +42,7 @@ export default function ReviewPlanScreen() {
       pathname: '/planner',
       params: {
         view: 'week',
-        date: DEMO_TODAY,
+        date: today,
         added: saveStamp(),
         count: String(chosen.length),
       },

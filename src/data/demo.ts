@@ -8,8 +8,10 @@ export const assignments: Assignment[] = [
     id: 'lab-report',
     title: 'Lab report: energy transfer',
     course: 'Physics',
-    source: 'Google Classroom',
+    source: 'Talon native LMS',
     status: 'open',
+    points: 100,
+    resources: ['Energy transfer lab rubric.pdf'],
     due: { date: '2026-12-14', time: '23:59' },
     instructions:
       'Summarize your experiment, include a results table and graph, and explain how the data supports your conclusion.',

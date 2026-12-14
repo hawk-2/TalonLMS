@@ -6,10 +6,9 @@ import { SelectField, TimeField } from '@/components/fields';
 import { PlannerNav } from '@/components/planner-nav';
 import { Text } from '@/components/text';
 import { Button, Screen } from '@/components/ui';
-import { assignments, DEMO_TODAY, proposals } from '@/data/demo';
-import { addMinutes } from '@/data/intelligence';
+import { addMinutes, DEFAULT_ESTIMATE } from '@/data/intelligence';
 import { needsStudyBlock, timeLabel } from '@/data/logic';
-import { blockProblem, longDate, parseTime, saveStamp, weekDays } from '@/data/planner';
+import { blockProblem, freeStart, longDate, parseTime, saveStamp, weekDays } from '@/data/planner';
 import { useStore } from '@/data/store';
 import { space } from '@/theme/tokens';
 
@@ -20,22 +19,23 @@ export default function NewStudyBlockScreen() {
 }
 
 function Form(params: { assignment?: string; date?: string }) {
-  const { blocks, addBlock, estimates } = useStore();
+  const { assignments, blocks, addBlock, estimates, proposals, today } = useStore();
   const open = assignments.filter((a) => a.status === 'open');
-  const days = weekDays(DEMO_TODAY).filter((d) => d.date >= DEMO_TODAY);
+  const days = weekDays(today).filter((d) => d.date >= today);
 
   const first =
     open.find((a) => a.id === params.assignment) ??
-    needsStudyBlock(assignments, blocks, DEMO_TODAY)[0] ??
+    needsStudyBlock(assignments, blocks, today)[0] ??
+    open.find((a) => !blocks.some((b) => b.assignmentId === a.id)) ??
     open[0];
-  const proposal = proposals.find((p) => p.assignmentId === first?.id && p.date >= DEMO_TODAY);
-  const from = proposal?.start ?? '17:00';
-  const slot = { start: from, end: addMinutes(from, estimates[first?.id ?? ''] ?? 40) };
+  const proposal = proposals.find((p) => p.assignmentId === first?.id && p.date >= today);
+  const length = estimates[first?.id ?? ''] ?? DEFAULT_ESTIMATE;
+  const initialDate = days.some((d) => d.date === params.date) ? params.date! : today;
+  const from = freeStart(blocks, initialDate, proposal?.start ?? '17:00', length);
+  const slot = { start: from, end: addMinutes(from, length) };
 
   const [assignmentId, setAssignmentId] = useState(first?.id ?? '');
-  const [date, setDate] = useState(
-    days.some((d) => d.date === params.date) ? params.date! : DEMO_TODAY,
-  );
+  const [date, setDate] = useState(initialDate);
   const [startText, setStartText] = useState(timeLabel(slot.start));
   const [endText, setEndText] = useState(timeLabel(slot.end));
 

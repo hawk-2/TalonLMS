@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package lmspec.provider.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/field_mask.proto";
+import "lmspec/common/v1/identity.proto";
+
+enum SupportLevel {
+  SUPPORT_LEVEL_UNSPECIFIED = 0;
+  SUPPORT_LEVEL_UNSUPPORTED = 1;
+  SUPPORT_LEVEL_PARTIAL = 2;
+  SUPPORT_LEVEL_FULL = 3;
+}
+
+enum AuthorizationStatus {
+  AUTHORIZATION_STATUS_UNSPECIFIED = 0;
+  AUTHORIZATION_STATUS_ALLOWED = 1;
+  AUTHORIZATION_STATUS_DENIED = 2;
+  AUTHORIZATION_STATUS_CONDITIONAL = 3;
+}
+
+enum ConcurrencySupport {
+  CONCURRENCY_SUPPORT_UNSPECIFIED = 0;
+  CONCURRENCY_SUPPORT_NONE = 1;
+  CONCURRENCY_SUPPORT_BEST_EFFORT = 2;
+  CONCURRENCY_SUPPORT_ATOMIC = 3;
+}
+
+message MethodCapability {
+  string method = 1 [(buf.validate.field).string.min_len = 1];
+
+  SupportLevel support = 2;
+  AuthorizationStatus authorization = 3;
+
+  google.protobuf.FieldMask readable_fields = 4;
+  google.protobuf.FieldMask writable_fields = 5;
+  google.protobuf.FieldMask supported_filters = 6;
+
+  optional bool supports_idempotency = 7;
+  ConcurrencySupport concurrency = 8;
+
+  optional uint32 maximum_page_size = 9;
+  optional uint64 maximum_payload_bytes = 10;
+
+  optional string limitation = 11;
+}
+
+message CapabilitySet {
+  lmspec.common.v1.ResourceRef scope = 1;
+
+  repeated MethodCapability methods = 2;
+}

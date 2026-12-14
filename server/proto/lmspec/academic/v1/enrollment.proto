@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package lmspec.academic.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+enum EnrollmentRole {
+  ENROLLMENT_ROLE_UNSPECIFIED = 0;
+  ENROLLMENT_ROLE_STUDENT = 1;
+  ENROLLMENT_ROLE_INSTRUCTOR = 2;
+  ENROLLMENT_ROLE_ASSISTANT = 3;
+  ENROLLMENT_ROLE_OBSERVER = 4;
+  ENROLLMENT_ROLE_ADMINISTRATOR = 5;
+}
+
+enum EnrollmentStatus {
+  ENROLLMENT_STATUS_UNSPECIFIED = 0;
+  ENROLLMENT_STATUS_ACTIVE = 1;
+  ENROLLMENT_STATUS_INVITED = 2;
+  ENROLLMENT_STATUS_WITHDRAWN = 3;
+  ENROLLMENT_STATUS_COMPLETED = 4;
+  ENROLLMENT_STATUS_SUSPENDED = 5;
+}
+
+message Enrollment {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef section = 2 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef user = 3 [(buf.validate.field).required = true];
+
+  repeated EnrollmentRole roles = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+
+  EnrollmentStatus status = 5;
+}

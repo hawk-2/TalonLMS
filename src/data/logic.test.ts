@@ -54,9 +54,9 @@ test('filters', () => {
 
 test('course counts match the design', () => {
   assert.deepEqual(
-    courses(assignments).map((c) => [c.name, c.source, c.count]),
+    courses(assignments).map((c) => [c.name, c.sources.join(' + '), c.count]),
     [
-      ['Physics', 'Google Classroom', 2],
+      ['Physics', 'Talon native LMS + Google Classroom', 2],
       ['Algebra II', 'Blackbaud', 1],
       ['World History', 'Google Classroom', 2],
       ['English', 'Blackbaud', 1],

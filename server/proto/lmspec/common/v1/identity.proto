@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package lmspec.common.v1;
+
+import "buf/validate/validate.proto";
+
+enum ResourceKind {
+  RESOURCE_KIND_UNSPECIFIED = 0;
+  RESOURCE_KIND_ORGANIZATION = 1;
+  RESOURCE_KIND_USER = 2;
+  RESOURCE_KIND_TERM = 3;
+  RESOURCE_KIND_COURSE = 4;
+  RESOURCE_KIND_SECTION = 5;
+  RESOURCE_KIND_ENROLLMENT = 6;
+  RESOURCE_KIND_ASSIGNMENT = 7;
+  RESOURCE_KIND_SUBMISSION = 8;
+  RESOURCE_KIND_ANNOUNCEMENT = 9;
+  RESOURCE_KIND_MATERIAL = 10;
+  RESOURCE_KIND_GRADE = 11;
+  RESOURCE_KIND_RUBRIC = 12;
+  RESOURCE_KIND_DISCUSSION = 13;
+  RESOURCE_KIND_FILE = 14;
+  RESOURCE_KIND_STUDENT_ASSIGNMENT = 15;
+  RESOURCE_KIND_WORKLOAD = 16;
+  RESOURCE_KIND_TOPIC = 17;
+  RESOURCE_KIND_DISCUSSION_POST = 18;
+  RESOURCE_KIND_PERSONAL_TASK = 19;
+}
+
+message ResourceRef {
+  string provider_id = 1 [(buf.validate.field).string.min_len = 1];
+
+  string instance_id = 2 [(buf.validate.field).string.min_len = 1];
+
+  ResourceKind kind = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+
+  string resource_id = 4 [(buf.validate.field).string.min_len = 1];
+}

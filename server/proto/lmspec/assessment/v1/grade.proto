@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package lmspec.assessment.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "lmspec/common/v1/content.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+enum GradeStatus {
+  GRADE_STATUS_UNSPECIFIED = 0;
+  GRADE_STATUS_PENDING = 1;
+  GRADE_STATUS_DRAFT = 2;
+  GRADE_STATUS_PUBLISHED = 3;
+  GRADE_STATUS_EXEMPT = 4;
+  GRADE_STATUS_WITHHELD = 5;
+}
+
+message PointsGrade {
+  double earned = 1;
+  optional double maximum = 2 [(buf.validate.field).double.gte = 0];
+}
+
+message GradeValue {
+  oneof value {
+    PointsGrade points = 1;
+    double percentage = 2;
+    string textual = 3;
+    bool passed = 4;
+  }
+}
+
+message CriterionResult {
+  string criterion_id = 1;
+  optional string level_id = 2;
+
+  GradeValue value = 3;
+  lmspec.common.v1.Content feedback = 4;
+}
+
+message Grade {
+  lmspec.common.v1.ResourceMetadata metadata = 1;
+
+  lmspec.common.v1.ResourceRef student = 2 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef assignment = 3;
+  lmspec.common.v1.ResourceRef submission = 4;
+  lmspec.common.v1.ResourceRef section = 5;
+  lmspec.common.v1.ResourceRef term = 6;
+
+  GradeStatus status = 7;
+  GradeValue value = 8;
+
+  lmspec.common.v1.Content feedback = 9;
+  lmspec.common.v1.ResourceRef grader = 10;
+
+  google.protobuf.Timestamp graded_at = 11;
+  google.protobuf.Timestamp published_at = 12;
+
+  optional bool counted = 13;
+
+  repeated CriterionResult criteria = 14;
+
+  optional string display_value = 15;
+}

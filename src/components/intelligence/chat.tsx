@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
   type ScrollViewInstance,
+  type TextInputInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,8 +21,8 @@ import { useColors } from '@/theme/use-colors';
 
 type Panel = 'thread' | 'sources' | 'history';
 
-// Header plus sub navigation, which sit above this view and offset the keyboard.
-const CHROME_HEIGHT = 101;
+// The header sits outside this view's layout, so the keyboard offset has to add it.
+const HEADER_HEIGHT = 57;
 
 export function Chat({
   messages,
@@ -62,6 +63,8 @@ function Thread({
   const [draft, setDraft] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
   const asked = useRef(false);
+  // The field owns its text. Writing state back into it can drop keystrokes on a busy device.
+  const input = useRef<TextInputInstance>(null);
 
   const send = (text: string) => {
     const question = text.trim();
@@ -69,13 +72,14 @@ function Thread({
     asked.current = true;
     setMessages([...messages, { id: (messages.at(-1)?.id ?? 0) + 1, question, reply: replyFor(question) }]);
     setDraft('');
+    input.current?.clear();
   };
 
   return (
     <KeyboardAvoidingView
       style={[styles.fill, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={insets.top + CHROME_HEIGHT}>
+      keyboardVerticalOffset={insets.top + HEADER_HEIGHT}>
       <ScrollView
         ref={scroll}
         contentContainerStyle={styles.thread}
@@ -136,9 +140,9 @@ function Thread({
             accessibilityLabel="Study question"
             placeholder="Ask a study question…"
             placeholderTextColor={colors.textMuted}
-            value={draft}
+            ref={input}
             onChangeText={setDraft}
-            onSubmitEditing={() => send(draft)}
+            onSubmitEditing={(e) => send(e.nativeEvent.text)}
             returnKeyType="send"
             maxLength={500}
             style={[styles.input, { borderColor: colors.divider, color: colors.text }]}
@@ -169,7 +173,7 @@ function Sources({ onBack }: { onBack: () => void }) {
       <Card>
         <Text variant="item">[1] Lab report: energy transfer</Text>
         <Text variant="meta" color="textMuted">
-          Assignment instructions • Google Classroom
+          Assignment instructions • Talon native LMS
         </Text>
         <TextLink
           label="View assignment"

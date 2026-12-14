@@ -122,3 +122,18 @@ export function agendaFor(date: string, blocks: StudyBlock[], assignments: Assig
 
 /** A fresh value for the "saved" notice, so the same save isn't announced twice. */
 export const saveStamp = () => String(Date.now());
+
+/**
+ * The first quarter hour at or after `from` with room for a block, so the form
+ * doesn't open on a clash. Falls back to `from` when the day is full.
+ */
+export function freeStart(blocks: StudyBlock[], date: string, from: string, length: number) {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const sameDay = blocks.filter((b) => b.date === date);
+  for (let at = minutes(from); at + length <= 22 * 60; at += 15) {
+    if (!sameDay.some((b) => at < minutes(b.end) && at + length > minutes(b.start))) {
+      return `${pad(Math.floor(at / 60))}:${pad(at % 60)}`;
+    }
+  }
+  return from;
+}

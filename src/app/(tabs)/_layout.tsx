@@ -1,8 +1,13 @@
+import { Redirect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 
 import { Header, TabBar } from '@/components/chrome';
+import { useStore } from '@/data/store';
 
 export default function TabsLayout() {
+  const { onboarded } = useStore();
+  if (!onboarded) return <Redirect href="/connect" />;
+
   return (
     <>
       <Header />

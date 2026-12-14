@@ -3,9 +3,9 @@ import { useState } from 'react';
 
 import { AgendaRow } from '@/components/agenda-row';
 import { AssignmentList } from '@/components/assignment-list';
+import { DataGate, StaleNotice } from '@/components/data-states';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen, SubNav, TextLink } from '@/components/ui';
-import { announcements, assignments, DEMO_TODAY } from '@/data/demo';
 import { dateHeading, filterAssignments, needsStudyBlock, todaySummary } from '@/data/logic';
 import { agendaFor } from '@/data/planner';
 import { useStore } from '@/data/store';
@@ -22,24 +22,25 @@ export default function HomeScreen() {
           { value: 'announcements', label: 'Announcements' },
         ]}
       />
-      {view === 'today' ? <Today /> : <Announcements />}
+      <DataGate area="home">{view === 'today' ? <Today /> : <Announcements />}</DataGate>
     </>
   );
 }
 
 function Today() {
-  const upcoming = filterAssignments(assignments, 'upcoming', DEMO_TODAY).slice(0, 3);
-  const { blocks } = useStore();
-  const scheduled = agendaFor(DEMO_TODAY, blocks, assignments).filter((e) => e.kind === 'block');
-  const unscheduled = needsStudyBlock(assignments, blocks, DEMO_TODAY);
+  const { assignments, blocks, today } = useStore();
+  const upcoming = filterAssignments(assignments, 'upcoming', today).slice(0, 3);
+  const scheduled = agendaFor(today, blocks, assignments).filter((e) => e.kind === 'block');
+  const unscheduled = needsStudyBlock(assignments, blocks, today);
 
   return (
     <Screen>
+      <StaleNotice />
       <Text variant="title" accessibilityRole="header">
-        {dateHeading(DEMO_TODAY)}
+        {dateHeading(today)}
       </Text>
       <Text variant="subtitle" color="textMuted">
-        {todaySummary(assignments, DEMO_TODAY)}
+        {todaySummary(assignments, today)}
       </Text>
 
       <Card title="Upcoming assignments">
@@ -74,6 +75,7 @@ function Today() {
 }
 
 function Announcements() {
+  const { announcements } = useStore();
   return (
     <Screen>
       <Text variant="title" accessibilityRole="header">
@@ -82,6 +84,7 @@ function Announcements() {
       <Text variant="subtitle" color="textMuted">
         Updates from your classes
       </Text>
+      {announcements.length ? null : <Text color="textMuted">No announcements.</Text>}
       {announcements.map((a) => (
         <Card key={a.id} title={a.course}>
           <Text color="textMuted">{a.text}</Text>

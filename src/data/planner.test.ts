@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { assignments, DEMO_TODAY, initialBlocks } from './demo.ts';
-import { agendaFor, blockProblem, parseTime, weekDays, weekLabel } from './planner.ts';
+import { agendaFor, blockProblem, freeStart, parseTime, weekDays, weekLabel } from './planner.ts';
 
 const draft = { date: DEMO_TODAY, start: '17:00', end: '17:40' };
 
@@ -66,4 +66,12 @@ test('a day agenda holds blocks and deadlines in time order, unknown times last'
     ],
   );
   assert.deepEqual(agendaFor('2026-12-19', initialBlocks, assignments), []);
+});
+
+test('the suggested start moves past saved blocks', () => {
+  assert.equal(freeStart(initialBlocks, DEMO_TODAY, '17:00', 45), '17:00');
+  // Blocks may touch, so the slot right after the saved one is free.
+  assert.equal(freeStart(initialBlocks, DEMO_TODAY, '16:00', 45), '16:45');
+  const all = [{ id: 'x', title: 'Busy', date: DEMO_TODAY, start: '16:00', end: '23:00' }];
+  assert.equal(freeStart(all, DEMO_TODAY, '16:00', 45), '16:00');
 });

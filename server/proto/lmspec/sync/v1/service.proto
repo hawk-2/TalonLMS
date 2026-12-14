@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package lmspec.sync.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "lmspec/sync/v1/event.proto";
+import "lmspec/sync/v1/snapshot.proto";
+
+service SyncService {
+  rpc BeginSnapshot(BeginSnapshotRequest) returns (BeginSnapshotResponse);
+
+  rpc ReadSnapshot(ReadSnapshotRequest) returns (ReadSnapshotResponse);
+
+  rpc ReleaseSnapshot(ReleaseSnapshotRequest) returns (ReleaseSnapshotResponse);
+
+  rpc PullChanges(PullChangesRequest) returns (PullChangesResponse);
+
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+}
+
+message BeginSnapshotRequest {
+  SyncScope scope = 1;
+
+  ConsistencyLevel minimum_consistency = 2;
+}
+
+message BeginSnapshotResponse {
+  Snapshot snapshot = 1;
+}
+
+message ReadSnapshotRequest {
+  string snapshot_id = 1 [(buf.validate.field).string.min_len = 1];
+
+  optional string page_token = 2;
+  optional uint32 page_size = 3;
+}
+
+message ReadSnapshotResponse {
+  repeated Resource resources = 1;
+
+  optional string next_page_token = 2;
+
+  SyncCheckpoint checkpoint = 3;
+}
+
+message ReleaseSnapshotRequest {
+  string snapshot_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message ReleaseSnapshotResponse {}
+
+message PullChangesRequest {
+  string cursor = 1 [(buf.validate.field).string.min_len = 1];
+
+  optional uint32 maximum_events = 2;
+}
+
+message PullChangesResponse {
+  repeated ResourceChange changes = 1;
+
+  SyncCheckpoint checkpoint = 2;
+
+  bool has_more = 3;
+}
+
+message WatchChangesRequest {
+  string cursor = 1 [(buf.validate.field).string.min_len = 1];
+
+  google.protobuf.Duration heartbeat_interval = 2;
+}
+
+message SyncHeartbeat {
+  SyncCheckpoint checkpoint = 1;
+}
+
+message WatchChangesResponse {
+  oneof payload {
+    PullChangesResponse batch = 1;
+    SyncHeartbeat heartbeat = 2;
+  }
+}

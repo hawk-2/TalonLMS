@@ -1,16 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
 
+import { SubmissionCard } from '@/components/submission-card';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen, SubNav } from '@/components/ui';
-import { assignments, DEMO_TODAY } from '@/data/demo';
 import { dateHeading, dueLabel, isUrgent, timeRange } from '@/data/logic';
-import { useStore } from '@/data/store';
+import { NATIVE_ID, useStore } from '@/data/store';
 
 export default function AssignmentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const item = assignments.find((a) => a.id === id);
   const back = () => router.navigate('/classroom');
-  const { blocks } = useStore();
+  const { assignments, blocks, today, mode } = useStore();
+  const item = assignments.find((a) => a.id === id);
+  const native = mode === 'demo' && id === NATIVE_ID;
   const mine = blocks
     .filter((b) => b.assignmentId === id)
     .sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
@@ -34,21 +35,30 @@ export default function AssignmentScreen() {
             <Text variant="label">
               {item.course} / {item.source}
             </Text>
-            <Text variant="label" color={isUrgent(item, DEMO_TODAY) ? 'error' : 'text'}>
-              {item.due ? `Due ${lowerToday(dueLabel(item.due, DEMO_TODAY))}` : 'No due date'}
+            <Text variant="label" color={isUrgent(item, today) ? 'error' : 'text'}>
+              {item.due ? `Due ${lowerToday(dueLabel(item.due, today))}` : 'No due date'}
+              {item.points ? ` • ${item.points} points` : ''}
             </Text>
-            <Text variant="subtitle" color="textMuted">
-              {item.status === 'returned' ? 'Returned' : 'Not submitted'}
-            </Text>
+            {native ? null : (
+              <Text variant="subtitle" color="textMuted">
+                {item.status === 'returned' ? 'Returned' : 'Not submitted'}
+              </Text>
+            )}
             <Divider />
             <Card title="Instructions">
-              <Text>{item.instructions ?? `No instructions in this demo record.`}</Text>
+              <Text>{item.instructions ?? 'No instructions were provided.'}</Text>
+              {item.resources?.map((name) => (
+                <Text key={name} variant="label">
+                  {name}
+                </Text>
+              ))}
             </Card>
+            {native ? <SubmissionCard /> : null}
             <Card title={mine.length > 1 ? 'Study blocks' : 'Study block'}>
               {mine.length ? (
                 mine.map((b) => (
                   <Text key={b.id} variant="label">
-                    {blockDay(b.date)}, {timeRange(b.start, b.end)}
+                    {b.date === today ? 'Today' : dateHeading(b.date)}, {timeRange(b.start, b.end)}
                   </Text>
                 ))
               ) : (
@@ -60,14 +70,16 @@ export default function AssignmentScreen() {
                 onPress={() =>
                   router.navigate({
                     pathname: '/planner',
-                    params: { date: mine[0]?.date ?? item.due?.date ?? DEMO_TODAY, view: 'week' },
+                    params: { date: mine[0]?.date ?? item.due?.date ?? today, view: 'week' },
                   })
                 }
               />
             </Card>
             <Button label="Back to assignments" outline onPress={back} />
             <Text variant="meta" color="textMuted">
-              Source: {item.source}. Open the original LMS to submit.
+              {native
+                ? 'Demo only. Nothing is uploaded or sent to a teacher.'
+                : `Source: ${item.source}. Open the original LMS to submit.`}
             </Text>
           </>
         ) : (
@@ -82,4 +94,3 @@ export default function AssignmentScreen() {
 }
 
 const lowerToday = (label: string) => label.replace(/^Today/, 'today');
-const blockDay = (date: string) => (date === DEMO_TODAY ? 'Today' : dateHeading(date));

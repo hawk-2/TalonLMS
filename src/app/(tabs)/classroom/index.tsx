@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AssignmentList } from '@/components/assignment-list';
+import { DataGate, EmptyState, StaleNotice } from '@/components/data-states';
 import { Text } from '@/components/text';
 import { Card, Screen, SubNav } from '@/components/ui';
-import { assignments, DEMO_TODAY } from '@/data/demo';
 import { countWord, courses, filterAssignments, plural, type Filter } from '@/data/logic';
+import { useStore } from '@/data/store';
 import { fonts, space } from '@/theme/tokens';
 
 const FILTERS: { value: Filter; label: string }[] = [
@@ -27,24 +28,27 @@ export default function ClassroomScreen() {
           { value: 'courses', label: 'Courses' },
         ]}
       />
-      {view === 'courses' ? <Courses /> : <Assignments />}
+      <DataGate area="classroom">{view === 'courses' ? <Courses /> : <Assignments />}</DataGate>
     </>
   );
 }
 
 function Assignments() {
+  const { assignments, today, mode } = useStore();
   const [filter, setFilter] = useState<Filter>('all');
-  const items = filterAssignments(assignments, filter, DEMO_TODAY);
+  const items = filterAssignments(assignments, filter, today);
   const active = assignments.length;
   const classes = courses(assignments).length;
 
   return (
     <Screen>
+      <StaleNotice />
       <Text variant="title" accessibilityRole="header">
         Classroom
       </Text>
       <Text variant="subtitle" color="textMuted">
-        {countWord(active)} active {plural(active, 'assignment')} across{' '}
+        {countWord(active)} {mode === 'demo' ? 'active ' : ''}
+        {plural(active, 'assignment')} across{' '}
         {countWord(classes).toLowerCase()} {classes === 1 ? 'class' : 'classes'}
       </Text>
       <Card>
@@ -67,15 +71,24 @@ function Assignments() {
         </View>
         {items.length ? (
           <AssignmentList items={items} />
-        ) : (
+        ) : filter === 'upcoming' ? null : (
           <Text color="textMuted">No assignments in this view.</Text>
         )}
       </Card>
+      {filter === 'upcoming' && !items.length ? (
+        <EmptyState
+          title="No upcoming assignments"
+          detail="Returned and undated work may still need attention."
+          action="View all work"
+          onPress={() => setFilter('all')}
+        />
+      ) : null}
     </Screen>
   );
 }
 
 function Courses() {
+  const { assignments } = useStore();
   return (
     <Screen>
       <Text variant="title" accessibilityRole="header">
@@ -87,7 +100,7 @@ function Courses() {
       {courses(assignments).map((c) => (
         <Card key={c.name} title={c.name}>
           <Text variant="meta" color="textMuted">
-            {c.source} · {c.count} {plural(c.count, 'assignment')}
+            {c.sources.join(' and ')} · {c.count} {plural(c.count, 'assignment')}
           </Text>
         </Card>
       ))}

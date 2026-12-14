@@ -17,6 +17,9 @@ export type PlanItem = {
 
 export type ReplyKind = 'study' | 'restricted' | 'unavailable' | 'unknown';
 
+/** Used when nothing says how long a piece of work takes. */
+export const DEFAULT_ESTIMATE = 45;
+
 export function addMinutes(time: string, minutes: number) {
   const [h, m] = time.split(':').map(Number);
   // A block never runs past midnight.
@@ -32,7 +35,7 @@ export function durationLabel(minutes: number) {
 }
 
 export function totalMinutes(proposals: Proposal[], estimates: Estimates) {
-  return proposals.reduce((sum, p) => sum + (estimates[p.assignmentId] ?? 0), 0);
+  return proposals.reduce((sum, p) => sum + (estimates[p.assignmentId] ?? DEFAULT_ESTIMATE), 0);
 }
 
 /**
@@ -59,7 +62,7 @@ export function planItems(
     const draft = {
       date: p.date,
       start: p.start,
-      end: addMinutes(p.start, estimates[p.assignmentId] ?? 30),
+      end: addMinutes(p.start, estimates[p.assignmentId] ?? DEFAULT_ESTIMATE),
     };
     const problem = blockProblem(draft, taken, assignments);
     if (problem) return { ...base, ...draft, status: 'conflict', problem };

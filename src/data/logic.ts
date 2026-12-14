@@ -67,10 +67,11 @@ export function filterAssignments(list: Assignment[], filter: Filter, today: str
 }
 
 export function courses(list: Assignment[]) {
-  const found = new Map<string, { name: string; source: Source; count: number }>();
+  const found = new Map<string, { name: string; sources: Source[]; count: number }>();
   for (const a of list) {
-    const course = found.get(a.course) ?? { name: a.course, source: a.source, count: 0 };
+    const course = found.get(a.course) ?? { name: a.course, sources: [], count: 0 };
     course.count += 1;
+    if (!course.sources.includes(a.source)) course.sources.push(a.source);
     found.set(a.course, course);
   }
   return [...found.values()];

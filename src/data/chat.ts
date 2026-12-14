@@ -24,7 +24,7 @@ export const REPLIES: Record<ReplyKind, Block[]> = {
     { text: 'Explain how uncertainty affects the trend.' },
     { text: '3. Qualify your conclusion', strong: true },
     { text: 'Explain what the evidence supports and its limits.' },
-    { text: '[1] Lab report: energy transfer. Google Classroom, instructions.' },
+    { text: '[1] Lab report: energy transfer. Talon native LMS, instructions.' },
   ],
   restricted: [
     {

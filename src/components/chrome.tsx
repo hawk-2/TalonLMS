@@ -4,6 +4,8 @@ import { Calendar, FileText, House, LayoutDashboard, Settings } from 'lucide-rea
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useStore } from '@/data/store';
+
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
@@ -12,6 +14,7 @@ import { Text } from './text';
 export function Header() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { mode } = useStore();
   return (
     <View
       style={[
@@ -27,12 +30,12 @@ export function Header() {
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Settings, demo mode"
+        accessibilityLabel={mode === 'demo' ? 'Settings, demo mode' : 'Settings'}
         onPress={() => router.navigate('/settings')}
         style={styles.settings}>
         <Settings size={24} color={colors.text} />
         <Text variant="meta" color="textMuted">
-          Demo
+          {mode === 'demo' ? 'Demo' : 'Sources'}
         </Text>
       </Pressable>
     </View>

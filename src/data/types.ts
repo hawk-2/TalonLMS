@@ -1,4 +1,4 @@
-export type Source = 'Google Classroom' | 'Blackbaud';
+export type Source = 'Google Classroom' | 'Blackbaud' | 'Talon native LMS';
 
 export type Due = {
   /** Local calendar date, YYYY-MM-DD. */
@@ -12,7 +12,9 @@ export type Assignment = {
   title: string;
   course: string;
   source: Source;
-  status: 'open' | 'returned';
+  status: 'open' | 'submitted' | 'returned';
+  points?: number;
+  resources?: string[];
   due?: Due;
   instructions?: string;
 };

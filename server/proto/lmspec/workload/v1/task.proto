@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package lmspec.workload.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+import "lmspec/workload/v1/estimate.proto";
+
+enum WorkItemStatus {
+  WORK_ITEM_STATUS_UNSPECIFIED = 0;
+  WORK_ITEM_STATUS_PENDING = 1;
+  WORK_ITEM_STATUS_IN_PROGRESS = 2;
+  WORK_ITEM_STATUS_COMPLETED = 3;
+  WORK_ITEM_STATUS_SKIPPED = 4;
+}
+
+enum CognitiveDemand {
+  COGNITIVE_DEMAND_UNSPECIFIED = 0;
+  COGNITIVE_DEMAND_LOW = 1;
+  COGNITIVE_DEMAND_MEDIUM = 2;
+  COGNITIVE_DEMAND_HIGH = 3;
+}
+
+message WorkItem {
+  string id = 1 [(buf.validate.field).string.min_len = 1];
+
+  string title = 2;
+  optional string description = 3;
+
+  EffortEstimate effort = 4;
+
+  repeated string dependency_ids = 5;
+
+  optional bool splittable = 6;
+  google.protobuf.Duration minimum_session = 7;
+
+  CognitiveDemand cognitive_demand = 8;
+
+  WorkItemStatus status = 9;
+
+  google.protobuf.Duration actual_effort = 10;
+  google.protobuf.Timestamp completed_at = 11;
+}
+
+message Workload {
+  lmspec.common.v1.ResourceMetadata metadata = 1;
+
+  lmspec.common.v1.ResourceRef assignment = 2 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef student = 3;
+
+  optional string assignment_etag = 4;
+
+  EffortEstimate total_effort = 5;
+  repeated WorkItem items = 6;
+
+  optional bytes input_sha256 = 7 [(buf.validate.field).bytes.len = 32];
+}
