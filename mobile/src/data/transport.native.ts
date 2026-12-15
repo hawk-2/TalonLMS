@@ -82,3 +82,11 @@ export async function fetchSnapshot(): Promise<Snapshot> {
   };
 }
 export const available = true;
+
+export async function schoolAuthorization(id: 'corvus' | 'merlin') {
+  const adapter = adapters.find((a) => a.id === id)!;
+  const saved = JSON.parse((await SecureStore.getItemAsync(key(id))) ?? 'null');
+  return saved?.host === adapter.host
+    ? authorization(id, saved.token, process.env.EXPO_PUBLIC_CORVUS_INSTANCE)
+    : '';
+}

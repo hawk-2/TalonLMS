@@ -37,10 +37,8 @@ Run `npm run schema` after updating the LMSpec submodule. The initial install ge
 
 Set `EXPO_PUBLIC_MERLIN_WEB_URL` or `EXPO_PUBLIC_CORVUS_WEB_URL` to an adapter that directly supports binary gRPC-Web and allows the app origin via CORS. Remote endpoints require HTTPS. The current native-only servers do not implement this protocol. Web uses demo data when neither endpoint is configured. Browser tokens remain in memory until reload or disconnect.
 
-## What is a stand-in
+## Smart Chat
 
-No AI model is connected. The demo's estimates and chat replies are samples from the
-design. With real classes, study blocks come from a fixed scheduler and Smart Chat
-is switched off. Turning work in exists only for the one demo assignment, and nothing
-is uploaded.
+Choose **Intelligence → Smart Chat**. In demo mode choose **Use Talon server** to leave the sample conversation. Configure [Talon Intelligence](../server/README.md) and set `EXPO_PUBLIC_TALON_URL` to the trusted server origin. Type the Talon token in the app. It stays in memory. Selecting a source also sends a per-request package for that adapter, using the connected credential. Context stays off until selected.
 
+The demo estimates and sample replies are examples. Live study blocks use a fixed scheduler. Turning work in only changes a demo assignment on the device.

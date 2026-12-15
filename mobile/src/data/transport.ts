@@ -1,3 +1,4 @@
+import { authorization } from '../../lmspec/direct.mjs';
 import { readBrowser } from '../../lmspec/browser.mjs';
 import type { Snapshot, SourceStatus } from './snapshot';
 
@@ -37,4 +38,12 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     assignments: results.flatMap((r) => r?.data?.assignments ?? []),
     announcements: results.flatMap((r) => r?.data?.announcements ?? []),
   };
+}
+
+export async function schoolAuthorization(id: 'corvus' | 'merlin') {
+  return authorization(
+    id,
+    tokens[sources.findIndex((a) => a.id === id)] ?? '',
+    process.env.EXPO_PUBLIC_CORVUS_INSTANCE,
+  );
 }
