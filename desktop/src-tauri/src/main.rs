@@ -10,6 +10,10 @@ fn planned(store: State<'_, Store>) -> Result<bool, String> {
 fn save(store: State<'_, Store>, planned: bool) -> Result<(), String> {
     store.save(planned)
 }
+#[tauri::command]
+async fn read_lmspec(source: String, path: String, bytes: Vec<u8>) -> Result<Vec<u8>, i32> {
+    talon_grpc::read(&source, &path, bytes).await
+}
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -18,7 +22,7 @@ fn main() {
             app.manage(Store::open(&dir.join("demo.db")).map_err(std::io::Error::other)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![planned, save])
+        .invoke_handler(tauri::generate_handler![planned, save, read_lmspec])
         .run(tauri::generate_context!())
         .expect("failed to start Talon");
 }

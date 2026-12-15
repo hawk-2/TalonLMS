@@ -53,4 +53,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --locked --manifest-path desktop/crates/talon-store/Cargo.toml
+      - run: cargo test --locked --manifest-path desktop/crates/talon-grpc/Cargo.toml
       - run: cargo check --locked --manifest-path desktop/src-tauri/Cargo.toml

@@ -9,3 +9,4 @@ tauri-build = "2"
 [dependencies]
 tauri = "2"
 talon-store = { path = "../crates/talon-store" }
+talon-grpc = { path = "../crates/talon-grpc" }
