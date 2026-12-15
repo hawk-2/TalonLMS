@@ -7,5 +7,5 @@
     "useDefineForClassFields": false,
     "skipLibCheck": true
   },
-  "include": ["desktop/src", "web"]
+  "include": ["web"]
 }

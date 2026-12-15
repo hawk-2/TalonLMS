@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite web --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build web",
-    "desktop": "cd desktop && tauri dev"
+    "desktop": "cd desktop && tauri dev",
+    "test": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
@@ -13,6 +14,7 @@
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tauri-apps/cli": "^2.13.1",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
