@@ -171,3 +171,37 @@ test("chat sends Talon credentials separately and only shares the selected conte
   await expect(page.getByText("Test answer")).toHaveCount(2);
   expect(requests).toEqual(["none", "corvus"]);
 });
+
+test("native assignment preserves drafts and checks an interrupted submission before retry", async ({
+  page,
+  context,
+}) => {
+  const open = async () => {
+    await page.goto("/");
+    await page
+      .getByText("Lab report: energy transfer", { exact: true })
+      .first()
+      .click();
+    await page.getByText("Open submission").click();
+  };
+  await open();
+  await page.getByLabel("Comment to teacher").fill("Updated graph");
+  await page.getByText("Add text").click();
+  await page.getByLabel("Attachment", { exact: true }).fill("Lab notes");
+  await page.getByText("Attach text").click();
+  await open();
+  await expect(page.getByLabel("Comment to teacher")).toHaveValue(
+    "Updated graph",
+  );
+  await expect(page.getByText("Lab notes")).toBeVisible();
+  await context.setOffline(true);
+  await page.getByText("Submit assignment").click();
+  await expect(page.getByText("Submission unconfirmed")).toBeVisible();
+  await context.setOffline(false);
+  await page.getByText("Check status", { exact: true }).click();
+  await page.getByText("Submit assignment").click();
+  await expect(page.getByText(/Demo receipt/)).toBeVisible();
+  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await page.getByText("Submitted", { exact: true }).click();
+  await expect(page.getByText("Open submission")).toBeVisible();
+});

@@ -1,3 +1,4 @@
+import { readDraft } from "./submission";
 import "./chat";
 import { review } from "./intelligence";
 import { connections } from "./connections";
@@ -12,7 +13,7 @@ import {
   suggestion,
   type Block,
 } from "./planner";
-import { LitElement, html } from "lit";
+import { LitElement, html, svg } from "lit";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import "./alula";
 import "./style.css";
@@ -22,7 +23,7 @@ const today = "Today, 11:59 PM",
   google = "Google Classroom",
   bb = "Blackbaud";
 const work = [
-  ["Lab report: energy transfer", "Physics", google, today],
+  ["Lab report: energy transfer", "Physics", "Talon native LMS", today],
   ["Chapter 6 problem set", "Algebra II", bb, today],
   ["Primary source analysis", "World History", google, "Tue, Dec 15"],
   ["Read and annotate Act II", "English", bb, "Wed, Dec 16"],
@@ -112,12 +113,29 @@ class Talon extends LitElement {
   }
   link(name: string, label = name) {
     return html`<button
-      aria-current=${this.page === name ? "page" : "false"}
+      aria-current=${this.page === name || (name === "Classroom" && this.page === "Assignment") ? "page" : "false"}
       @click=${() => {
         this.page = name;
         this.query = "";
       }}
     >
+      ${
+        name === "Search" || name === "Settings"
+          ? html`<svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              ${name === "Search" ? svg`<circle cx="10" cy="10" r="8"/><path d="M16 16l6 6"/>` : svg`<circle cx="12" cy="12" r="3"/><path d="M10 2h4l.7 3 2 .95 3-.9 2 3.5-2.3 2.1v2.7l2.3 2.1-2 3.5-3-.9-2 .95-.7 3h-4l-.7-3-2-.95-3 .9-2-3.5 2.3-2.1v-2.7L2.3 8.55l2-3.5 3 .9 2-.95Z"/>`}
+            </svg>`
+          : ""
+      }
       ${label}
     </button>`;
   }
@@ -206,11 +224,17 @@ class Talon extends LitElement {
             </p>`,
         )}
       </al-card>`;
+    const submitted = readDraft().state === "submitted";
     const rows = work.filter(
       (r) =>
         (this.course === "All classes" || this.course === r[1]) &&
         (this.status === "All" ||
-          this.status === (r[3] === "No due date" ? "Returned" : "Upcoming")),
+          this.status ===
+            (submitted && r === work[0]
+              ? "Submitted"
+              : r[3] === "No due date"
+                ? "Returned"
+                : "Upcoming")),
     );
     const row = rows.includes(this.selected) ? this.selected : rows[0];
     const instructions = [
@@ -236,8 +260,9 @@ class Talon extends LitElement {
                   <p>${instructions[work.indexOf(row)]}</p>
                   <p>
                     Submission:
-                    ${row[3] === "No due date" ? "revision needed" : "not submitted"}
+                    ${row === work[0] ? readDraft().state : row[3] === "No due date" ? "revision needed" : "not submitted"}
                   </p>
+                  ${row === work[0] ? html`<al-button @click=${() => (this.page = "Assignment")}>Open submission</al-button>` : ""}
                   ${this.link("Planner", "View planner")}
                 </al-card>`
               : ""
@@ -261,6 +286,10 @@ class Talon extends LitElement {
   }
   content() {
     switch (this.page) {
+      case "Assignment":
+        return html`<talon-submission
+          @planner=${() => (this.page = "Planner")}
+        ></talon-submission>`;
       case "Intelligence":
         if (this.intelligence === "Smart Chat")
           return html`<talon-chat></talon-chat>`;
@@ -375,21 +404,34 @@ class Talon extends LitElement {
     return html`<nav>
         <strong>talon.</strong>${routes.map((n) => this.link(n))}
         <aside></aside>
-        ${this.link("Search", "Search")}${this.link("Settings", "⚙ Settings")}<span
+        ${this.link("Search", "Search")}${this.link("Settings", "Settings")}<span
           >Demo workspace</span
         >
       </nav>
       ${home || this.page === "Announcements" ? html`<nav class="tabs">${this.link("Overview", "Today")}${this.link("Announcements")}</nav>` : ""}
-      ${this.page === "Classroom" ? html`<nav class="tabs">${this.choices(["Assignments", "Courses"], this.courses ? "Courses" : "Assignments", (v) => (this.courses = v === "Courses"))}</nav>` : ""}
+      ${
+        ["Classroom", "Assignment"].includes(this.page)
+          ? html`<nav class="tabs">
+              ${this.choices(
+                ["Assignments", "Courses"],
+                this.courses ? "Courses" : "Assignments",
+                (v) => {
+                  this.page = "Classroom";
+                  this.courses = v === "Courses";
+                },
+              )}
+            </nav>`
+          : ""
+      }
       ${this.page === "Planner" ? html`<nav class="tabs">${this.choices(["Week", "List"], this.list ? "List" : "Week", (mode) => (this.list = mode === "List"))}</nav>` : ""}
       ${ai ? html`<nav class="tabs">${this.choices(["Analysis", "Plan", "Smart Chat"], this.intelligence, (v) => (this.intelligence = v))}</nav>` : ""}
       <main>
         <header>
           <div>
             <h1>
-              ${home ? "Monday, December 14" : ai && !analysis ? (this.intelligence === "Plan" ? "Review proposed schedule" : "Smart Chat") : this.page}
+              ${this.page === "Assignment" ? work[0][0] : home ? "Monday, December 14" : ai && !analysis ? (this.intelligence === "Plan" ? "Review proposed schedule" : "Smart Chat") : this.page}
             </h1>
-            ${home ? "Two assignments due tonight" : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
+            ${this.page === "Assignment" ? "Classroom　/　Physics　/　Talon native LMS" : home ? "Two assignments due tonight" : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
           </div>
           ${
             this.page === "Planner"

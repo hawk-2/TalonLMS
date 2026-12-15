@@ -33,3 +33,9 @@ Open **Settings → Connected classes** to read assignments and announcements wi
 Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Credentials entered in web and desktop Settings are cleared when leaving that view. Use trusted endpoints only.
 
 [Configure server-side Intelligence and Smart Chat](server/README.md)
+
+## Trying the demo workspace
+
+In Classroom, select the energy transfer lab and choose **Open submission**. Web and desktop use the mobile submission state machine. Draft text, comments, links and file metadata stay in local storage. The receipt is simulated and no files are uploaded. If the browser reports a lost connection, use **Check status** before retrying.
+
+In Intelligence, edit the time estimates, review the proposed schedule and choose which blocks to save. Smart Chat starts with sample conversations. Switching to the optional [Talon service](server/README.md) requires a separate Talon token. Assignment context is opt-in per source.

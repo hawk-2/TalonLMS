@@ -365,3 +365,41 @@ h3 {
   color: inherit;
   margin: 0;
 }
+talon-submission .fileline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+talon-submission textarea {
+  font: inherit;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  margin: 12px 0;
+}
+talon-submission ul {
+  padding-left: 18px;
+}
+talon-submission .badge,
+talon-submission .fileline span {
+  background: var(--line);
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+nav button svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+talon-submission h2 {
+  margin-bottom: 12px;
+}
+talon-submission .fileline div {
+  font-weight: 600;
+}
