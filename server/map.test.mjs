@@ -65,3 +65,33 @@ test('a list the provider does not offer is empty, and real failures still fail'
   await assert.rejects(optional(fail(16)));
   assert.deepEqual(await optional(async () => [1]), [1]);
 });
+
+test('assignments link to their page on the platform', () => {
+  const at = (source, assignment) =>
+    toSnapshot({ ...raw, assignments: [assignment] }, source, 'UTC').assignments[0].url;
+  const merlin = { id: 'merlin', name: 'Google Classroom' };
+  const corvus = { id: 'corvus', name: 'Blackbaud' };
+  const base = raw.assignments[0];
+  const withMeta = (extra) => ({ ...base, metadata: { ref: { resource_id: 'a1', ...extra.ref }, ...extra.meta } });
+
+  assert.equal(
+    at(merlin, withMeta({ meta: { web_url: 'https://classroom.google.com/c/1/a/2' } })),
+    'https://classroom.google.com/c/1/a/2',
+  );
+  // Corvus sends no link, so a real school falls back to its Assignment Center.
+  assert.equal(
+    at(corvus, withMeta({ ref: { instance_id: 'hunterschools' } })),
+    'https://hunterschools.myschoolapp.com/app/student#studentmyday/assignment-center',
+  );
+  assert.equal(at(corvus, withMeta({ ref: { instance_id: 'corvus-fixture' } })), undefined);
+  assert.equal(at(merlin, withMeta({ meta: { web_url: 'javascript:alert(1)' } })), undefined);
+});
+
+test('announcements carry when they were posted', () => {
+  const snap = toSnapshot(
+    { ...raw, announcements: [{ ...raw.announcements[0], published_at: { seconds: '1797206400' } }] },
+    { id: 'merlin', name: 'Google Classroom' },
+    'UTC',
+  );
+  assert.equal(snap.announcements[0].postedAt, new Date(1797206400 * 1000).toISOString());
+});

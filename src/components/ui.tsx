@@ -34,6 +34,12 @@ export function Card({ title, children }: { title?: string; children: ReactNode 
   );
 }
 
+/** Marks something not yet looked at. */
+export function Dot() {
+  const colors = useColors();
+  return <View accessibilityLabel="New" style={[styles.dot, { backgroundColor: colors.primary }]} />;
+}
+
 export function Chip({ label }: { label: string }) {
   const colors = useColors();
   return (
@@ -98,7 +104,7 @@ export function SubNav<T extends string>({
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; dot?: boolean }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -114,12 +120,15 @@ export function SubNav<T extends string>({
             accessibilityState={{ selected }}
             onPress={() => onChange(option.value)}
             style={styles.subNavItem}>
-            <Text
-              variant="subtitle"
-              color={selected ? 'primary' : 'text'}
-              style={selected ? { fontFamily: fonts.bold } : undefined}>
-              {option.label}
-            </Text>
+            <View style={styles.subNavLabel}>
+              <Text
+                variant="subtitle"
+                color={selected ? 'primary' : 'text'}
+                style={selected ? { fontFamily: fonts.bold } : undefined}>
+                {option.label}
+              </Text>
+              {option.dot ? <Dot /> : null}
+            </View>
             <View
               style={[
                 styles.underline,
@@ -144,9 +153,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
   },
   chip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: space.md, paddingVertical: space.xs },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   disabled: { opacity: 0.5 },
   link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   subNav: { flexDirection: 'row', paddingHorizontal: space.lg, gap: space.xs },
+  subNavLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   subNavItem: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'flex-end' },
   underline: { height: 2, alignSelf: 'stretch', marginHorizontal: space.sm, marginTop: 7 },
 });

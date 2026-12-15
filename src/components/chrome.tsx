@@ -1,6 +1,12 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { Calendar, FileText, House, LayoutDashboard, Settings } from 'lucide-react-native';
+import {
+  Calendar,
+  FileText,
+  House,
+  MessageSquare,
+  Settings,
+} from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,8 +51,8 @@ export function Header() {
 const TABS = [
   { name: 'index', label: 'Home', Icon: House },
   { name: 'classroom', label: 'Classroom', Icon: FileText },
-  { name: 'planner', label: 'Planner', Icon: Calendar },
-  { name: 'intelligence', label: 'Intelligence', Icon: LayoutDashboard },
+  { name: 'planner', label: 'Plan', Icon: Calendar },
+  { name: 'chat', label: 'Chat', Icon: MessageSquare },
 ];
 
 export function TabBar({ state, navigateToTab }: BottomTabBarProps) {

@@ -61,11 +61,13 @@ export const announcements: Announcement[] = [
   {
     id: 'physics-units',
     course: 'Physics',
+    postedAt: '2026-12-14T08:00:00',
     text: 'Remember to include units in your graph. Review the rubric before submitting.',
   },
   {
     id: 'history-deadline',
     course: 'World History',
+    postedAt: '2026-12-13T15:00:00',
     text: 'Check the original LMS for the source analysis deadline time.',
   },
 ];

@@ -6,10 +6,19 @@ import { AgendaRow } from '@/components/agenda-row';
 import { DataGate, EmptyState } from '@/components/data-states';
 import { PlannerNav, type PlannerView } from '@/components/planner-nav';
 import { Text } from '@/components/text';
+import { SuggestedEntry } from '@/components/suggested-entry';
+import { SuggestedPlan } from '@/components/suggested-plan';
 import { Button, Card, Divider, Screen, TextLink } from '@/components/ui';
-import { planItems } from '@/data/intelligence';
-import { countWord, needsStudyBlock, timeRange } from '@/data/logic';
-import { agendaFor, longDate, weekDays, weekLabel } from '@/data/planner';
+import { planItems, type PlanItem } from '@/data/intelligence';
+import { countWord, needsStudyBlock } from '@/data/logic';
+import {
+  agendaFor,
+  longDate,
+  saveStamp,
+  weekDays,
+  weekLabel,
+  type AgendaEntry,
+} from '@/data/planner';
 import { useStore } from '@/data/store';
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
@@ -34,10 +43,10 @@ export default function PlannerScreen() {
   return (
     <>
       <PlannerNav view={view} date={date} />
-      <DataGate area="planner">
+      <DataGate area={view === 'suggested' ? 'intelligence' : 'planner'}>
       <Screen>
         <Text variant="title" accessibilityRole="header">
-          Planner
+          {view === 'suggested' ? 'Suggested plan' : 'Plan'}
         </Text>
         <Text variant="subtitle" color="textMuted">
           {weekLabel(today)}
@@ -47,26 +56,76 @@ export default function PlannerScreen() {
             {added > 1 ? `${countWord(added)} study blocks added` : 'Study block added'}
           </Text>
         ) : null}
-        {view === 'list' ? <WeekList /> : <Week date={date} />}
+        {view === 'suggested' ? (
+          <SuggestedPlan />
+        ) : view === 'list' ? (
+          <WeekList />
+        ) : (
+          <Week date={date} />
+        )}
       </Screen>
       </DataGate>
     </>
   );
 }
 
+/** The suggestions not yet saved, and a way to save one from where it appears. */
+function useSuggestions() {
+  const { assignments, blocks, estimates, proposals, addBlock } = useStore();
+  const fresh = planItems(proposals, blocks, estimates, assignments).filter(
+    (i) => i.status === 'new',
+  );
+  const add = ({ assignmentId, date, start, end }: PlanItem) => {
+    addBlock({ assignmentId, date, start, end });
+    router.setParams({ added: saveStamp(), count: '1' });
+  };
+  return { fresh, add };
+}
+
+/** Saved time, deadlines and suggestions for one day, in the order they happen. */
+function DayRows({
+  entries,
+  suggested,
+  onAdd,
+}: {
+  entries: AgendaEntry[];
+  suggested: PlanItem[];
+  onAdd: (item: PlanItem) => void;
+}) {
+  const rows = [
+    ...entries.map((entry) => ({ key: entry.key, time: entry.time ?? '99', entry, item: null })),
+    ...suggested.map((item) => ({ key: item.assignmentId, time: item.start, entry: null, item })),
+  ].sort((a, b) => a.time.localeCompare(b.time));
+
+  return rows.map((row, index) => (
+    <Fragment key={row.key}>
+      {index > 0 ? <Divider /> : null}
+      {row.item ? (
+        <SuggestedEntry item={row.item} onAdd={() => onAdd(row.item)} />
+      ) : (
+        <AgendaRow entry={row.entry!} />
+      )}
+    </Fragment>
+  ));
+}
+
 function Week({ date }: { date: string }) {
   const colors = useColors();
-  const { assignments, blocks, estimates, proposals, today } = useStore();
+  const { assignments, blocks, today } = useStore();
+  const { fresh, add } = useSuggestions();
   const entries = agendaFor(date, blocks, assignments);
-  const suggested = planItems(proposals, blocks, estimates, assignments);
+  const suggested = fresh.filter((i) => i.date === date);
   const days = weekDays(today);
   const emptyWeek = !blocks.some((b) => days.some((d) => d.date === b.date));
-  const waiting = needsStudyBlock(assignments, blocks, today);
+  // Work due today with no block and no free slot to offer.
+  const stuck = needsStudyBlock(assignments, blocks, today).filter(
+    (a) => !fresh.some((i) => i.assignmentId === a.id),
+  );
 
   return (
     <>
       <View style={styles.days}>
-        {weekDays(today).map((d) => {
+        {days.map((d) => {
           const selected = d.date === date;
           return (
             <Pressable
@@ -88,16 +147,10 @@ function Week({ date }: { date: string }) {
       </View>
 
       <Card title={longDate(date)}>
-        {entries.length ? (
-          entries.map((entry) => (
-            <Fragment key={entry.key}>
-              <AgendaRow entry={entry} />
-              <Divider />
-            </Fragment>
-          ))
-        ) : (
+        {entries.length || suggested.length ? null : (
           <Text color="textMuted">Nothing scheduled.</Text>
         )}
+        <DayRows entries={entries} suggested={suggested} onAdd={add} />
         {/* An empty week has its own card with this action. */}
         {emptyWeek ? null : (
           <Button
@@ -116,29 +169,24 @@ function Week({ date }: { date: string }) {
         />
       )}
 
-      {waiting.length ? (
+      {stuck.length ? (
         <Card title="Unscheduled work">
-          {waiting.map((a) => {
-            const slot = suggested.find((i) => i.assignmentId === a.id && i.status === 'new');
-            return (
-              <Fragment key={a.id}>
-                <Text variant="subtitle" color="textMuted">
-                  {a.title}.{slot ? ` Suggested ${timeRange(slot.start, slot.end)}.` : ''}
-                </Text>
-                <TextLink
-                  label={slot ? 'Review suggestion' : 'Choose a time'}
-                  onPress={() =>
-                    slot
-                      ? router.navigate('/intelligence/review')
-                      : router.push({
-                          pathname: '/planner/new',
-                          params: { assignment: a.id, date: today },
-                        })
-                  }
-                />
-              </Fragment>
-            );
-          })}
+          {stuck.map((a) => (
+            <Fragment key={a.id}>
+              <Text variant="subtitle" color="textMuted">
+                {a.title}.
+              </Text>
+              <TextLink
+                label="Choose a time"
+                onPress={() =>
+                  router.push({
+                    pathname: '/planner/new',
+                    params: { assignment: a.id, date: today },
+                  })
+                }
+              />
+            </Fragment>
+          ))}
         </Card>
       ) : null}
     </>
@@ -147,26 +195,26 @@ function Week({ date }: { date: string }) {
 
 function WeekList() {
   const { assignments, blocks, today } = useStore();
-  const entries = weekDays(today).flatMap((d) => agendaFor(d.date, blocks, assignments));
+  const { fresh, add } = useSuggestions();
+  const days = weekDays(today)
+    .map((d) => ({
+      date: d.date,
+      entries: agendaFor(d.date, blocks, assignments),
+      suggested: fresh.filter((i) => i.date === d.date),
+    }))
+    .filter((d) => d.entries.length || d.suggested.length);
 
   return (
     <Card>
-      {entries.length ? (
-        entries.map((entry, index) => (
-          <Fragment key={entry.key}>
-            {index === 0 || entries[index - 1].date !== entry.date ? (
-              <Text variant="item" accessibilityRole="header" style={styles.listDay}>
-                {longDate(entry.date)}
-              </Text>
-            ) : (
-              <Divider />
-            )}
-            <AgendaRow entry={entry} />
-          </Fragment>
-        ))
-      ) : (
-        <Text color="textMuted">Nothing scheduled this week.</Text>
-      )}
+      {days.length ? null : <Text color="textMuted">Nothing scheduled this week.</Text>}
+      {days.map((day) => (
+        <Fragment key={day.date}>
+          <Text variant="item" accessibilityRole="header" style={styles.listDay}>
+            {longDate(day.date)}
+          </Text>
+          <DayRows entries={day.entries} suggested={day.suggested} onAdd={add} />
+        </Fragment>
+      ))}
     </Card>
   );
 }

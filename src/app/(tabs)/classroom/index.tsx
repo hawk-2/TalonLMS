@@ -1,13 +1,23 @@
-import { useLocalSearchParams, router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AssignmentList } from '@/components/assignment-list';
 import { DataGate, EmptyState, StaleNotice } from '@/components/data-states';
 import { Text } from '@/components/text';
-import { Card, Screen, SubNav } from '@/components/ui';
-import { countWord, courses, filterAssignments, plural, type Filter } from '@/data/logic';
+import { Card, Dot, Screen, SubNav } from '@/components/ui';
+import {
+  countWord,
+  courses,
+  dateHeading,
+  filterAssignments,
+  newAnnouncements,
+  newReturned,
+  plural,
+  type Filter,
+} from '@/data/logic';
 import { useStore } from '@/data/store';
+import type { Announcement } from '@/data/types';
 import { fonts, space } from '@/theme/tokens';
 
 const FILTERS: { value: Filter; label: string }[] = [
@@ -16,8 +26,11 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'returned', label: 'Returned' },
 ];
 
+type View_ = 'assignments' | 'announcements';
+
 export default function ClassroomScreen() {
-  const { view = 'assignments' } = useLocalSearchParams<{ view?: 'assignments' | 'courses' }>();
+  const { view = 'assignments' } = useLocalSearchParams<{ view?: View_ }>();
+  const { announcements, seen } = useStore();
   return (
     <>
       <SubNav
@@ -25,19 +38,40 @@ export default function ClassroomScreen() {
         onChange={(value) => router.setParams({ view: value })}
         options={[
           { value: 'assignments', label: 'Assignments' },
-          { value: 'courses', label: 'Courses' },
+          {
+            value: 'announcements',
+            label: 'Announcements',
+            dot: newAnnouncements(announcements, seen).length > 0,
+          },
         ]}
       />
-      <DataGate area="classroom">{view === 'courses' ? <Courses /> : <Assignments />}</DataGate>
+      <DataGate area="classroom">
+        {view === 'announcements' ? <Announcements /> : <Assignments />}
+      </DataGate>
     </>
   );
 }
 
+/** Marks these as seen on leaving, so their dots stay up while being read. */
+function useSeenOnLeave(ids: string[]) {
+  const { markSeen } = useStore();
+  const key = ids.join('\n');
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (key) markSeen(key.split('\n'));
+      },
+      [key, markSeen],
+    ),
+  );
+}
+
 function Assignments() {
-  const { assignments, today, mode } = useStore();
+  const { assignments, mode, seen, today } = useStore();
   const [filter, setFilter] = useState<Filter>('all');
   const items = filterAssignments(assignments, filter, today);
-  const active = assignments.length;
+  const fresh = newReturned(assignments, seen);
+  const total = assignments.length;
   const classes = courses(assignments).length;
 
   return (
@@ -47,9 +81,9 @@ function Assignments() {
         Classroom
       </Text>
       <Text variant="subtitle" color="textMuted">
-        {countWord(active)} {mode === 'demo' ? 'active ' : ''}
-        {plural(active, 'assignment')} across{' '}
-        {countWord(classes).toLowerCase()} {classes === 1 ? 'class' : 'classes'}
+        {countWord(total)} {mode === 'demo' ? 'active ' : ''}
+        {plural(total, 'assignment')} across {countWord(classes).toLowerCase()}{' '}
+        {classes === 1 ? 'class' : 'classes'}
       </Text>
       <Card>
         <View style={styles.filters}>
@@ -66,9 +100,11 @@ function Assignments() {
                 style={filter === f.value ? { fontFamily: fonts.bold } : undefined}>
                 {f.label}
               </Text>
+              {f.value === 'returned' && fresh.length ? <Dot /> : null}
             </Pressable>
           ))}
         </View>
+        {filter === 'returned' ? <SeenOnLeave ids={fresh.map((a) => a.id)} /> : null}
         {items.length ? (
           <AssignmentList items={items} />
         ) : filter === 'upcoming' ? null : (
@@ -87,28 +123,53 @@ function Assignments() {
   );
 }
 
-function Courses() {
-  const { assignments } = useStore();
+function SeenOnLeave({ ids }: { ids: string[] }) {
+  useSeenOnLeave(ids);
+  return null;
+}
+
+function Announcements() {
+  const { announcements, seen } = useStore();
+  const unseen = newAnnouncements(announcements, seen).map((a) => a.id);
+  useSeenOnLeave(unseen);
+  const sorted = newAnnouncements(announcements, []);
+
   return (
     <Screen>
+      <StaleNotice />
       <Text variant="title" accessibilityRole="header">
-        Courses
+        Announcements
       </Text>
       <Text variant="subtitle" color="textMuted">
-        Your connected classes
+        Updates from your classes
       </Text>
-      {courses(assignments).map((c) => (
-        <Card key={c.name} title={c.name}>
-          <Text variant="meta" color="textMuted">
-            {c.sources.join(' and ')} · {c.count} {plural(c.count, 'assignment')}
-          </Text>
-        </Card>
+      {sorted.length ? null : <Text color="textMuted">No announcements.</Text>}
+      {sorted.map((a) => (
+        <AnnouncementCard key={a.id} item={a} unseen={unseen.includes(a.id)} />
       ))}
     </Screen>
   );
 }
 
+function AnnouncementCard({ item, unseen }: { item: Announcement; unseen: boolean }) {
+  return (
+    <Card>
+      <View style={styles.course}>
+        {unseen ? <Dot /> : null}
+        <Text variant="heading">{item.course}</Text>
+      </View>
+      {item.postedAt ? (
+        <Text variant="meta" color="textMuted">
+          {dateHeading(item.postedAt.slice(0, 10))}
+        </Text>
+      ) : null}
+      <Text color="textMuted">{item.text}</Text>
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
   filters: { flexDirection: 'row', gap: space.lg },
-  filter: { minHeight: 36, justifyContent: 'center' },
+  filter: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  course: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

@@ -9,6 +9,8 @@ import {
   filterAssignments,
   isUrgent,
   needsStudyBlock,
+  newAnnouncements,
+  newReturned,
   sortByDue,
   timeRange,
   todaySummary,
@@ -72,4 +74,19 @@ test('today summary and missing study blocks', () => {
     needsStudyBlock(assignments, initialBlocks, today).map((a) => a.course),
     ['Algebra II'],
   );
+});
+
+test('unseen announcements come newest first', () => {
+  const list = [
+    { id: 'old', course: 'C', text: 'o', postedAt: '2026-12-01T10:00:00Z' },
+    { id: 'undated', course: 'C', text: 'u' },
+    { id: 'new', course: 'C', text: 'n', postedAt: '2026-12-13T10:00:00Z' },
+  ];
+  assert.deepEqual(newAnnouncements(list, []).map((a) => a.id), ['new', 'old', 'undated']);
+  assert.deepEqual(newAnnouncements(list, ['new']).map((a) => a.id), ['old', 'undated']);
+});
+
+test('returned work is new until it has been seen', () => {
+  assert.deepEqual(newReturned(assignments, []).map((a) => a.id), ['vectors']);
+  assert.deepEqual(newReturned(assignments, ['vectors']), []);
 });

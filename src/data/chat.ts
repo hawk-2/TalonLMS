@@ -45,7 +45,9 @@ export const REPLIES: Record<ReplyKind, Block[]> = {
   ],
 };
 
-export const OTHER_CONVERSATIONS = [
-  { title: 'Quadratic functions', course: 'Algebra II' },
-  { title: 'History source analysis', course: 'World History' },
-];
+/** The design's conversation names, by class. */
+export const CONVERSATION_TITLES: Record<string, string> = {
+  Physics: 'Energy transfer lab',
+  'Algebra II': 'Quadratic functions',
+  'World History': 'History source analysis',
+};

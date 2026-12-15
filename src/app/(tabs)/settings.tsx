@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Switch, useColorScheme, View } from 'react-nativ
 import { syncLabel } from '@/components/data-states';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen } from '@/components/ui';
+import { courses, plural } from '@/data/logic';
 import type { DemoState } from '@/data/snapshot';
 import { useStore } from '@/data/store';
 import { radius, space } from '@/theme/tokens';
@@ -22,10 +23,30 @@ export default function SettingsScreen() {
   const colors = useColors();
   const store = useStore();
   const { mode, sources, demoState } = store;
+  const classes = courses(store.assignments);
 
   return (
     <Screen>
       <Text variant="title" accessibilityRole="header">
+        Settings
+      </Text>
+      <Card title="Your classes">
+        {classes.length ? (
+          classes.map((c, index) => (
+            <View key={c.name} style={styles.source}>
+              {index > 0 ? <Divider /> : null}
+              <Text variant="item">{c.name}</Text>
+              <Text variant="meta" color="textMuted">
+                {c.sources.join(' and ')} · {c.count} {plural(c.count, 'assignment')}
+              </Text>
+            </View>
+          ))
+        ) : (
+          <Text color="textMuted">No classes have been read yet.</Text>
+        )}
+      </Card>
+
+      <Text variant="heading" accessibilityRole="header">
         Connected sources
       </Text>
       <Text variant="subtitle" color="textMuted">

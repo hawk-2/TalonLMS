@@ -8,10 +8,10 @@ import type { Assignment } from '@/data/types';
 import { fonts, space } from '@/theme/tokens';
 
 import { Text } from './text';
-import { Divider } from './ui';
+import { Divider, Dot } from './ui';
 
 export function AssignmentList({ items }: { items: Assignment[] }) {
-  const { today } = useStore();
+  const { today, seen } = useStore();
   return items.map((item, index) => (
     <Fragment key={item.id}>
       {index > 0 ? <Divider /> : null}
@@ -20,7 +20,12 @@ export function AssignmentList({ items }: { items: Assignment[] }) {
         onPress={() => router.push({ pathname: '/classroom/[id]', params: { id: item.id } })}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
         <View style={styles.name}>
-          <Text variant="item">{item.title}</Text>
+          <View style={styles.title}>
+            {item.status === 'returned' && !seen.includes(item.id) ? <Dot /> : null}
+            <Text variant="item" style={styles.flex}>
+              {item.title}
+            </Text>
+          </View>
           <Text variant="meta" color="textMuted">
             {item.course} / {item.source}
           </Text>
@@ -40,5 +45,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   pressed: { opacity: 0.6 },
   name: { flex: 1, gap: space.xs },
+  title: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  flex: { flex: 1 },
   due: { fontFamily: fonts.medium, maxWidth: 112 },
 });

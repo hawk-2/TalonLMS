@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package lmspec.common.v1;
+
+// Sent once per RPC as authorization: LMSpec <base64url protobuf>.
+// Never persist this message or include it in resource payloads.
+message AuthorizationPackage {
+  // Must match the adapter's configured instance. Never a routing URL.
+  string instance_id = 1;
+  // Short-lived upstream credential. Refresh stays with the client.
+  oneof credential {
+    string blackbaud_session = 2;
+    string google_access_token = 3;
+    // Synthetic identity, valid only for test fixtures.
+    string fixture_subject = 4;
+  }
+}

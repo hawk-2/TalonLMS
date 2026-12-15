@@ -43,6 +43,22 @@ export function localDue(timestamp, timezone) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
+const BLACKBAUD_CENTER = '/app/student#studentmyday/assignment-center';
+
+/**
+ * Where the assignment lives on its platform. Corvus sends no link, so Blackbaud
+ * work points at the school's Assignment Center rather than a guessed page.
+ */
+function pageUrl(record, source) {
+  const url = record.metadata.web_url;
+  if (url) return url.startsWith('https://') ? url : undefined;
+  const school = record.metadata.ref?.instance_id ?? '';
+  if (source.id !== 'corvus' || !/^[a-z0-9-]+$/.test(school) || school.includes('fixture')) {
+    return undefined;
+  }
+  return `https://${school}.myschoolapp.com${BLACKBAUD_CENTER}`;
+}
+
 export function toSnapshot(raw, source, timezone) {
   // Ids are prefixed so two providers can't collide.
   const scoped = (id) => `${source.id}:${id}`;
@@ -69,6 +85,7 @@ export function toSnapshot(raw, source, timezone) {
       status,
       due: localDue(a.due_at, timezone),
       instructions: textOf(a.instructions) || undefined,
+      url: pageUrl(a, source),
     };
   });
 
@@ -76,6 +93,9 @@ export function toSnapshot(raw, source, timezone) {
     id: scoped(idOf(n.metadata.ref)),
     course: courses.get(idOf(n.section)) ?? 'School',
     text: [n.title, textOf(n.content)].filter(Boolean).join(': '),
+    ...(n.published_at
+      ? { postedAt: new Date(Number(n.published_at.seconds) * 1000).toISOString() }
+      : {}),
   }));
 
   return { assignments, announcements };

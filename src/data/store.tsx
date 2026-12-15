@@ -12,6 +12,7 @@ import {
   type Snapshot,
   type SourceStatus,
 } from './snapshot';
+import { openingMessages, type Message } from './chat';
 import { initialSubmission, type Submission } from './submission';
 import type { Announcement, Assignment, Proposal, StudyBlock } from './types';
 
@@ -20,6 +21,8 @@ export const NATIVE_ID = 'lab-report';
 
 const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
 const STORAGE_KEY = 'talon/v1';
+// Longer than the gateway's own limit, so its per-source result arrives first.
+const GATEWAY_TIMEOUT_MS = 120_000;
 
 export type Mode = 'demo' | 'live';
 
@@ -33,6 +36,8 @@ type Saved = {
   submission: Submission;
   /** The last good read, so a failed refresh still has something to show. */
   cache: Snapshot | null;
+  /** Ids of announcements and returned work already looked at. */
+  seen: string[];
 };
 
 const fresh: Saved = {
@@ -43,6 +48,7 @@ const fresh: Saved = {
   estimates: defaultEstimates,
   submission: initialSubmission,
   cache: null,
+  seen: [],
 };
 
 type Store = {
@@ -58,6 +64,11 @@ type Store = {
   connect: () => void;
   disconnect: () => void;
   resetDemo: () => void;
+  seen: string[];
+  markSeen: (ids: string[]) => void;
+  /** Chat threads by class, kept until the app closes. */
+  chats: Record<string, Message[]>;
+  setChat: (course: string, messages: Message[]) => void;
   /** Counts demo resets, so fields holding their own text can start over. */
   resets: number;
   blocks: StudyBlock[];
@@ -84,7 +95,7 @@ const localToday = () => {
 
 async function fetchSnapshot(): Promise<Snapshot> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS);
   try {
     const response = await fetch(`${GATEWAY}/api/snapshot`, { signal: controller.signal });
     if (!response.ok) throw new Error(`Gateway answered ${response.status}`);
@@ -100,6 +111,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [demoState, setDemoState] = useState<DemoState>('normal');
   const [offline, setOffline] = useState(false);
   const [resets, setResets] = useState(0);
+  const [chats, setChats] = useState<Record<string, Message[]>>({ Physics: openingMessages });
+  const setChat = useCallback(
+    (course: string, messages: Message[]) =>
+      setChats((current) => ({ ...current, [course]: messages })),
+    [],
+  );
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
@@ -118,11 +135,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const markSeen = useCallback(
+    (ids: string[]) =>
+      update((current) => {
+        const added = ids.filter((id) => !current.seen.includes(id));
+        return added.length ? { seen: [...current.seen, ...added] } : {};
+      }),
+    [update],
+  );
+
   const load = useCallback(async () => {
     try {
       const next = await fetchSnapshot();
       setFailed(false);
-      update((current) => ({ cache: keepCached(current.cache, next) }));
+      update((current) => ({
+        cache: keepCached(current.cache, next),
+        // On the first read, older returned work isn't news.
+        seen: current.cache
+          ? current.seen
+          : [
+              ...current.seen,
+              ...next.assignments.filter((a) => a.status === 'returned').map((a) => a.id),
+            ],
+      }));
     } catch {
       setFailed(true);
     }
@@ -192,13 +227,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setDemoState('normal');
       setOffline(false);
       setResets((count) => count + 1);
+      setChats({ Physics: openingMessages });
       update(() => ({
+        seen: [],
         demoBlocks: initialBlocks,
         estimates: defaultEstimates,
         submission: initialSubmission,
       }));
     },
     resets,
+    seen: saved.seen,
+    markSeen,
+    chats,
+    setChat,
     blocks,
     addBlock: (block) =>
       update((current) => ({

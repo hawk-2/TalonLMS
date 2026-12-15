@@ -6,23 +6,30 @@ import { fileURLToPath } from 'node:url';
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 
+import { AuthorizationError, corvusAuthorization } from './authorization.mjs';
 import { allowedRequest, optional, toSnapshot } from './map.mjs';
 
 const PORT = Number(process.env.TALON_GATEWAY_PORT ?? 8787);
 const TIMEZONE = process.env.TALON_TIMEZONE ?? 'America/New_York';
+// Corvus reads Blackbaud one class at a time, so a full schedule can take a while.
+// One budget covers a whole refresh of a source; the app waits a little longer.
+const SOURCE_TIMEOUT_MS = 100_000;
 
 const SOURCES = [
   {
     id: 'corvus',
     name: 'Blackbaud',
     address: process.env.CORVUS_ADDRESS ?? '127.0.0.1:50051',
-    token: process.env.CORVUS_GRPC_TOKEN,
+    // Corvus takes the student's own login on every call (an LMSpec authorization package).
+    authorization: () => corvusAuthorization(),
+    hint: 'Run corvus-login, then refresh.',
   },
   {
     id: 'merlin',
     name: 'Google Classroom',
     address: process.env.MERLIN_ADDRESS ?? '127.0.0.1:50052',
     token: process.env.MERLIN_GRPC_TOKEN,
+    hint: 'Check MERLIN_GRPC_TOKEN, or run merlin-login again.',
   },
 ];
 
@@ -33,24 +40,26 @@ const definition = protoLoader.loadSync(
 );
 const { lmspec } = grpc.loadPackageDefinition(definition);
 
-function call(client, method, request, token) {
+function call(client, method, request, { authorization, token, deadline }) {
   const metadata = new grpc.Metadata();
-  if (token) metadata.set('authorization', `Bearer ${token}`);
+  // One authorization value per call, as LMSpec requires.
+  if (authorization) metadata.set('authorization', authorization);
+  else if (token) metadata.set('authorization', `Bearer ${token}`);
   return new Promise((resolve, reject) => {
-    client[method](request, metadata, { deadline: Date.now() + 15_000 }, (error, response) =>
+    client[method](request, metadata, { deadline }, (error, response) =>
       error ? reject(error) : resolve(response),
     );
   });
 }
 
 /** Follows page tokens until the list is complete. */
-async function listAll(client, method, field, token, filter = {}) {
+async function listAll(client, method, field, auth, filter = {}) {
   const items = [];
   const seen = new Set();
   let pageToken;
   do {
     const page = { page_size: 100, ...(pageToken ? { page_token: pageToken } : {}) };
-    const response = await call(client, method, { ...filter, page }, token);
+    const response = await call(client, method, { ...filter, page }, auth);
     items.push(...(response[field] ?? []));
     pageToken = response.page?.next_page_token;
     if (pageToken && seen.has(pageToken)) throw new Error('The adapter repeated a page.');
@@ -63,8 +72,12 @@ async function fetchSource(source) {
   const credentials = grpc.credentials.createInsecure();
   const academic = new lmspec.academic.v1.AcademicService(source.address, credentials);
   const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
-  const list = (client, method, field, filter) =>
-    listAll(client, method, field, source.token, filter);
+  const auth = {
+    authorization: source.authorization?.(),
+    token: source.token,
+    deadline: Date.now() + SOURCE_TIMEOUT_MS,
+  };
+  const list = (client, method, field, filter) => listAll(client, method, field, auth, filter);
 
   try {
     const sections = await list(academic, 'ListSections', 'sections');
@@ -108,12 +121,14 @@ async function snapshot() {
         cache.set(source.id, { data, syncedAt: new Date().toISOString() });
         return { source, ok: true };
       } catch (error) {
-        // Only the status code is logged: messages could quote school records.
-        console.warn(`${source.id}: refresh failed (${grpc.status[error.code] ?? 'error'})`);
+        // Only the status code is logged: messages could quote school records. Our own
+        // authorization errors are the exception, because they never quote a credential.
+        const label = error instanceof AuthorizationError ? error.message : (grpc.status[error.code] ?? 'error');
         const reason =
           error.code === grpc.status.UNAUTHENTICATED || error.code === grpc.status.PERMISSION_DENIED
             ? 'permission'
             : 'unavailable';
+        console.warn(`${source.id}: refresh failed (${label})${reason === 'permission' ? `. ${source.hint}` : ''}`);
         return { source, ok: false, reason };
       }
     }),

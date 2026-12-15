@@ -1,4 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback } from 'react';
+import { Linking } from 'react-native';
 
 import { SubmissionCard } from '@/components/submission-card';
 import { Text } from '@/components/text';
@@ -9,7 +11,16 @@ import { NATIVE_ID, useStore } from '@/data/store';
 export default function AssignmentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const back = () => router.navigate('/classroom');
-  const { assignments, blocks, today, mode } = useStore();
+  const { assignments, blocks, today, mode, markSeen } = useStore();
+  // Opening returned work clears its dot once you leave.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (id) markSeen([id]);
+      },
+      [id, markSeen],
+    ),
+  );
   const item = assignments.find((a) => a.id === id);
   const native = mode === 'demo' && id === NATIVE_ID;
   const mine = blocks
@@ -20,10 +31,10 @@ export default function AssignmentScreen() {
     <>
       <SubNav
         value="assignments"
-        onChange={(view) => router.navigate({ pathname: '/classroom', params: { view } })}
+        onChange={(view) => router.dismissTo({ pathname: '/classroom', params: { view } })}
         options={[
           { value: 'assignments', label: 'Assignments' },
-          { value: 'courses', label: 'Courses' },
+          { value: 'announcements', label: 'Announcements' },
         ]}
       />
       <Screen>
@@ -42,6 +53,18 @@ export default function AssignmentScreen() {
             {native ? null : (
               <Text variant="subtitle" color="textMuted">
                 {item.status === 'returned' ? 'Returned' : 'Not submitted'}
+              </Text>
+            )}
+            {item.url ? (
+              <Button
+                label={`Open in ${item.source}`}
+                onPress={() => Linking.openURL(item.url!).catch(() => {})}
+              />
+            ) : native ? null : (
+              <Text variant="meta" color="textMuted">
+                {mode === 'demo'
+                  ? `Demo records have no web page. Connected ${item.source} work links to it here.`
+                  : `${item.source} sent no link for this assignment.`}
               </Text>
             )}
             <Divider />
