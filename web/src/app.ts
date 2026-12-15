@@ -55,6 +55,9 @@ class Talon extends LitElement {
   extra = loadBlocks();
   draft = { ...suggestion };
   list = false;
+  get submitted() {
+    return readDraft().state === "submitted";
+  }
   get blocks() {
     return schedule(this.extra, this.planned);
   }
@@ -181,7 +184,8 @@ class Talon extends LitElement {
       <al-divider></al-divider>
       ${this.blocks.filter((b) => b.day === 0).map((b) => html`<p><time>${clock(b.start)}</time>${b.title}<small>Study block, ${b.end - b.start} min</small></p>`)}
       <p>
-        <time>11:59 PM</time>Physics and Algebra II<small
+        <time>11:59 PM</time
+        >${this.submitted ? "Algebra II" : "Physics and Algebra II"}<small
           >Assignment deadlines</small
         >
       </p>
@@ -224,7 +228,7 @@ class Talon extends LitElement {
             </p>`,
         )}
       </al-card>`;
-    const submitted = readDraft().state === "submitted";
+    const submitted = this.submitted;
     const rows = work.filter(
       (r) =>
         (this.course === "All classes" || this.course === r[1]) &&
@@ -304,7 +308,7 @@ class Talon extends LitElement {
             () => (this.intelligence = "Analysis"),
           );
         return html`<talon-analysis
-          .blocks=${this.blocks}
+          .submitted=${this.submitted}
           .end=${this.until}
           @availability=${(e: CustomEvent) => (this.until = e.detail)}
           @navigate=${(e: CustomEvent) => {
@@ -320,15 +324,20 @@ class Talon extends LitElement {
       case "Overview":
         return html`<div class="grid">
           <div>
-            ${this.table("Upcoming assignments", work.slice(0, 5))}${this.table("Returned work", work.slice(5))}
+            ${this.table("Upcoming assignments", work.slice(this.submitted ? 1 : 0, 5))}${this.submitted ? this.table("Submitted assignments", [work[0]]) : ""}${this.table("Returned work", work.slice(5))}
           </div>
           <div>
             ${this.schedule()}
             <al-card>
               <h2>Work summary</h2>
               <div class="stats">
-                <div><b>5</b><small>Due this week</small></div>
-                <div><b>12</b><small>Completed this month</small></div>
+                <div>
+                  <b>${this.submitted ? 4 : 5}</b><small>Due this week</small>
+                </div>
+                <div>
+                  <b>${this.submitted ? 13 : 12}</b
+                  ><small>Completed this month</small>
+                </div>
               </div>
               Google Classroom and Blackbaud are synced in this demo.
             </al-card>
@@ -431,7 +440,7 @@ class Talon extends LitElement {
             <h1>
               ${this.page === "Assignment" ? work[0][0] : home ? "Monday, December 14" : ai && !analysis ? (this.intelligence === "Plan" ? "Review proposed schedule" : "Smart Chat") : this.page}
             </h1>
-            ${this.page === "Assignment" ? "Classroom　/　Physics　/　Talon native LMS" : home ? "Two assignments due tonight" : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
+            ${this.page === "Assignment" ? "Classroom　/　Physics　/　Talon native LMS" : home ? (this.submitted ? "One assignment due tonight" : "Two assignments due tonight") : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
           </div>
           ${
             this.page === "Planner"

@@ -20,13 +20,13 @@ export class Analysis extends LitElement {
     edit: { state: true },
     availability: { state: true },
     end: { state: true },
-    blocks: { attribute: false },
+    submitted: { type: Boolean },
   };
   minutes = [10, 20, 15];
   edit = false;
   availability = false;
   end = 1095;
-  blocks: Block[] = [];
+  submitted = false;
   createRenderRoot() {
     return this;
   }
@@ -51,6 +51,7 @@ export class Analysis extends LitElement {
     const estimate = this.minutes.reduce((a, b) => a + b);
     const unavailable = (minute: number) =>
       (minute >= 1005 && minute < 1020) || (minute >= 1065 && minute < 1080);
+    const remaining = this.submitted ? 0 : estimate;
     const free = Array.from(
       { length: this.end - 960 },
       (_, i) => 960 + i,
@@ -64,10 +65,10 @@ export class Analysis extends LitElement {
           </header>
           <div class="effort">
             <div>
-              Total effort<b>${duration(estimate + 85)}</b
+              Total effort<b>${duration(remaining + 85)}</b
               ><small
                 >Range:
-                ${duration(estimate + 55)}–${duration(estimate + 125)}</small
+                ${duration(remaining + 55)}–${duration(remaining + 125)}</small
               >
             </div>
             <div>
@@ -75,7 +76,9 @@ export class Analysis extends LitElement {
               ><small>After existing commitments</small>
             </div>
             <div>
-              Due today<b>2 assignments</b><small>Prioritize tonight</small>
+              Due today<b
+                >${this.submitted ? "1 assignment" : "2 assignments"}</b
+              ><small>Prioritize tonight</small>
             </div>
           </div>
           <al-divider></al-divider>Estimates are editable, not grades or
@@ -83,7 +86,10 @@ export class Analysis extends LitElement {
         >
         <al-card
           ><h2>Lab report: energy transfer</h2>
-          <p>Physics · Google Classroom · Due today, 11:59 PM</p>
+          <p>
+            Physics · Talon native LMS ·
+            ${this.submitted ? "Submitted · Excluded from remaining effort" : "Due today, 11:59 PM"}
+          </p>
           <h2>
             ${estimate} min estimated ·
             ${Math.max(1, estimate - 10)}–${estimate + 15} min range

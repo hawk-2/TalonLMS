@@ -204,4 +204,10 @@ test("native assignment preserves drafts and checks an interrupted submission be
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
   await page.getByText("Submitted", { exact: true }).click();
   await expect(page.getByText("Open submission")).toBeVisible();
+
+  await page.getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByText("One assignment due tonight")).toBeVisible();
+  await expect(page.getByText("Submitted assignments")).toBeVisible();
+  await page.getByRole("button", { name: "Intelligence" }).click();
+  await expect(page.getByText("1 assignment", { exact: true })).toBeVisible();
 });
