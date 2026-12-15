@@ -1,0 +1,18 @@
+{
+  "productName": "Talon",
+  "identifier": "org.hawk2.talon",
+  "version": "0.1.0",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [{ "title": "Talon", "width": 1440, "height": 960 }],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
+    }
+  },
+  "bundle": { "icon": ["icons/icon.png"] }
+}

@@ -11,3 +11,9 @@ Run `npm run build` to check TypeScript and build web/dist. Run `npx playwright 
 ## Mobile
 
 [Expo app and local gateway](mobile/README.md) — run the mobile commands from `mobile/`.
+
+## Desktop preview
+
+Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `npm ci` then `npm run desktop` from the root. The shell loads the web client and saves the demo block in a Calamus database in the app data directory. Use disposable data while Calamus is in pre-alpha.
+
+Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check persistence independently.
