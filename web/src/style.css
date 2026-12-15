@@ -224,3 +224,50 @@ summary,
 .detail h2 {
   font-size: 24px;
 }
+.calendar,
+.agenda {
+  display: grid;
+  overflow: auto;
+  border-radius: 8px;
+  margin-bottom: 24px;
+  background: var(--panel);
+}
+.calendar {
+  grid-template-columns: repeat(7, minmax(148px, 1fr));
+}
+.calendar article,
+.agenda article {
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+.calendar article {
+  min-height: 320px;
+}
+.calendar .deadline {
+  min-height: 74px;
+}
+.block {
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--al-color-primary-container);
+  color: var(--al-color-on-primary-container);
+  margin: 6px 0;
+}
+.block button {
+  display: block;
+  text-decoration: underline;
+}
+.agenda article,
+.pair {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.editor {
+  display: grid;
+  max-width: 640px;
+  gap: 20px;
+}
+.editor al-select {
+  min-width: 0;
+}

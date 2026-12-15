@@ -40,3 +40,38 @@ test("Alula theme follows the switch across reloads", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-al-theme", "dark");
   await expect(page.locator("al-card").first()).toBeVisible();
 });
+
+test("Alula planner saves a block, prevents conflicts and removes it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Open planner").click();
+  await page.getByText("New study block").click();
+  await page.getByText("Save study block").click();
+  await page.reload();
+  await page.getByText("Open planner").click();
+  await page.getByText("New study block").click();
+  await expect(page.getByText(/Overlaps Chapter/)).toBeVisible();
+  await page.getByText("Cancel").click();
+  await page.getByText("List", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Remove Chapter 6 problem set" })
+    .click();
+  await expect(page.getByText("Review suggested plan")).toBeVisible();
+});
+
+test("planner applies selected assignment and date", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Open planner").click();
+  await page.getByText("New study block").click();
+  await page
+    .getByRole("combobox", { name: "Assignment" })
+    .selectOption("Read and annotate Act II");
+  await page
+    .getByRole("combobox", { name: "Date" })
+    .selectOption("Wednesday, December 16, 2026");
+  await page.getByText("Save study block").click();
+  await expect(page.locator(".calendar article").nth(2)).toContainText(
+    "Read and annotate Act II",
+  );
+});

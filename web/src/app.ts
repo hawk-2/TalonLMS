@@ -1,3 +1,14 @@
+import {
+  calendar,
+  clock,
+  conflict,
+  editor,
+  loadBlocks,
+  schedule,
+  storeBlocks,
+  suggestion,
+  type Block,
+} from "./planner";
 import { LitElement, html } from "lit";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import "./alula";
@@ -18,6 +29,9 @@ const work = [
 const routes = ["Overview", "Classroom", "Planner", "Intelligence"];
 class Talon extends LitElement {
   static properties = {
+    extra: { state: true },
+    draft: { state: true },
+    list: { state: true },
     page: { state: true },
     course: { state: true },
     status: { state: true },
@@ -28,6 +42,22 @@ class Talon extends LitElement {
     error: { state: true },
     busy: { state: true },
   };
+  extra = loadBlocks();
+  draft = { ...suggestion };
+  list = false;
+  get blocks() {
+    return schedule(this.extra, this.planned);
+  }
+  editBlocks(next: Block[]) {
+    try {
+      storeBlocks(next);
+      this.extra = next;
+      this.error = "";
+      this.page = "Planner";
+    } catch {
+      this.error = "Could not save study blocks.";
+    }
+  }
   page = "Overview";
   course = "All classes";
   status = "All";
@@ -53,6 +83,10 @@ class Talon extends LitElement {
   }
   async save() {
     if (this.busy) return;
+    if (!this.planned && conflict(suggestion, this.blocks)) {
+      this.error = conflict(suggestion, this.blocks);
+      return;
+    }
     this.busy = true;
     const planned = !this.planned;
     try {
@@ -118,21 +152,24 @@ class Talon extends LitElement {
     return html`<al-card>
       <h2>Today’s schedule</h2>
       <al-divider></al-divider>
-      <p>
-        <time>4:00 PM</time>Physics lab report<small>Study block, 45 min</small>
-      </p>
-      ${this.planned ? html`<p><time>4:45 PM</time>Algebra II<small>Study block, 40 min</small></p>` : ""}
+      ${this.blocks.filter((b) => b.day === 0).map((b) => html`<p><time>${clock(b.start)}</time>${b.title}<small>Study block, ${b.end - b.start} min</small></p>`)}
       <p>
         <time>11:59 PM</time>Physics and Algebra II<small
           >Assignment deadlines</small
         >
       </p>
       <al-divider></al-divider>
-      <h2>${this.planned ? "Plan saved" : "One more block to schedule"}</h2>
-      <p>
-        ${this.planned ? "Both study blocks are scheduled." : "Algebra II is due tonight. A suggested 40-minute session fits after Physics."}
-      </p>
-      ${this.planned || this.page === "Review plan" ? html`<al-button ?disabled=${this.busy} @click=${this.save}>${this.planned ? "Remove Algebra II block" : "Save plan"}</al-button>` : html`<al-button @click=${() => (this.page = "Review plan")}>Review suggested plan</al-button>`}
+      ${
+        !this.planned && this.extra.some((b) => b.title === suggestion.title)
+          ? html`<h2>Algebra II scheduled</h2>`
+          : html`<h2>
+                ${this.planned ? "Plan saved" : "One more block to schedule"}
+              </h2>
+              <p>
+                ${this.planned ? "Both study blocks are scheduled." : "Algebra II is due tonight. A suggested 40-minute session fits after Physics."}
+              </p>
+              ${this.planned || this.page === "Review plan" ? html`<al-button ?disabled=${this.busy} @click=${this.save}>${this.planned ? "Remove Algebra II block" : "Save plan"}</al-button>` : html`<al-button @click=${() => (this.page = "Review plan")}>Review suggested plan</al-button>`} `
+      }
     </al-card>`;
   }
   choices(options: string[], current: string, choose: (name: string) => void) {
@@ -270,9 +307,24 @@ class Talon extends LitElement {
               r.join(" ").toLowerCase().includes(this.query.toLowerCase()),
             ),
           )}`;
+      case "New study block": {
+        const message = conflict(this.draft, this.blocks);
+        return editor(
+          work.slice(0, 5).map((r) => r[0]),
+          this.draft,
+          message,
+          (b) => (this.draft = b),
+          () => {
+            if (!message) this.editBlocks([...this.extra, this.draft]);
+          },
+          () => (this.page = "Planner"),
+        );
+      }
+      case "Planner":
+        return html`${calendar(this.blocks, this.extra, this.list, (b) => this.editBlocks(this.extra.filter((x) => x !== b)))}${this.schedule()}`;
       case "Review plan":
         return html`<al-card>
-            <h2>4:45 PM – 5:25 PM · Algebra II</h2>
+            <h2>5:00 PM – 5:40 PM · Algebra II</h2>
             <p>Chapter 6 problem set</p>
           </al-card>
           ${this.schedule()}`;
@@ -291,12 +343,24 @@ class Talon extends LitElement {
       </nav>
       ${home || this.page === "Announcements" ? html`<nav class="tabs">${this.link("Overview", "Today")}${this.link("Announcements")}</nav>` : ""}
       ${this.page === "Classroom" ? html`<nav class="tabs">${this.choices(["Assignments", "Courses"], this.courses ? "Courses" : "Assignments", (v) => (this.courses = v === "Courses"))}</nav>` : ""}
+      ${this.page === "Planner" ? html`<nav class="tabs">${this.choices(["Week", "List"], this.list ? "List" : "Week", (mode) => (this.list = mode === "List"))}</nav>` : ""}
       <main>
         <header>
           <div>
             <h1>${home ? "Monday, December 14" : this.page}</h1>
-            ${home ? "Two assignments due tonight" : this.page === "Classroom" ? "Six active assignments across four classes" : ""}
+            ${home ? "Two assignments due tonight" : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
           </div>
+          ${
+            this.page === "Planner"
+              ? html`<al-button
+                  @click=${() => {
+                    this.draft = { ...suggestion };
+                    this.page = "New study block";
+                  }}
+                  >New study block</al-button
+                >`
+              : ""
+          }
           ${this.page === "Classroom" ? this.link("Settings", "Manage sources") : ""}
           ${home ? html`<al-button variant="outline" @click=${() => (this.page = "Planner")}>Open planner</al-button>` : ""}
         </header>
