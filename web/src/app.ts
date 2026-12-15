@@ -1,8 +1,10 @@
 import { LitElement, html } from "lit";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { AlButton } from "./vendor/alula/actions.js";
+import "./vendor/alula/register.js";
+import "./vendor/alula/styles.css";
 import "./style.css";
-customElements.define("al-button", AlButton);
+document.documentElement.dataset.alTheme =
+  localStorage.getItem("talon.theme") ?? "light";
 const today = "Today, 11:59 PM",
   google = "Google Classroom",
   bb = "Blackbaud";
@@ -78,7 +80,7 @@ class Talon extends LitElement {
     </button>`;
   }
   table(title: string, rows: string[][]) {
-    return html`<section>
+    return html`<al-card>
       <header>
         <h2>${title}</h2>
         ${this.page === "Overview" && rows.length > 1 ? this.link("Classroom", "All assignments") : ""}
@@ -111,12 +113,12 @@ class Talon extends LitElement {
           </button>`,
       )}
       ${rows.length ? "" : html`<p>No matching assignments.</p>`}
-    </section>`;
+    </al-card>`;
   }
   schedule() {
-    return html`<section>
+    return html`<al-card>
       <h2>Today’s schedule</h2>
-      <hr />
+      <al-divider></al-divider>
       <p>
         <time>4:00 PM</time>Physics lab report<small>Study block, 45 min</small>
       </p>
@@ -126,13 +128,13 @@ class Talon extends LitElement {
           >Assignment deadlines</small
         >
       </p>
-      <hr />
+      <al-divider></al-divider>
       <h2>${this.planned ? "Plan saved" : "One more block to schedule"}</h2>
       <p>
         ${this.planned ? "Both study blocks are scheduled." : "Algebra II is due tonight. A suggested 40-minute session fits after Physics."}
       </p>
       ${this.planned || this.page === "Review plan" ? html`<al-button ?disabled=${this.busy} @click=${this.save}>${this.planned ? "Remove Algebra II block" : "Save plan"}</al-button>` : html`<al-button @click=${() => (this.page = "Review plan")}>Review suggested plan</al-button>`}
-    </section>`;
+    </al-card>`;
   }
   choices(options: string[], current: string, choose: (name: string) => void) {
     return html`<div class="choices">
@@ -142,7 +144,7 @@ class Talon extends LitElement {
   classroom() {
     const classes = [...new Set(work.map((r) => r[1]))];
     if (this.courses)
-      return html`<section>
+      return html`<al-card>
         <h2>Courses</h2>
         ${classes.map(
           (c) =>
@@ -158,7 +160,7 @@ class Talon extends LitElement {
               </button>
             </p>`,
         )}
-      </section>`;
+      </al-card>`;
     const rows = work.filter(
       (r) =>
         (this.course === "All classes" || this.course === r[1]) &&
@@ -180,11 +182,11 @@ class Talon extends LitElement {
         <div>
           ${
             row
-              ? html`<section class="detail">
+              ? html`<al-card class="detail">
                   <h2>${row[0]}</h2>
                   <p>${row[1]} / ${row[2]}</p>
                   <p class=${row[3] === today ? "urgent" : ""}>${row[3]}</p>
-                  <hr />
+                  <al-divider></al-divider>
                   <h3>Instructions</h3>
                   <p>${instructions[work.indexOf(row)]}</p>
                   <p>
@@ -192,23 +194,23 @@ class Talon extends LitElement {
                     ${row[3] === "No due date" ? "revision needed" : "not submitted"}
                   </p>
                   ${this.link("Planner", "View planner")}
-                </section>`
+                </al-card>`
               : ""
           }
-          <section>
+          <al-card>
             <h2>Announcements</h2>
             <p>
               Physics: remember to include units in your graph. Review the
               rubric before submitting.
             </p>
-            <details>
-              <summary>Energy transfer lab rubric</summary>
+            <al-accordion>
+              <span slot="summary">Energy transfer lab rubric</span>
               <p>
                 Include a labeled graph, a table with units and a conclusion
                 supported by data.
               </p>
-            </details>
-          </section>
+            </al-accordion>
+          </al-card>
         </div>
       </div>`;
   }
@@ -221,52 +223,59 @@ class Talon extends LitElement {
           </div>
           <div>
             ${this.schedule()}
-            <section>
+            <al-card>
               <h2>Work summary</h2>
               <div class="stats">
                 <div><b>5</b><small>Due this week</small></div>
                 <div><b>12</b><small>Completed this month</small></div>
               </div>
               Google Classroom and Blackbaud are synced in this demo.
-            </section>
+            </al-card>
           </div>
         </div>`;
       case "Announcements":
-        return html`<section>No announcements today.</section>`;
+        return html`<al-card
+          >Physics: remember to include units in your graph. Review the rubric
+          before submitting.</al-card
+        >`;
       case "Settings":
-        return html`<section>
+        return html`<al-card>
           <h2>Appearance</h2>
           <p>
-            <label
-              ><input
-                type="checkbox"
-                .checked=${document.body.classList.contains("dark")}
-                @change=${() => document.body.classList.toggle("dark")}
-              />
-              Dark mode</label
-            >
+            <al-switch
+              label="Dark mode"
+              .checked=${document.documentElement.dataset.alTheme === "dark"}
+              @change=${(e: Event) => {
+                const theme = (e.target as HTMLInputElement).checked
+                  ? "dark"
+                  : "light";
+                document.documentElement.dataset.alTheme = theme;
+                localStorage.setItem("talon.theme", theme);
+              }}
+            ></al-switch>
           </p>
-        </section>`;
+        </al-card>`;
       case "Classroom":
         return this.classroom();
       case "Search":
-        return html`<input
+        return html`<al-text-field
             type="search"
             placeholder="Search assignments or courses"
-            aria-label="Search assignments or courses"
+            label="Search assignments or courses"
             .value=${this.query}
             @input=${(e: Event) => (this.query = (e.target as HTMLInputElement).value)}
-          />${this.table(
+          ></al-text-field
+          >${this.table(
             "All assignments",
             work.filter((r) =>
               r.join(" ").toLowerCase().includes(this.query.toLowerCase()),
             ),
           )}`;
       case "Review plan":
-        return html`<section>
+        return html`<al-card>
             <h2>4:45 PM – 5:25 PM · Algebra II</h2>
             <p>Chapter 6 problem set</p>
-          </section>
+          </al-card>
           ${this.schedule()}`;
       default:
         return this.schedule();
@@ -292,7 +301,7 @@ class Talon extends LitElement {
           ${this.page === "Classroom" ? this.link("Settings", "Manage sources") : ""}
           ${home ? html`<al-button variant="outline" @click=${() => (this.page = "Planner")}>Open planner</al-button>` : ""}
         </header>
-        ${this.error ? html`<p role="alert">${this.error}</p>` : ""}${this.content()}
+        ${this.error ? html`<al-alert role="alert">${this.error}</al-alert>` : ""}${this.content()}
       </main>`;
   }
 }

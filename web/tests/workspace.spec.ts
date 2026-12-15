@@ -31,3 +31,12 @@ test("classroom filters and assignment details", async ({ page }) => {
   await page.getByText("Submitted", { exact: true }).click();
   await expect(page.getByText("No matching assignments.")).toBeVisible();
 });
+
+test("Alula theme follows the switch across reloads", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText(/Settings/).click();
+  await page.getByRole("switch", { name: "Dark mode" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-al-theme", "dark");
+  await expect(page.locator("al-card").first()).toBeVisible();
+});

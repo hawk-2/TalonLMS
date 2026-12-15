@@ -1,20 +1,13 @@
 body {
   margin: 0;
-  --panel: white;
-  --line: #d9dfed;
-  --blue: #344b80;
+  --panel: var(--al-color-surface);
+  --blue: var(--al-color-primary);
+  --line: var(--al-color-surface-raised);
   --al-font-interface: "Inter Variable", sans-serif;
+  --al-card-radius: var(--al-space-8, 8px);
   font: 14px/1.45 var(--al-font-interface);
-  background: #f5f6fa;
-  color: #191b20;
-}
-.dark {
-  background: #12141a;
-  color: #f2f4ff;
-  --panel: #1e222c;
-  --line: #414859;
-  --blue: #b0c2f8;
-  --al-button-outline-foreground: var(--blue);
+  background: var(--al-color-background);
+  color: var(--al-color-on-surface);
 }
 nav,
 header,
@@ -97,16 +90,18 @@ header button {
   grid-template-columns: 1.875fr 1fr;
   gap: 24px;
 }
-section,
-input[type="search"] {
-  padding: 16px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  margin-bottom: 16px;
+al-card,
+al-text-field {
+  display: block;
+  margin-bottom: var(--al-space-16, 16px);
+  min-width: 0;
 }
-input[type="search"] {
-  width: 100%;
+al-card::part(container) {
+  padding: var(--al-space-16, 16px);
+  border-color: var(--line);
+}
+al-card::part(body) {
+  color: var(--al-color-on-surface);
 }
 .row {
   display: grid;
@@ -133,14 +128,9 @@ small {
   font-size: 15px;
 }
 .urgent {
-  color: #982530;
+  color: var(--al-color-error);
 }
-.dark .urgent {
-  color: #ffa4a4;
-}
-hr {
-  border: 0;
-  border-top: 1px solid var(--line);
+al-divider {
   margin: 10px 0;
 }
 p {
@@ -205,7 +195,7 @@ b {
   margin-bottom: 16px;
 }
 .tabs .choices,
-section .choices {
+al-card .choices {
   margin: 0;
 }
 button.row {
@@ -228,7 +218,7 @@ summary,
   color: var(--blue);
   cursor: pointer;
 }
-.detail {
+.detail::part(container) {
   padding: 24px;
 }
 .detail h2 {
