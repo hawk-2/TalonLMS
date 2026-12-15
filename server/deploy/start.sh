@@ -3,7 +3,7 @@
 set -u
 corvus &
 corvus-signin &
-node /app/server/gateway.mjs &
+bun /app/server/gateway/gateway.mjs &
 wait -n
 status=$?
 kill 0 2>/dev/null

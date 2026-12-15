@@ -55,17 +55,14 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
-    "web": "expo start --web",
-    "lint": "expo lint",
-    "test": "node --test src/data/*.test.ts lmspec/*.test.mjs gateway/*.test.mjs",
-    "typecheck": "tsc --noEmit",
-    "schema": "node lmspec/schema.mjs",
-    "postinstall": "npm run schema",
-    "pretest": "npm run schema",
-    "gateway": "node gateway/gateway.mjs"
+    "start": "bun run schema && expo start",
+    "android": "bun run schema && expo run:android",
+    "ios": "bun run schema && expo run:ios",
+    "web": "bun run schema && expo start --web",
+    "lint": "eslint .",
+    "test": "bun run schema && bun test src/data lmspec",
+    "typecheck": "bun run schema && tsc --noEmit",
+    "schema": "bun lmspec/schema.mjs"
   },
   "private": true
 }

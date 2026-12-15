@@ -1,0 +1,4 @@
+build --action_env=PATH
+build --action_env=HOME
+test --test_output=errors
+common --experimental_sibling_repository_layout

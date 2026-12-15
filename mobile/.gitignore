@@ -1,5 +1,3 @@
-# Hosted gateway build input and local secrets
-deploy/corvus-src/
 .env*.local
 /ios
 /android

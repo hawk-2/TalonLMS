@@ -3,15 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite web --port 5173 --strictPort",
-    "build": "tsc --noEmit && vite build web",
+    "dev": "bun run prepare:web && vite web --port ${TALON_WEB_PORT:-5173} --strictPort",
+    "build": "bun run prepare:web && tsc --noEmit && vite build web",
     "desktop": "cd desktop && tauri dev",
     "test": "playwright test",
-    "predev": "npm run prebuild",
-    "prebuild": "npm run schema && tsc -p external/alula/packages/alula/tsconfig.build.json",
-    "schema": "node mobile/lmspec/schema.mjs",
-    "server": "npm run schema && node server/main.mjs",
-    "test:server": "npm run schema && node --test server/*.test.mjs"
+    "prepare:web": "bun run schema && tsc -p external/alula/packages/alula/tsconfig.build.json",
+    "schema": "bun mobile/lmspec/schema.mjs",
+    "server": "bun run schema && bun server/main.mjs",
+    "test:server": "bun run schema && bun test server"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
@@ -33,5 +32,10 @@
   },
   "trustedDependencies": [
     "protobufjs"
+  ],
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "mobile",
+    "server"
   ]
 }

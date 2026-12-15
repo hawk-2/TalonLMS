@@ -269,7 +269,13 @@ test('the route needs the team code, passes the device id, and answers 503 witho
   const start = async (options) => {
     const server = createServer(createHandler({ teamToken: 'team-token-with-enough-length-0123', snapshot: async () => ({}), signIn: async () => ({}), ...options }));
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+    return {
+      base: `http://127.0.0.1:${server.address().port}`,
+      close: () => new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+    };
   };
   const withAi = await start({ ai });
   try {

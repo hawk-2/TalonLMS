@@ -1,6 +1,10 @@
-# Builds Corvus and the Talon gateway into one image for Fly.io.
-# Build from the mobile folder after `deploy/prepare.sh <path to the Corvus clone>`:
-#   cd mobile && fly deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile
+# Build from the repository root with server/deploy as documented in server/README.md.
+FROM oven/bun:1.4.5 AS dependencies
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY mobile/package.json mobile/
+COPY server/package.json server/
+RUN bun install --frozen-lockfile --production --filter talon-server
 
 FROM rust:1-bookworm AS corvus
 ARG BUF_VERSION=1.76.0
@@ -9,23 +13,21 @@ RUN curl --fail --silent --show-error --location \
       --output /usr/local/bin/buf \
     && chmod +x /usr/local/bin/buf
 WORKDIR /src
-COPY deploy/corvus-src/ ./
+COPY server/deploy/corvus-src/ ./
 RUN cargo build --release --locked --bin corvus --bin corvus-signin
 
-FROM node:22-bookworm-slim
+FROM oven/bun:1.4.5-slim
 ENV NODE_ENV=production
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY deploy/package.json deploy/package-lock.json ./
-RUN npm ci --omit=dev
-COPY gateway ./server
+COPY --from=dependencies /app/ ./
+COPY server/gateway ./server/gateway
 COPY --from=corvus /src/target/release/corvus /src/target/release/corvus-signin /usr/local/bin/
-COPY deploy/start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh
-# Corvus and the sign-in service listen on loopback; only the gateway faces the network.
+COPY server/deploy/start.sh /usr/local/bin/start.sh
+# Corvus and the sign-in service listen on loopback. Only the gateway faces the network.
 ENV CORVUS_PROFILE=hunter TALON_GATEWAY_PORT=8787
 EXPOSE 8787
-USER node
+USER bun
 CMD ["/usr/local/bin/start.sh"]

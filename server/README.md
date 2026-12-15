@@ -4,15 +4,15 @@ The server listens on loopback port 8790. It provides one read-only operation, `
 
 ## Local setup
 
-Run these commands from the Talon root with Node 24 and initialized submodules. Keep the generated token private. Set one independently generated token per person.
+Run these commands from the Talon root with Bun and initialized submodules. Keep the generated token private. Set one independently generated token per person.
 
 ```sh
-npm ci
+bun install --frozen-lockfile
 export TALON_TOKEN="$(openssl rand -hex 32)"
-export TALON_ACCOUNTS="$(node -e 'console.log(JSON.stringify([{tokenHash:require("node:crypto").createHash("sha256").update(process.env.TALON_TOKEN).digest("hex"),expiresAt:new Date(Date.now()+3600000).toISOString()}]))')"
+export TALON_ACCOUNTS="$(bun -e 'console.log(JSON.stringify([{tokenHash:require("node:crypto").createHash("sha256").update(process.env.TALON_TOKEN).digest("hex"),expiresAt:new Date(Date.now()+3600000).toISOString()}]))')"
 printf '%s\n' "$TALON_TOKEN"
 unset TALON_TOKEN
-npm run server
+bun run server
 ```
 
 Use the printed token in Smart Chat. The example expires after one hour. Revoke by removing the hash from the JSON array and restarting the service. The process retains only Talon token digests, expiry and rate limits. This is a single-instance development configuration. Do not log request bodies or headers. Terminate TLS for remote use and configure exact browser origins via comma-separated `TALON_ORIGINS`.
@@ -25,4 +25,16 @@ Without a model the local provider lists up to five upcoming assignments. For mo
 
 The client sends a Talon bearer credential and JSON containing `question` and `includeWork`. For opted-in requests only, it adds `X-Talon-Adapter` (corvus or merlin) and the current LMSpec package in `X-LMSpec-Authorization`. Talon forwards the package only to the selected local adapter for this request. Session renewal stays on the client. The model receives the question and at most 40 assignment titles, courses, due dates, times and statuses. Use synthetic data until school privacy requirements and provider retention have been reviewed.
 
-Run `npm run test:server` for the HTTP contract. Run `node server/fixtures.mjs` with both current Rust adapters running in fixture mode to exercise concurrent request isolation.
+Run `bun run test:server` for the HTTP contract. Run `bun server/fixtures.mjs` with both current Rust adapters running in fixture mode to exercise concurrent request isolation.
+
+
+## Hosted Corvus gateway on Fly.io
+
+The Fly app runs Corvus, its phone sign-in service, and the gateway in [server/gateway](gateway). The image needs a Corvus checkout that includes the `corvus-signin` binary. Run from the Talon root:
+
+```sh
+server/deploy/prepare.sh /path/to/Corvus
+flyctl deploy . --config server/deploy/fly.toml --dockerfile server/deploy/Dockerfile
+```
+
+To build the same image locally, run `docker build -f server/deploy/Dockerfile -t talon-gateway .` after preparation. To run the gateway against local adapters, use `bun run --cwd server gateway`.

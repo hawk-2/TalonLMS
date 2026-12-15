@@ -1,10 +1,12 @@
 {
-  "name": "talon-gateway",
+  "name": "talon-server",
   "private": true,
   "type": "module",
-  "description": "Only what the hosted gateway needs at run time.",
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1"
+  },
+  "scripts": {
+    "gateway": "bun gateway/gateway.mjs"
   }
 }

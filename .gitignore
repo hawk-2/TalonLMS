@@ -3,3 +3,6 @@ dist/
 target/
 src-tauri/gen/
 test-results/
+
+/bazel-*
+/playwright-report/

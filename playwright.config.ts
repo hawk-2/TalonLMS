@@ -7,8 +7,8 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   webServer: {
-    env: { VITE_MERLIN_WEB_URL: "http://localhost:5187/fixture" },
-    command: "npm run dev -- --port 5187",
+    env: { TALON_WEB_PORT: "5187", VITE_MERLIN_WEB_URL: "http://localhost:5187/fixture" },
+    command: "bun run dev",
     url: "http://localhost:5187",
     reuseExistingServer: !process.env.CI,
   },

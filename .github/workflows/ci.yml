@@ -7,10 +7,7 @@ permissions:
   contents: read
 jobs:
   check:
-    defaults:
-      run:
-        working-directory: mobile
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,30 +15,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          submodules: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:server
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run playwright install --with-deps chromium
+      - run: bazelisk test //:web //:mobile_test //:server_test //:browser_test
   desktop:
-    needs: web
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,10 +30,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
-      - run: npm ci
-      - run: npm run build
-      - run: cargo test --locked --manifest-path desktop/crates/talon-store/Cargo.toml
-      - run: cargo test --locked --manifest-path desktop/crates/talon-grpc/Cargo.toml
-      - run: cargo check --locked --manifest-path desktop/src-tauri/Cargo.toml
+      - run: bazelisk test //:desktop_test
