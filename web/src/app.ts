@@ -1,3 +1,4 @@
+import { connections } from "./connections";
 import {
   calendar,
   clock,
@@ -275,22 +276,22 @@ class Talon extends LitElement {
           before submitting.</al-card
         >`;
       case "Settings":
-        return html`<al-card>
-          <h2>Appearance</h2>
-          <p>
-            <al-switch
-              label="Dark mode"
-              .checked=${document.documentElement.dataset.alTheme === "dark"}
-              @change=${(e: Event) => {
-                const theme = (e.target as HTMLInputElement).checked
-                  ? "dark"
-                  : "light";
-                document.documentElement.dataset.alTheme = theme;
-                localStorage.setItem("talon.theme", theme);
-              }}
-            ></al-switch>
-          </p>
-        </al-card>`;
+        return html`${connections()}<al-card>
+            <h2>Appearance</h2>
+            <p>
+              <al-switch
+                label="Dark mode"
+                .checked=${document.documentElement.dataset.alTheme === "dark"}
+                @change=${(e: Event) => {
+                  const theme = (e.target as HTMLInputElement).checked
+                    ? "dark"
+                    : "light";
+                  document.documentElement.dataset.alTheme = theme;
+                  localStorage.setItem("talon.theme", theme);
+                }}
+              ></al-switch>
+            </p>
+          </al-card>`;
       case "Classroom":
         return this.classroom();
       case "Search":

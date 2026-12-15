@@ -271,3 +271,12 @@ summary,
 .editor al-select {
   min-width: 0;
 }
+@media (max-width: 700px) {
+  .pair:has(talon-source) {
+    grid-template-columns: 1fr;
+  }
+}
+talon-source {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

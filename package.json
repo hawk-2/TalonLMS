@@ -11,6 +11,9 @@
     "prebuild": "tsc -p external/alula/packages/alula/tsconfig.build.json"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.4.1",
+    "@connectrpc/connect-web": "^2.4.1",
     "@fontsource-variable/inter": "^5.3.2",
     "@tauri-apps/api": "^2.13.0",
     "lit": "^3.3.3"

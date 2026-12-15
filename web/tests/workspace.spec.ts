@@ -75,3 +75,35 @@ test("planner applies selected assignment and date", async ({ page }) => {
     "Read and annotate Act II",
   );
 });
+
+test("reads gRPC-Web directly and clears records on disconnect", async ({
+  page,
+}) => {
+  const paths: string[] = [];
+  await page.route("**/fixture/**", async (route) => {
+    const req = route.request();
+    paths.push(new URL(req.url()).pathname);
+    expect(req.headers().authorization).toBe("Bearer demo");
+    const trailer = Buffer.from("grpc-status: 0\r\n");
+    await route.fulfill({
+      contentType: "application/grpc-web+proto",
+      body: Buffer.concat([
+        Buffer.from([0, 0, 0, 0, 0, 128, 0, 0, 0, trailer.length]),
+        trailer,
+      ]),
+    });
+  });
+  await page.goto("/");
+  await page.getByText(/Settings/).click();
+  const panel = page.locator("talon-source").first();
+  await panel.getByLabel("Adapter token (optional)").fill("demo");
+  await panel.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(panel.getByText("Assignments (0)")).toBeVisible();
+  expect(paths).toHaveLength(5);
+  expect(paths[0]).toBe(
+    "/fixture/lmspec.academic.v1.AcademicService/ListSections",
+  );
+  await panel.getByRole("button", { name: "Disconnect" }).click();
+  await expect(panel.getByLabel("Adapter token (optional)")).toHaveValue("");
+  await expect(panel.getByText("Assignments (0)")).toHaveCount(0);
+});

@@ -19,3 +19,11 @@ Run `npm run build` to check TypeScript and build web/dist. Run `npx playwright 
 Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `npm ci` then `npm run desktop` from the root. The shell loads the web client and saves the demo block in a Calamus database in the app data directory. Use disposable data while Calamus is in pre-alpha.
 
 Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check persistence independently.
+
+## Direct adapter connections
+
+Open **Settings → Connected classes** to read assignments and announcements without an intermediary. The panels clear when you leave Settings. The rest of the web workspace remains a demo.
+
+- **Web** — Set `VITE_MERLIN_WEB_URL` and/or `VITE_CORVUS_WEB_URL` before starting Vite or building. Each URL must point to an adapter serving binary gRPC-Web with CORS for your origin. Remote URLs require HTTPS. Enter optional credentials in Settings. Never include tokens in Vite variables. The stock native gRPC endpoints do not support browser requests.
+- **Desktop** — Start Merlin on loopback port 50052 and Corvus on 50051. The Tauri process reads `MERLIN_GRPC_TOKEN` and `CORVUS_GRPC_TOKEN` from its environment. Leave them unset for fixtures. Native calls use HTTP/2 directly.
+- **Mobile** — See [native and Expo web setup](mobile/README.md). All clients use the same [LMSpec descriptors and data mapping](mobile/lmspec).
