@@ -31,3 +31,5 @@ Open **Settings → Connected classes** to read assignments and announcements wi
 - **Mobile** — See [native and Expo web setup](mobile/README.md). All clients use the same [LMSpec descriptors and data mapping](mobile/lmspec).
 
 Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Credentials entered in web and desktop Settings are cleared when leaving that view. Use trusted endpoints only.
+
+[Configure server-side Intelligence and Smart Chat](server/README.md)

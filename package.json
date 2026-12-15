@@ -9,13 +9,16 @@
     "test": "playwright test",
     "predev": "npm run prebuild",
     "prebuild": "npm run schema && tsc -p external/alula/packages/alula/tsconfig.build.json",
-    "schema": "node mobile/lmspec/schema.mjs"
+    "schema": "node mobile/lmspec/schema.mjs",
+    "server": "npm run schema && node server/main.mjs",
+    "test:server": "npm run schema && node --test server/*.test.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
     "@connectrpc/connect": "^2.4.1",
     "@connectrpc/connect-web": "^2.4.1",
     "@fontsource-variable/inter": "^5.3.2",
+    "@grpc/grpc-js": "^1.14.7",
     "@tauri-apps/api": "^2.13.0",
     "lit": "^3.3.3"
   },
