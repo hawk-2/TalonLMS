@@ -1,0 +1,21 @@
+{
+  "name": "talon-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build web",
+    "desktop": "cd desktop && tauri dev"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@tauri-apps/api": "^2.13.0",
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}
