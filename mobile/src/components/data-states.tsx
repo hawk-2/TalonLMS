@@ -66,7 +66,7 @@ export function DataGate({ area, children }: { area: Area; children: ReactNode }
           </Text>
           <Text color="textMuted">
             {copy.detail}
-            {mode === 'live' ? ' Check that the Talon gateway is running.' : ''}
+            {mode === 'live' ? ' Check the adapter connection and credentials.' : ''}
           </Text>
           <Button label={copy.retry} outline onPress={refresh} />
         </Card>

@@ -1,3 +1,4 @@
+import { fetchSnapshot, clearTokens } from "./transport";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
@@ -18,7 +19,6 @@ import type { Announcement, Assignment, Proposal, StudyBlock } from './types';
 /** The one demo assignment that is turned in through Talon itself. */
 export const NATIVE_ID = 'lab-report';
 
-const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
 const STORAGE_KEY = 'talon/v1';
 
 export type Mode = 'demo' | 'live';
@@ -82,18 +82,6 @@ const localToday = () => {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 };
 
-async function fetchSnapshot(): Promise<Snapshot> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
-  try {
-    const response = await fetch(`${GATEWAY}/api/snapshot`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Gateway answered ${response.status}`);
-    return (await response.json()) as Snapshot;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [failed, setFailed] = useState(false);
@@ -147,7 +135,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   if (mode === 'live') {
     status = cache ? 'ready' : failed ? 'error' : 'loading';
     data = cache ?? { sources: [], assignments: [], announcements: [] };
-    // A gateway that can't be reached makes every cached source stale.
+    // A failed transport makes every cached source stale.
     if (failed && cache) {
       data = {
         ...cache,
@@ -184,6 +172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (mode === 'live') load();
     },
     disconnect: () => {
+      void clearTokens();
       setFailed(false);
       // Leaving drops the cached school records from the device.
       update(() => ({ onboarded: false, mode: 'demo', cache: null, liveBlocks: [] }));

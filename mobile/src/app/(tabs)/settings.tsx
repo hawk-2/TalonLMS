@@ -31,7 +31,7 @@ export default function SettingsScreen() {
       <Text variant="subtitle" color="textMuted">
         {mode === 'demo'
           ? 'Demo records. No account is connected.'
-          : 'Read through the Talon gateway on this computer.'}
+          : 'Read directly from your connected adapters.'}
       </Text>
       <Card>
         {sources.length ? (

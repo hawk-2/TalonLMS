@@ -16,10 +16,25 @@ Run the checks with `npm run typecheck`, `npm run lint` and `npm test`.
 
 ## Real classes
 
-A phone app can't speak the adapters' gRPC directly, so `server/gateway.mjs` reads
-[Corvus](https://github.com/hawk-2/Corvus) (Blackbaud) and
-[Merlin](https://github.com/hawk-2/merlin) (Google Classroom) and serves one JSON
-snapshot. It only reads and only listens on this computer.
+Native iOS and Android builds call Corvus and Merlin directly over gRPC. Build with
+`npm run ios` or `npm run android` after installing dependencies. Expo Go lacks the native gRPC bridge.
+
+Start the adapters in fixture mode. The iOS simulator uses 127.0.0.1 ports 50051 (Corvus)
+and 50052 (Merlin). For an Android development device connected by USB, run
+`adb reverse tcp:50051 tcp:50051` and `adb reverse tcp:50052 tcp:50052`.
+In Settings choose **Connect real classes**. Leave tokens blank for fixtures.
+Live adapter tokens go in the corresponding secure fields and are saved in Expo SecureStore.
+Disconnect removes them.
+
+For other deployments set `EXPO_PUBLIC_CORVUS_ADDRESS` and
+`EXPO_PUBLIC_MERLIN_ADDRESS` to reachable host:port values before bundling.
+Only 127.0.0.1 uses plaintext. Other hosts require TLS with trusted certificates.
+The stock loopback adapters are not reachable over Wi-Fi from a phone.
+Run `npm run schema` after updating the vendored protos.
+
+### Expo web only
+
+The browser build uses the optional local JSON gateway. Native builds skip it.
 
 1. Start Corvus on port 50051 and Merlin on port 50052. Both ship a `fixture`
    profile with sample data that needs no login.

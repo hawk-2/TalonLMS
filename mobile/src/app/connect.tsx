@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { saveTokens } from '@/data/transport';
+import { Platform, TextInput, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/text';
@@ -15,6 +17,8 @@ const PLATFORMS = [
 
 export default function ConnectScreen() {
   const { connect, useDemo: startDemo } = useStore();
+  const [tokens, setTokens] = useState(['', '']);
+  const [error, setError] = useState(false);
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const enter = (start: () => void) => {
@@ -32,7 +36,9 @@ export default function ConnectScreen() {
           Connect your classes
         </Text>
         <Text color="textMuted">
-          Talon reads both platforms through a gateway running on this computer.
+          {Platform.OS === 'web'
+            ? 'Talon reads both platforms through the local web gateway.'
+            : 'Connect directly to Merlin and Corvus via gRPC. Leave tokens blank for fixture servers.'}
         </Text>
         <Card>
           {PLATFORMS.map((p, index) => (
@@ -42,9 +48,35 @@ export default function ConnectScreen() {
               <Text variant="meta" color="textMuted">
                 {p.detail}
               </Text>
+              {Platform.OS !== 'web' && (
+                <TextInput
+                  accessibilityLabel={p.name + ' adapter token'}
+                  placeholder="Adapter token (optional)"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={{ color: colors.text, padding: 12 }}
+                  value={tokens[index]}
+                  onChangeText={(value) =>
+                    setTokens((old) => old.map((t, i) => (i === index ? value : t)))
+                  }
+                />
+              )}
             </View>
           ))}
-          <Button label="Connect" outline onPress={() => enter(connect)} />
+          {error && <Text>Could not save credentials securely.</Text>}
+          <Button
+            label="Connect"
+            outline
+            onPress={async () => {
+              try {
+                await saveTokens(tokens);
+                enter(connect);
+              } catch {
+                setError(true);
+              }
+            }}
+          />
         </Card>
         <Text variant="subtitle" color="textMuted">
           Talon does not submit assignments to these platforms or change grades.

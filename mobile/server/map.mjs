@@ -37,7 +37,7 @@ export function localDue(timestamp, timezone) {
       minute: '2-digit',
       hourCycle: 'h23',
     })
-      .formatToParts(new Date(Number(timestamp.seconds) * 1000))
+      .formatToParts(new Date(typeof timestamp === "string" ? timestamp : Number(timestamp.seconds) * 1000))
       .map((p) => [p.type, p.value]),
   );
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
