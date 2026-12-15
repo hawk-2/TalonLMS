@@ -1,6 +1,14 @@
-import { fetchSnapshot, clearTokens } from "./transport";
+import { fetchSnapshot, clearTokens } from './transport';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { DEMO_TODAY, defaultEstimates, initialBlocks, proposals as demoProposals } from './demo';
 import type { Estimates } from './intelligence';
@@ -106,13 +114,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const generation = useRef(0);
   const load = useCallback(async () => {
+    const request = ++generation.current;
     try {
       const next = await fetchSnapshot();
+      if (request !== generation.current) return;
       setFailed(false);
       update((current) => ({ cache: keepCached(current.cache, next) }));
     } catch {
-      setFailed(true);
+      if (request === generation.current) setFailed(true);
     }
   }, [update]);
 
@@ -165,13 +176,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setFailed(false);
       await load();
     },
-    useDemo: () => update(() => ({ onboarded: true, mode: 'demo' })),
+    useDemo: () => {
+      generation.current++;
+      update(() => ({ onboarded: true, mode: 'demo', cache: null, liveBlocks: [] }));
+    },
     connect: () => {
       setFailed(false);
-      update(() => ({ onboarded: true, mode: 'live' }));
+      generation.current++;
+      update(() => ({ onboarded: true, mode: 'live', cache: null, liveBlocks: [] }));
       if (mode === 'live') load();
     },
     disconnect: () => {
+      generation.current++;
       void clearTokens();
       setFailed(false);
       // Leaving drops the cached school records from the device.

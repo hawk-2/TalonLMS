@@ -46,19 +46,23 @@ const READS: [&str; 5] = [
     "/lmspec.classroom.v1.ClassroomService/ListAnnouncements",
 ];
 
-pub async fn read(source: &str, path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, i32> {
-    let (url, key) = match source {
-        "merlin" => ("http://127.0.0.1:50052", "MERLIN_GRPC_TOKEN"),
-        "corvus" => ("http://127.0.0.1:50051", "CORVUS_GRPC_TOKEN"),
+pub async fn read(
+    source: &str,
+    path: &str,
+    bytes: Vec<u8>,
+    authorization: &str,
+) -> Result<Vec<u8>, i32> {
+    let url = match source {
+        "merlin" => "http://127.0.0.1:50052",
+        "corvus" => "http://127.0.0.1:50051",
         _ => return Err(3),
     };
     let method = READS.iter().copied().find(|p| *p == path).ok_or(3)?;
     let mut request = Request::new(bytes);
-    if let Ok(token) = std::env::var(key) {
-        request.metadata_mut().insert(
-            "authorization",
-            format!("Bearer {token}").parse().map_err(|_| 16)?,
-        );
+    if !authorization.is_empty() {
+        request
+            .metadata_mut()
+            .insert("authorization", authorization.parse().map_err(|_| 16)?);
     }
     tokio::time::timeout(Duration::from_secs(15), async {
         let channel = Endpoint::from_static(url).connect().await.map_err(|_| 14)?;
@@ -80,6 +84,6 @@ pub async fn read(source: &str, path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, i
 
 #[tokio::test]
 async fn only_known_read_calls_are_exposed() {
-    assert_eq!(read("unknown", READS[0], vec![]).await, Err(3));
-    assert_eq!(read("corvus", "/unrelated/Write", vec![]).await, Err(3));
+    assert_eq!(read("unknown", READS[0], vec![], "").await, Err(3));
+    assert_eq!(read("corvus", "/unrelated/Write", vec![], "").await, Err(3));
 }

@@ -32,14 +32,20 @@ class AdapterPanel extends LitElement {
     this.error = "";
     const { id, name, url } = this.source;
     try {
+      const credential =
+        this.querySelector<HTMLInputElement>("al-text-field")?.value.trim() ??
+        "";
+      const instance = import.meta.env.VITE_CORVUS_INSTANCE;
       if (isTauri()) {
-        const { readAdapter } = await import("../../mobile/lmspec/direct.mjs");
+        const { readAdapter, authorization } =
+          await import("../../mobile/lmspec/direct.mjs");
         this.records = await readAdapter(
           async (path, bytes) => {
             try {
               return Uint8Array.from(
                 await invoke<number[]>("read_lmspec", {
                   source: id,
+                  authorization: authorization(id, credential, instance),
                   path,
                   bytes: Array.from(bytes),
                 }),
@@ -53,9 +59,11 @@ class AdapterPanel extends LitElement {
         );
       } else {
         const { readBrowser } = await import("../../mobile/lmspec/browser.mjs");
-        const token =
-          this.querySelector<HTMLInputElement>("al-text-field")?.value.trim();
-        this.records = await readBrowser({ id, name }, url, token);
+        this.records = await readBrowser(
+          { id, name, instance },
+          url,
+          credential,
+        );
       }
     } catch (e) {
       const code = (e as { code?: number })?.code;
@@ -74,7 +82,19 @@ class AdapterPanel extends LitElement {
       <p>
         ${isTauri() ? (id === "merlin" ? "Merlin · localhost:50052" : "Corvus · localhost:50051") : url || "No gRPC-Web endpoint configured."}
       </p>
-      ${!isTauri() && url ? html`<al-text-field label="Adapter token (optional)" type="password"></al-text-field>` : ""}
+      ${
+        isTauri() || url
+          ? html`<al-text-field
+              ?disabled=${this.pending}
+              @input=${() => {
+                this.records = undefined;
+                this.error = "";
+              }}
+              label=${id === "merlin" ? "Google access token" : "Blackbaud session"}
+              type="password"
+            ></al-text-field>`
+          : ""
+      }
       ${isTauri() || url ? html`<al-button ?disabled=${this.pending} @click=${this.refresh}>${this.pending ? "Loading…" : this.records ? "Refresh" : "Connect"}</al-button>` : ""}
       ${this.error ? html`<p role="alert">${this.error} ${this.records ? "Showing the previous read." : ""}</p>` : ""}
       ${

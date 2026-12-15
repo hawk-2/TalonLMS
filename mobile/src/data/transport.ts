@@ -19,7 +19,11 @@ export async function fetchSnapshot(): Promise<Snapshot> {
       if (!endpoint) return;
       const status: SourceStatus = { id, name, ok: false };
       try {
-        const data = await readBrowser({ id, name }, endpoint, tokens[i]);
+        const data = await readBrowser(
+          { id, name, instance: process.env.EXPO_PUBLIC_CORVUS_INSTANCE },
+          endpoint,
+          tokens[i],
+        );
         return { status: { ...status, ok: true, syncedAt: new Date().toISOString() }, data };
       } catch (e) {
         const code = (e as { code?: number })?.code;

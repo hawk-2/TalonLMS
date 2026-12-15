@@ -53,7 +53,7 @@ export default function ConnectScreen() {
               {available && (
                 <TextInput
                   accessibilityLabel={p.name + ' adapter token'}
-                  placeholder="Adapter token (optional)"
+                  placeholder={index === 0 ? 'Google access token' : 'Blackbaud session'}
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}

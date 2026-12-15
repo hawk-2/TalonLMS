@@ -27,5 +27,7 @@ Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check 
 Open **Settings → Connected classes** to read assignments and announcements without an intermediary. The panels clear when you leave Settings. The rest of the web workspace remains a demo.
 
 - **Web** — Set `VITE_MERLIN_WEB_URL` and/or `VITE_CORVUS_WEB_URL` before starting Vite or building. Each URL must point to an adapter serving binary gRPC-Web with CORS for your origin. Remote URLs require HTTPS. Enter optional credentials in Settings. Never include tokens in Vite variables. The stock native gRPC endpoints do not support browser requests.
-- **Desktop** — Start Merlin on loopback port 50052 and Corvus on 50051. The Tauri process reads `MERLIN_GRPC_TOKEN` and `CORVUS_GRPC_TOKEN` from its environment. Leave them unset for fixtures. Native calls use HTTP/2 directly.
+- **Desktop** — Start Merlin on loopback port 50052 and Corvus on 50051. Enter the current Google access token or Blackbaud session in Settings. Leave credentials blank for fixtures. Native calls use HTTP/2 directly.
 - **Mobile** — See [native and Expo web setup](mobile/README.md). All clients use the same [LMSpec descriptors and data mapping](mobile/lmspec).
+
+Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Credentials entered in web and desktop Settings are cleared when leaving that view. Use trusted endpoints only.

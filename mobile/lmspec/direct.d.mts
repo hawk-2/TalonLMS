@@ -1,5 +1,5 @@
-import type { Assignment, Announcement } from "../src/data/types";
-export type Source = { id: string; name: string };
+import type { Assignment, Announcement } from '../src/data/types';
+export type Source = { id: string; name: string; instance?: string };
 export type Records = {
   assignments: Assignment[];
   announcements: Announcement[];
@@ -9,3 +9,9 @@ export function readAdapter(
   source: Source,
   timezone: string,
 ): Promise<Records>;
+export function authorization(
+  id: string,
+  credential: string,
+  instance?: string,
+  fixture?: boolean,
+): string;

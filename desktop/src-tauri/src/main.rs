@@ -11,8 +11,13 @@ fn save(store: State<'_, Store>, planned: bool) -> Result<(), String> {
     store.save(planned)
 }
 #[tauri::command]
-async fn read_lmspec(source: String, path: String, bytes: Vec<u8>) -> Result<Vec<u8>, i32> {
-    talon_grpc::read(&source, &path, bytes).await
+async fn read_lmspec(
+    source: String,
+    path: String,
+    bytes: Vec<u8>,
+    authorization: String,
+) -> Result<Vec<u8>, i32> {
+    talon_grpc::read(&source, &path, bytes, &authorization).await
 }
 fn main() {
     tauri::Builder::default()

@@ -24,7 +24,7 @@ Start the adapters in fixture mode. The iOS simulator uses 127.0.0.1 ports 50051
 and 50052 (Merlin). For an Android development device connected by USB, run
 `adb reverse tcp:50051 tcp:50051` and `adb reverse tcp:50052 tcp:50052`.
 In Settings choose **Connect real classes**. Leave tokens blank for fixtures.
-Live adapter tokens go in the corresponding secure fields and are saved in Expo SecureStore.
+Enter a Google access token or a Blackbaud session. Native clients store credentials in Expo SecureStore. Set `EXPO_PUBLIC_CORVUS_INSTANCE` to the configured school ID (default `hunterschools`). Renew expired credentials on the client.
 Disconnect removes them.
 
 For other deployments set `EXPO_PUBLIC_CORVUS_ADDRESS` and

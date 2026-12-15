@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { readAdapter } from '../../lmspec/direct.mjs';
+import { readAdapter, authorization } from '../../lmspec/direct.mjs';
 import type { Snapshot, SourceStatus } from './snapshot';
 
 const adapters = [
@@ -14,7 +14,7 @@ const adapters = [
     host: process.env.EXPO_PUBLIC_CORVUS_ADDRESS ?? '127.0.0.1:50051',
   },
 ];
-const key = (id: string) => 'talon.grpc.' + id;
+const key = (id: string) => 'talon.lmspec.v1.' + id;
 export async function clearTokens() {
   await Promise.all(adapters.map((a) => SecureStore.deleteItemAsync(key(a.id))));
 }
@@ -35,7 +35,12 @@ async function read(
     const { createChannel } = await import('@xdcobra/react-native-grpc');
     const saved = JSON.parse((await SecureStore.getItemAsync(key(id))) ?? 'null');
     const headers: Record<string, string> = {};
-    if (saved?.host === host) headers.authorization = 'Bearer ' + saved.token;
+    if (saved?.host === host)
+      headers.authorization = authorization(
+        id,
+        saved.token,
+        process.env.EXPO_PUBLIC_CORVUS_INSTANCE,
+      );
     const channel = createChannel({
       host,
       insecure: /^127\.0\.0\.1:\d+$/.test(host),

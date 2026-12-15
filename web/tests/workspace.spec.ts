@@ -83,7 +83,7 @@ test("reads gRPC-Web directly and clears records on disconnect", async ({
   await page.route("**/fixture/**", async (route) => {
     const req = route.request();
     paths.push(new URL(req.url()).pathname);
-    expect(req.headers().authorization).toBe("Bearer demo");
+    expect(req.headers().authorization).toMatch(/^LMSpec [A-Za-z0-9_-]+$/);
     const trailer = Buffer.from("grpc-status: 0\r\n");
     await route.fulfill({
       contentType: "application/grpc-web+proto",
@@ -96,7 +96,7 @@ test("reads gRPC-Web directly and clears records on disconnect", async ({
   await page.goto("/");
   await page.getByText(/Settings/).click();
   const panel = page.locator("talon-source").first();
-  await panel.getByLabel("Adapter token (optional)").fill("demo");
+  await panel.getByLabel("Google access token").fill("demo");
   await panel.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(panel.getByText("Assignments (0)")).toBeVisible();
   expect(paths).toHaveLength(5);
@@ -104,6 +104,6 @@ test("reads gRPC-Web directly and clears records on disconnect", async ({
     "/fixture/lmspec.academic.v1.AcademicService/ListSections",
   );
   await panel.getByRole("button", { name: "Disconnect" }).click();
-  await expect(panel.getByLabel("Adapter token (optional)")).toHaveValue("");
+  await expect(panel.getByLabel("Google access token")).toHaveValue("");
   await expect(panel.getByText("Assignments (0)")).toHaveCount(0);
 });
