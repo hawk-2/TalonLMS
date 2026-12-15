@@ -1,16 +1,37 @@
 // Turns LMSpec gRPC from Corvus and Merlin into one JSON snapshot the app can fetch.
-// It only reads, listens on loopback, and keeps the adapter tokens out of the app.
+// It only reads and keeps the adapters' credentials out of the app.
+//
+// Local (default): listens on loopback and uses the login saved on this computer.
+// Hosted (TALON_TEAM_TOKEN set): every call needs the team token, each person's own
+// Blackbaud session arrives in a header, and nothing about one person is kept for another.
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 
-import { AuthorizationError, corvusAuthorization } from './authorization.mjs';
-import { allowedRequest, optional, toSnapshot } from './map.mjs';
+import { AuthorizationError, authorizationHeader, corvusAuthorization } from './authorization.mjs';
+import { createAi } from './ai.mjs';
+import { createHandler } from './handler.mjs';
+import { optional, toSnapshot } from './map.mjs';
 
+// One team code, or several separated by commas while a new code replaces an old one.
+const TEAM_TOKENS = (process.env.TALON_TEAM_TOKEN ?? '')
+  .split(',')
+  .map((code) => code.trim())
+  .filter(Boolean);
+const TEAM_TOKEN = TEAM_TOKENS.length ? TEAM_TOKENS : undefined;
+const HOSTED = Boolean(TEAM_TOKEN);
+if (HOSTED && TEAM_TOKENS.some((code) => code.length < 24)) {
+  console.error('Each TALON_TEAM_TOKEN code must be at least 24 characters.');
+  process.exit(1);
+}
 const PORT = Number(process.env.TALON_GATEWAY_PORT ?? 8787);
+const HOST = process.env.TALON_GATEWAY_HOST ?? (HOSTED ? '0.0.0.0' : '127.0.0.1');
 const TIMEZONE = process.env.TALON_TIMEZONE ?? 'America/New_York';
+// Must equal the school Corvus is configured for; the app never chooses it.
+const BLACKBAUD_INSTANCE = process.env.CORVUS_INSTANCE_ID ?? 'hunterschools';
+const SIGNIN_URL = `http://${process.env.CORVUS_SIGNIN_ADDRESS ?? '127.0.0.1:50061'}`;
 // Corvus reads Blackbaud one class at a time, so a full schedule can take a while.
 // One budget covers a whole refresh of a source; the app waits a little longer.
 const SOURCE_TIMEOUT_MS = 100_000;
@@ -20,14 +41,21 @@ const SOURCES = [
     id: 'corvus',
     name: 'Blackbaud',
     address: process.env.CORVUS_ADDRESS ?? '127.0.0.1:50051',
+    // Hosted: only for a request that brings its own session. Local: the saved login.
+    enabled: (context) => !HOSTED || Boolean(context.blackbaudSession),
     // Corvus takes the student's own login on every call (an LMSpec authorization package).
-    authorization: () => corvusAuthorization(),
-    hint: 'Run corvus-login, then refresh.',
+    authorization: (context) =>
+      HOSTED
+        ? authorizationHeader({ instanceId: BLACKBAUD_INSTANCE, blackbaudSession: context.blackbaudSession })
+        : corvusAuthorization(),
+    hint: 'Sign in to Blackbaud again.',
   },
   {
     id: 'merlin',
     name: 'Google Classroom',
     address: process.env.MERLIN_ADDRESS ?? '127.0.0.1:50052',
+    // Hosted Google sign-in isn't built yet, so hosted mode doesn't read Merlin.
+    enabled: () => !HOSTED,
     token: process.env.MERLIN_GRPC_TOKEN,
     hint: 'Check MERLIN_GRPC_TOKEN, or run merlin-login again.',
   },
@@ -68,12 +96,12 @@ async function listAll(client, method, field, auth, filter = {}) {
   return items;
 }
 
-async function fetchSource(source) {
+async function fetchSource(source, context) {
   const credentials = grpc.credentials.createInsecure();
   const academic = new lmspec.academic.v1.AcademicService(source.address, credentials);
   const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
   const auth = {
-    authorization: source.authorization?.(),
+    authorization: source.authorization?.(context),
     token: source.token,
     deadline: Date.now() + SOURCE_TIMEOUT_MS,
   };
@@ -110,15 +138,18 @@ async function fetchSource(source) {
   }
 }
 
-// The last good read of each source, kept so a failed refresh doesn't empty the app.
-const cache = new Map();
+// Local mode keeps the last good read of each source, so a failed refresh doesn't empty the
+// app. Hosted mode keeps nothing: the app holds its own copy, and a shared one could leak.
+const localCache = new Map();
 
-async function snapshot() {
+async function snapshot(context) {
+  const store = HOSTED ? new Map() : localCache;
+  const active = SOURCES.filter((source) => source.enabled(context));
   const results = await Promise.all(
-    SOURCES.map(async (source) => {
+    active.map(async (source) => {
       try {
-        const data = await fetchSource(source);
-        cache.set(source.id, { data, syncedAt: new Date().toISOString() });
+        const data = await fetchSource(source, context);
+        store.set(source.id, { data, syncedAt: new Date().toISOString() });
         return { source, ok: true };
       } catch (error) {
         // Only the status code is logged: messages could quote school records. Our own
@@ -139,35 +170,37 @@ async function snapshot() {
       name: source.name,
       ok,
       reason,
-      syncedAt: cache.get(source.id)?.syncedAt,
+      syncedAt: store.get(source.id)?.syncedAt,
     })),
-    assignments: SOURCES.flatMap((s) => cache.get(s.id)?.data.assignments ?? []),
-    announcements: SOURCES.flatMap((s) => cache.get(s.id)?.data.announcements ?? []),
+    assignments: active.flatMap((s) => store.get(s.id)?.data.assignments ?? []),
+    announcements: active.flatMap((s) => store.get(s.id)?.data.announcements ?? []),
   };
 }
 
-createServer(async (request, response) => {
-  const { host, origin } = request.headers;
-  const send = (status, body) => {
-    response.writeHead(status, {
-      'content-type': 'application/json',
-      'cache-control': 'no-store',
-      ...(origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}),
-    });
-    response.end(JSON.stringify(body));
-  };
-  if (!allowedRequest({ host, origin })) {
-    response.writeHead(403).end();
-    return;
+/** Passes a sign-in step to the Corvus sign-in service. Only its status and JSON come back. */
+async function signIn(step, body) {
+  const upstream = await fetch(`${SIGNIN_URL}/signin/${step}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await upstream.text();
+  if (![200, 400, 401, 502].includes(upstream.status)) {
+    return { status: 502, text: JSON.stringify({ error: 'The sign-in service is unavailable.' }) };
   }
-  if (request.method !== 'GET' || request.url !== '/api/snapshot') {
-    return send(404, { error: 'not found' });
-  }
-  try {
-    send(200, await snapshot());
-  } catch {
-    send(500, { error: 'gateway error' });
-  }
-}).listen(PORT, '127.0.0.1', () => {
-  console.log(`Talon gateway on http://127.0.0.1:${PORT}`);
+  return { status: upstream.status, text };
+}
+
+const ai = createAi({
+  apiKey: process.env.OPENROUTER_API_KEY || undefined,
+  model: process.env.TALON_AI_MODEL,
+  denyDataCollection: process.env.TALON_AI_ALLOW_DATA_COLLECTION !== 'true',
+});
+
+// One line per request: method, a fixed route name, status and time. No address, header, body or user.
+const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
+
+createServer(createHandler({ teamToken: TEAM_TOKEN, snapshot, signIn, ai, log })).listen(PORT, HOST, () => {
+  console.log(`Talon gateway on http://${HOST}:${PORT} (${HOSTED ? 'hosted' : 'local'})`);
 });

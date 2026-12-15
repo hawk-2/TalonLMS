@@ -5,70 +5,119 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   type ScrollViewInstance,
-  type TextInputInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ChatComposer } from '@/components/chat-composer';
 import { Text } from '@/components/text';
 import { Button, Card, Chip, Screen, TextLink } from '@/components/ui';
+import { AccountError, askChat } from '@/data/account';
 import { CONVERSATION_TITLES, REPLIES, SAMPLE_QUESTIONS } from '@/data/chat';
+import { selectedCourses } from '@/data/chat-context';
+import { toRequestMessages, type LiveMessage } from '@/data/chat-live';
+import { citedFrom, workspaceFor } from '@/data/chat-workspace';
 import { replyFor } from '@/data/intelligence';
-import { useStore } from '@/data/store';
+import { courses } from '@/data/logic';
+import { getDeviceId } from '@/data/secure';
+import { GATEWAY, useStore } from '@/data/store';
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
 // The header sits outside this view's layout, so the keyboard offset has to add it.
 const HEADER_HEIGHT = 57;
-/** The only class the design's sample replies are about. */
-const SAMPLE_COURSE = 'Physics';
+/** The demo's sample replies are about this one class. */
+const DEMO_THREAD = 'Physics';
+const LIVE_THREAD = 'all';
 
-const back = () => router.dismissTo('/chat');
-
-export function ChatThread({ course }: { course: string }) {
-  const { mode, chats, setChat } = useStore();
+/** One conversation for everything. Which classes it reads is chosen under the message box. */
+export function ChatThread() {
+  const {
+    mode,
+    chats,
+    setChat,
+    liveChats,
+    updateLiveChat,
+    chatContext,
+    setChatContext,
+    assignments,
+    announcements,
+    today,
+    account,
+  } = useStore();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [showSources, setShowSources] = useState(false);
-  const [typed, setTyped] = useState(false);
-  // The field owns its text. Writing state back into it can drop keystrokes on a busy device.
-  const draft = useRef('');
-  const input = useRef<TextInputInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const asked = useRef(false);
-  const messages = chats[course] ?? [];
-  const sample = course === SAMPLE_COURSE;
 
-  if (mode !== 'demo') {
-    return (
-      <Screen>
-        <TextLink label="All classes" onPress={back} />
-        <Text variant="title" accessibilityRole="header">
-          {course}
-        </Text>
-        <Card title="Not available for your classes">
-          <Text color="textMuted">No AI is connected to Talon yet.</Text>
-        </Card>
-      </Screen>
-    );
-  }
+  const live = mode === 'live';
+  const classes = courses(assignments).map((c) => c.name);
+  const liveMessages = liveChats[LIVE_THREAD] ?? [];
+  const demoMessages = chats[DEMO_THREAD] ?? [];
+  const waiting = liveMessages.some((m) => !m.answer && !m.error);
 
-  if (showSources) return <Sources onBack={() => setShowSources(false)} />;
+  if (showSources && !live) return <Sources onBack={() => setShowSources(false)} />;
 
-  const send = (text: string) => {
+  const patch = (id: number, change: Partial<LiveMessage>) =>
+    updateLiveChat(LIVE_THREAD, (all) => all.map((m) => (m.id === id ? { ...m, ...change } : m)));
+
+  const sendLive = async (text: string) => {
+    const question = text.trim();
+    if (!question || waiting) return;
+    const id = (liveMessages.at(-1)?.id ?? 0) + 1;
+    // The chosen classes and pins go along as records the model's tools can read. The model asks
+    // for what it needs, so only that reaches its prompt.
+    const prepared = workspaceFor(chatContext, classes, assignments, announcements, today);
+    const history = liveMessages;
+    asked.current = true;
+    updateLiveChat(LIVE_THREAD, (all) => [...all, { id, question, sources: [] }]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    try {
+      const deviceId = await getDeviceId();
+      const answer = await askChat(
+        fetch,
+        GATEWAY,
+        account.teamCode,
+        deviceId,
+        toRequestMessages(history, question),
+        prepared.workspace,
+        controller.signal,
+      );
+      patch(id, { answer: answer.reply, sources: citedFrom(answer.sources, prepared.refs) });
+    } catch (caught) {
+      patch(id, {
+        error:
+          caught instanceof AccountError
+            ? caught.message
+            : 'The study helper took too long or is unavailable. Try again.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const retry = (message: LiveMessage) => {
+    updateLiveChat(LIVE_THREAD, (all) => all.filter((m) => m.id !== message.id));
+    void sendLive(message.question);
+  };
+
+  const sendDemo = (text: string) => {
     const question = text.trim();
     if (!question) return;
     asked.current = true;
-    setChat(course, [
-      ...messages,
-      { id: (messages.at(-1)?.id ?? 0) + 1, question, reply: replyFor(question) },
+    setChat(DEMO_THREAD, [
+      ...demoMessages,
+      { id: (demoMessages.at(-1)?.id ?? 0) + 1, question, reply: replyFor(question) },
     ]);
-    draft.current = '';
-    setTyped(false);
-    input.current?.clear();
   };
+
+  const send = (text: string) => (live ? void sendLive(text) : sendDemo(text));
+  const scopeNote = live
+    ? `Reading: ${selectedCourses(chatContext, classes).join(', ') || 'no classes'}`
+    : CONVERSATION_TITLES[DEMO_THREAD];
 
   return (
     <KeyboardAvoidingView
@@ -83,43 +132,97 @@ export function ChatThread({ course }: { course: string }) {
         onContentSizeChange={() => {
           if (asked.current) scroll.current?.scrollToEnd({ animated: true });
         }}>
-        <TextLink label="All classes" onPress={back} />
         <Text variant="title" accessibilityRole="header">
-          {course}
+          Smart Chat
         </Text>
-        <Text variant="subtitle" color="textMuted">
-          {CONVERSATION_TITLES[course] ?? 'New conversation'}
+        <Text variant="subtitle" color="textMuted" numberOfLines={2}>
+          {scopeNote}
         </Text>
         <View style={styles.row}>
           <View style={styles.flex}>
             <Chip label="Read-only" />
           </View>
-          {sample ? (
-            <Button label="Sources (1)" outline onPress={() => setShowSources(true)} />
-          ) : null}
+          {!live ? <Button label="Sources (1)" outline onPress={() => setShowSources(true)} /> : null}
         </View>
 
-        {messages.map((m) => (
-          <Fragment key={m.id}>
-            <Text variant="meta" style={styles.speaker}>
-              You
-            </Text>
-            <View style={[styles.question, { backgroundColor: colors.selected }]}>
-              <Text color="onSelected">{m.question}</Text>
-            </View>
-            <Text variant="meta" style={styles.speaker}>
-              Smart Chat
-            </Text>
-            {(sample ? REPLIES[m.reply] : REPLIES.unknown).map((block) => (
-              <Text key={block.text} style={block.strong ? styles.speaker : undefined}>
-                {block.text}
+        {live ? (
+          liveMessages.length === 0 ? (
+            <Card>
+              <Text color="textMuted">
+                Ask about an assignment, or what to work on first. Choose which classes Smart Chat
+                reads under the message box. Talon sends your question and the few records it needs
+                to the Talon service, which asks an AI model.
               </Text>
-            ))}
-          </Fragment>
-        ))}
-
-        {sample ? (
+            </Card>
+          ) : (
+            liveMessages.map((m) => (
+              <Fragment key={m.id}>
+                <Text variant="meta" style={styles.speaker}>
+                  You
+                </Text>
+                <View style={[styles.question, { backgroundColor: colors.selected }]}>
+                  <Text color="onSelected">{m.question}</Text>
+                </View>
+                <Text variant="meta" style={styles.speaker}>
+                  Smart Chat
+                </Text>
+                {m.answer ? (
+                  <>
+                    <Text selectable>{m.answer}</Text>
+                    {m.sources.map((source) =>
+                      source.ref ? (
+                        <TextLink
+                          key={source.id}
+                          label={`[${source.id}] ${source.title}`}
+                          onPress={() =>
+                            router.navigate({
+                              pathname: '/classroom/[id]',
+                              params: { id: source.ref as string },
+                            })
+                          }
+                        />
+                      ) : (
+                        <Text key={source.id} variant="meta" color="textMuted">
+                          [{source.id}] {source.title}
+                        </Text>
+                      ),
+                    )}
+                  </>
+                ) : m.error ? (
+                  <>
+                    <Text color="error" accessibilityRole="alert">
+                      {m.error}
+                    </Text>
+                    <TextLink label="Try again" onPress={() => retry(m)} />
+                  </>
+                ) : (
+                  <Text color="textMuted" accessibilityLiveRegion="polite">
+                    Thinking…
+                  </Text>
+                )}
+              </Fragment>
+            ))
+          )
+        ) : (
           <>
+            {demoMessages.map((m) => (
+              <Fragment key={m.id}>
+                <Text variant="meta" style={styles.speaker}>
+                  You
+                </Text>
+                <View style={[styles.question, { backgroundColor: colors.selected }]}>
+                  <Text color="onSelected">{m.question}</Text>
+                </View>
+                <Text variant="meta" style={styles.speaker}>
+                  Smart Chat
+                </Text>
+                {REPLIES[m.reply].map((block) => (
+                  <Text key={block.text} style={block.strong ? styles.speaker : undefined}>
+                    {block.text}
+                  </Text>
+                ))}
+              </Fragment>
+            ))}
             <Text variant="meta" color="textMuted" style={styles.speaker}>
               Sample questions
             </Text>
@@ -127,34 +230,24 @@ export function ChatThread({ course }: { course: string }) {
               <TextLink key={q} label={q} onPress={() => send(q)} />
             ))}
           </>
-        ) : (
-          <Text color="textMuted">The demo only has sample replies for Physics.</Text>
         )}
       </ScrollView>
 
-      <View
-        style={[styles.composer, { backgroundColor: colors.surface, borderTopColor: colors.divider }]}>
-        <View style={styles.row}>
-          <TextInput
-            accessibilityLabel={`Question about ${course}`}
-            placeholder="Ask a study question…"
-            placeholderTextColor={colors.textMuted}
-            ref={input}
-            onChangeText={(text) => {
-              draft.current = text;
-              setTyped(!!text.trim());
-            }}
-            onSubmitEditing={(e) => send(e.nativeEvent.text)}
-            returnKeyType="send"
-            maxLength={500}
-            style={[styles.input, { borderColor: colors.divider, color: colors.text }]}
-          />
-          <Button label="Send" onPress={() => send(draft.current)} disabled={!typed} />
-        </View>
-        <Text variant="meta" color="textMuted">
-          Sample replies. No AI is connected.
-        </Text>
-      </View>
+      <ChatComposer
+        classes={classes}
+        context={chatContext}
+        onContext={setChatContext}
+        assignments={assignments}
+        announcements={announcements}
+        today={today}
+        waiting={waiting}
+        onSend={send}
+        footnote={
+          live
+            ? 'AI answers can be wrong. Check them against your class materials.'
+            : 'Sample replies. No AI is connected.'
+        }
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -198,15 +291,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   speaker: { fontFamily: fonts.bold },
   question: { borderRadius: radius.card, padding: space.md },
-  composer: { borderTopWidth: 1, padding: space.md, gap: space.sm },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: radius.card,
-    paddingHorizontal: space.md,
-    fontFamily: fonts.body,
-    fontSize: 14,
-  },
 });

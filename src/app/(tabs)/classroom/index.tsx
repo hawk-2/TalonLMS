@@ -68,7 +68,8 @@ function useSeenOnLeave(ids: string[]) {
 
 function Assignments() {
   const { assignments, mode, seen, today } = useStore();
-  const [filter, setFilter] = useState<Filter>('all');
+  // Real accounts hold months of finished term work, so they open on what's still due.
+  const [filter, setFilter] = useState<Filter>(mode === 'live' ? 'upcoming' : 'all');
   const items = filterAssignments(assignments, filter, today);
   const fresh = newReturned(assignments, seen);
   const total = assignments.length;
@@ -81,8 +82,7 @@ function Assignments() {
         Classroom
       </Text>
       <Text variant="subtitle" color="textMuted">
-        {countWord(total)} {mode === 'demo' ? 'active ' : ''}
-        {plural(total, 'assignment')} across {countWord(classes).toLowerCase()}{' '}
+        {countWord(total)} {plural(total, 'assignment')} across {countWord(classes).toLowerCase()}{' '}
         {classes === 1 ? 'class' : 'classes'}
       </Text>
       <Card>

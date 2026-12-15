@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { defaultEstimates, proposals as demoProposals } from '@/data/demo';
 import {
   DEFAULT_ESTIMATE,
   durationLabel,
@@ -21,17 +20,10 @@ import { EmptyState } from './data-states';
 import { Text } from './text';
 import { Button, Card, Chip, TextLink } from './ui';
 
-// Sample figures from the design, shown for the demo records only.
-const AVAILABLE_TODAY = 105;
-const DEMO_WHY: Record<string, string> = {
-  'lab-report':
-    'Range 35 to 60 min: organize results (10), graph and analyze (20), write and review (15). The instructions require a table, graph and conclusion. Prior timing and rubric are unavailable.',
-};
 const STEP = 5;
 
 export function SuggestedPlan() {
-  const { assignments, blocks, estimates, setEstimate, proposals, addBlock, mode, today } =
-    useStore();
+  const { assignments, blocks, estimates, setEstimate, proposals, addBlock, today } = useStore();
   const [skipped, setSkipped] = useState<string[]>([]);
   const items = planItems(proposals, blocks, estimates, assignments);
 
@@ -46,7 +38,6 @@ export function SuggestedPlan() {
     );
   }
 
-  const demo = mode === 'demo';
   const chosen = items.filter((i) => i.status === 'new' && !skipped.includes(i.assignmentId));
   const fresh = items.filter((i) => i.status === 'new').length;
   const gap = shortestBreak(items);
@@ -70,15 +61,9 @@ export function SuggestedPlan() {
   return (
     <>
       <Card>
-        <Chip label={demo ? 'Sample estimates' : 'Default estimates'} />
+        <Chip label="Default estimates" />
         <View style={styles.columns}>
-          <Figure
-            label="Total effort"
-            value={durationLabel(totalMinutes(demo ? demoProposals : proposals, estimates))}
-          />
-          {demo ? (
-            <Figure label="Available today" value={durationLabel(AVAILABLE_TODAY)} />
-          ) : null}
+          <Figure label="Total effort" value={durationLabel(totalMinutes(proposals, estimates))} />
         </View>
       </Card>
 
@@ -90,16 +75,8 @@ export function SuggestedPlan() {
           onToggle={() => toggle(item.assignmentId)}
           minutes={estimates[item.assignmentId] ?? DEFAULT_ESTIMATE}
           onChange={(minutes) => setEstimate(item.assignmentId, minutes)}
-          why={
-            demo
-              ? (DEMO_WHY[item.assignmentId] ??
-                'A sample estimate. There is no timing history for this work yet.')
-              : `Talon has no timing history for your work yet, so each block starts at ${DEFAULT_ESTIMATE} minutes.`
-          }
-          edited={
-            (estimates[item.assignmentId] ?? DEFAULT_ESTIMATE) !==
-            (demo ? defaultEstimates[item.assignmentId] : DEFAULT_ESTIMATE)
-          }
+          why={`Talon has no timing history for your work yet, so each block starts at ${DEFAULT_ESTIMATE} minutes.`}
+          edited={(estimates[item.assignmentId] ?? DEFAULT_ESTIMATE) !== DEFAULT_ESTIMATE}
         />
       ))}
 

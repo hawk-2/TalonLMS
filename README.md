@@ -51,6 +51,45 @@ because the gateway listens on loopback only.
 The protocol files in `server/proto` are copied from
 [LMSpec](https://github.com/hawk-2/LMSpec) at `a336dd0` (MIT).
 
+## Hosted for the team (Fly.io)
+
+One small machine runs Corvus, its phone sign-in service and the gateway, so teammates'
+phones can read their own Blackbaud classes. The service stores no records and no
+sign-ins. Each phone keeps its own session and sends it with every refresh.
+
+1. Install the Fly CLI and sign in: `fly auth login`. Fly asks for a card before it deploys.
+2. Copy the Corvus source (the `phone-signin` branch) into the build:
+   `deploy/prepare.sh /path/to/Corvus`
+3. Pick a free app name in `deploy/fly.toml`, then create the app and its two secrets:
+
+   ```sh
+   fly apps create <name>
+   TEAM_CODE="$(openssl rand -hex 24)"; echo "$TEAM_CODE"
+   fly secrets set --app <name> --stage \
+     TALON_TEAM_TOKEN="$TEAM_CODE" CORVUS_SIGNIN_KEY="$(openssl rand -hex 24)"
+   ```
+
+   The team code printed there is what teammates type into the app. Write it down: Fly
+   never shows a secret again.
+4. Deploy from this folder: `fly deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile`
+5. Put the address and the team code in `.env.local` (git ignores it), so builds and updates
+   carry them and nobody types the code:
+
+   ```sh
+   EXPO_PUBLIC_TALON_GATEWAY=https://<name>.fly.dev
+   EXPO_PUBLIC_TALON_TEAM_CODE=<the team code>
+   ```
+
+   The code then ships inside the app, so anyone with the app can read it. It only opens the
+   team's service. To change it, run `fly secrets set TALON_TEAM_TOKEN=<new code>`, update
+   `.env.local`, and publish an update (`eas update`). Phones that haven't fetched the
+   update keep the old code and are refused until they do.
+
+Settings: `CORVUS_PROFILE` (`hunter`, or `custom` with `CORVUS_INSTANCE_ID` and
+`CORVUS_EMAIL_DOMAIN`), `CORVUS_INSTANCE_ID` for the gateway (default `hunterschools`).
+Changing `CORVUS_SIGNIN_KEY` ends every sign-in in progress and every saved renewal.
+Google Classroom isn't read in hosted mode yet.
+
 ## What is a stand-in
 
 No AI model is connected. The demo's estimates and chat replies are samples from the

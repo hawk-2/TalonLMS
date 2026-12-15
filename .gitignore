@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Hosted gateway build input
+deploy/corvus-src/

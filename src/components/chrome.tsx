@@ -10,7 +10,6 @@ import {
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useStore } from '@/data/store';
 
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
@@ -20,7 +19,6 @@ import { Text } from './text';
 export function Header() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { mode } = useStore();
   return (
     <View
       style={[
@@ -36,12 +34,12 @@ export function Header() {
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={mode === 'demo' ? 'Settings, demo mode' : 'Settings'}
+        accessibilityLabel="Settings"
         onPress={() => router.navigate('/settings')}
         style={styles.settings}>
         <Settings size={24} color={colors.text} />
         <Text variant="meta" color="textMuted">
-          {mode === 'demo' ? 'Demo' : 'Sources'}
+          Sources
         </Text>
       </Pressable>
     </View>

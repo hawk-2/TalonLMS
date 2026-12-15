@@ -63,6 +63,58 @@ export function SelectField({
   );
 }
 
+/**
+ * A text box that keeps its own text. Typing never round-trips through React state, because
+ * that dropped characters on iOS. A new `resetKey` replaces the text with `defaultValue`.
+ */
+export function TextField({
+  label,
+  hint,
+  defaultValue,
+  onChange,
+  placeholder,
+  multiline,
+  resetKey,
+}: {
+  label: string;
+  hint?: string;
+  defaultValue?: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  multiline?: boolean;
+  resetKey?: number;
+}) {
+  const colors = useColors();
+  return (
+    <View style={styles.field}>
+      <Label>{label}</Label>
+      {hint ? (
+        <Text variant="meta" color="textMuted">
+          {hint}
+        </Text>
+      ) : null}
+      <TextInput
+        key={resetKey}
+        accessibilityLabel={label}
+        defaultValue={defaultValue}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        multiline={multiline}
+        style={[
+          styles.box,
+          styles.input,
+          multiline && styles.multiline,
+          { backgroundColor: colors.surface, borderColor: colors.outline, color: colors.text },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function TimeField({
   label,
   value,
@@ -111,6 +163,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   input: { fontFamily: fonts.body, fontSize: 14, minWidth: 0 },
+  multiline: { minHeight: 96, textAlignVertical: 'top' },
   menu: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
   option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md },
 });
