@@ -296,3 +296,46 @@ test('the route needs the team code, passes the device id, and answers 503 witho
     await without.close();
   }
 });
+
+test('the prompt asks for short JSON blocks and lists every widget the app can draw', () => {
+  const system = buildMessages(parseRequest(ask()))[0].content;
+  assert.match(system, /reply with one JSON object and nothing else/);
+  assert.match(system, /under about 120 words/);
+  for (const type of ['text', 'assignments', 'steps', 'checklist', 'table', 'timeline', 'diagram', 'formula', 'callout']) {
+    assert.ok(system.includes(`"type":"${type}"`), type);
+  }
+  assert.match(system, /Show assignments with an assignments block/);
+});
+
+test('a block answer is checked, returned as blocks, and its cards count as cited records', async () => {
+  const model = JSON.stringify({
+    blocks: [
+      { type: 'text', text: 'The lab is due first.' },
+      { type: 'assignments', ids: ['A1'], note: 'Start here.' },
+      { type: 'diagram', kind: 'flow', nodes: [{ id: 'a', label: 'Plan' }, { id: 'b', label: 'Do' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'nope' }] },
+      { type: 'script', text: 'ignored' },
+    ],
+  });
+  const { fetchFn } = scripted(say(model));
+  const { status, text } = await createAi({ apiKey: 'K', fetchFn })(ask());
+  assert.equal(status, 200);
+  const body = JSON.parse(text);
+  assert.deepEqual(body.blocks.map((b) => b.type), ['text', 'assignments', 'diagram']);
+  assert.equal(body.blocks[1].items[0].title, 'Lab report', 'the card comes from the record');
+  assert.equal(body.blocks[2].edges.length, 1, 'an edge to a missing node is dropped');
+  assert.match(body.reply, /The lab is due first\./);
+  assert.deepEqual(body.sources, [{ id: 'A1', title: 'Lab report', course: 'Physics' }]);
+});
+
+test('JSON with no usable block is an error, never shown as raw JSON', async () => {
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    const { fetchFn } = scripted(say('{"blocks":[{"type":"nothing"}]}'));
+    const { status, text } = await createAi({ apiKey: 'K', fetchFn })(ask());
+    assert.equal(status, 502);
+    assert.ok(!text.includes('nothing'));
+  } finally {
+    console.warn = quiet;
+  }
+});
