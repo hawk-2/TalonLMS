@@ -107,3 +107,67 @@ test("reads gRPC-Web directly and clears records on disconnect", async ({
   await expect(panel.getByLabel("Google access token")).toHaveValue("");
   await expect(panel.getByText("Assignments (0)")).toHaveCount(0);
 });
+
+test("analysis updates estimates, previews changes and respects availability", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Intelligence" }).click();
+  await page.getByText("Adjust breakdown").click();
+  await page
+    .getByRole("combobox", { name: "Organize results minutes" })
+    .selectOption("15");
+  await expect(page.getByText(/50 min estimated/)).toBeVisible();
+  await page.getByText("Edit availability").click();
+  await page
+    .getByRole("combobox", { name: "Available until" })
+    .selectOption("1020");
+  await page.getByText("Preview changes").click();
+  await expect(page.getByText("Outside your availability")).toBeVisible();
+  await page.getByText("Save selected blocks").click();
+  await expect(
+    page.locator(".calendar").getByText("Primary source analysis"),
+  ).toBeVisible();
+  await expect(
+    page.locator(".calendar").getByText("Chapter 6 problem set"),
+  ).toHaveCount(0);
+});
+test("chat sends Talon credentials separately and only shares the selected context", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("**/v1/assist", async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS")
+      return route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+        },
+      });
+    requests.push(request.headers()["x-talon-adapter"] ?? "none");
+    expect(request.headers().authorization).toBe("Bearer test-token");
+    expect(request.postData()).not.toContain("test-token");
+    await route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { provider: "Fixture", answer: "Test answer", count: 0 },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Intelligence" }).click();
+  await page.locator("nav.tabs").getByText("Smart Chat").click();
+  await page.getByRole("switch", { name: "Use Talon server" }).click();
+  await page.getByLabel("Talon token").fill("test-token");
+  await page.getByLabel("Study question").fill("Help me plan");
+  await page.getByText("Send", { exact: true }).click();
+  await expect(page.getByText("Test answer")).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Include assignments" })
+    .selectOption("corvus");
+  await page.getByLabel("Blackbaud session").fill("sample");
+  await page.getByLabel("Study question").fill("What is due?");
+  await page.getByText("Send", { exact: true }).click();
+  await expect(page.getByText("Test answer")).toHaveCount(2);
+  expect(requests).toEqual(["none", "corvus"]);
+});

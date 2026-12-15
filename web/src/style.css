@@ -280,3 +280,88 @@ talon-source {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.chat-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.72fr) minmax(0, 2.4fr) minmax(
+      210px,
+      1fr
+    );
+  gap: 16px;
+  align-items: start;
+}
+.chat-layout button {
+  display: block;
+  text-align: left;
+  margin: 6px 0;
+}
+.chat-layout [aria-pressed="true"] {
+  font-weight: 650;
+}
+.chat-layout .bubble {
+  background: var(--al-color-primary-container);
+  color: var(--al-color-on-primary-container);
+  padding: 12px;
+  border-radius: 8px;
+}
+.chat-layout .reply {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.chat-layout al-textarea {
+  display: block;
+  margin-bottom: 12px;
+}
+.chat-layout header {
+  margin: 10px 0;
+}
+.effort {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 15px 0;
+}
+.effort b {
+  display: block;
+  font-size: 24px;
+  margin-top: 6px;
+}
+.step {
+  margin: 16px 0;
+}
+h3 {
+  font-size: 15px;
+  margin: 6px 0;
+}
+.tabs [aria-pressed="true"] {
+  border-color: var(--blue);
+  font-weight: 600;
+}
+.grid {
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .chat-layout {
+    grid-template-columns: 1fr;
+  }
+  .chat-layout > al-card:nth-child(2) {
+    grid-row: 1;
+  }
+  .effort b {
+    font-size: 18px;
+  }
+  .step {
+    flex-wrap: wrap;
+  }
+  .tabs button {
+    padding-inline: 8px;
+  }
+}
+.reply span {
+  display: block;
+}
+.reply strong {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  margin: 0;
+}

@@ -1,3 +1,5 @@
+import "./chat";
+import { review } from "./intelligence";
 import { connections } from "./connections";
 import {
   calendar,
@@ -29,7 +31,13 @@ const work = [
 ];
 const routes = ["Overview", "Classroom", "Planner", "Intelligence"];
 class Talon extends LitElement {
+  intelligence = "Analysis";
+  include = [true, true];
+  until = 1095;
   static properties = {
+    intelligence: { state: true },
+    include: { state: true },
+    until: { state: true },
     extra: { state: true },
     draft: { state: true },
     list: { state: true },
@@ -253,6 +261,33 @@ class Talon extends LitElement {
   }
   content() {
     switch (this.page) {
+      case "Intelligence":
+        if (this.intelligence === "Smart Chat")
+          return html`<talon-chat></talon-chat>`;
+        if (this.intelligence === "Plan")
+          return review(
+            this.blocks,
+            this.until,
+            this.include,
+            (i) =>
+              (this.include = this.include.map((x, j) => (j === i ? !x : x))),
+            (add) => this.editBlocks([...this.extra, ...add]),
+            () => (this.intelligence = "Analysis"),
+          );
+        return html`<talon-analysis
+          .blocks=${this.blocks}
+          .end=${this.until}
+          @availability=${(e: CustomEvent) => (this.until = e.detail)}
+          @navigate=${(e: CustomEvent) => {
+            if (e.detail === "Classroom") {
+              this.selected = work[0];
+              this.status = "All";
+              this.course = "All classes";
+              this.courses = false;
+              this.page = "Classroom";
+            } else this.intelligence = e.detail;
+          }}
+        ></talon-analysis>`;
       case "Overview":
         return html`<div class="grid">
           <div>
@@ -334,6 +369,8 @@ class Talon extends LitElement {
     }
   }
   render() {
+    const ai = this.page === "Intelligence";
+    const analysis = this.intelligence === "Analysis";
     const home = this.page === "Overview";
     return html`<nav>
         <strong>talon.</strong>${routes.map((n) => this.link(n))}
@@ -345,11 +382,14 @@ class Talon extends LitElement {
       ${home || this.page === "Announcements" ? html`<nav class="tabs">${this.link("Overview", "Today")}${this.link("Announcements")}</nav>` : ""}
       ${this.page === "Classroom" ? html`<nav class="tabs">${this.choices(["Assignments", "Courses"], this.courses ? "Courses" : "Assignments", (v) => (this.courses = v === "Courses"))}</nav>` : ""}
       ${this.page === "Planner" ? html`<nav class="tabs">${this.choices(["Week", "List"], this.list ? "List" : "Week", (mode) => (this.list = mode === "List"))}</nav>` : ""}
+      ${ai ? html`<nav class="tabs">${this.choices(["Analysis", "Plan", "Smart Chat"], this.intelligence, (v) => (this.intelligence = v))}</nav>` : ""}
       <main>
         <header>
           <div>
-            <h1>${home ? "Monday, December 14" : this.page}</h1>
-            ${home ? "Two assignments due tonight" : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
+            <h1>
+              ${home ? "Monday, December 14" : ai && !analysis ? (this.intelligence === "Plan" ? "Review proposed schedule" : "Smart Chat") : this.page}
+            </h1>
+            ${home ? "Two assignments due tonight" : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six active assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
           </div>
           ${
             this.page === "Planner"
@@ -362,6 +402,7 @@ class Talon extends LitElement {
                 >`
               : ""
           }
+          ${ai ? (analysis ? html`<div><al-button @click=${() => (this.intelligence = "Plan")}>Review suggested plan</al-button> <al-button variant="outline" @click=${() => (this.intelligence = "Smart Chat")}>Smart Chat</al-button></div>` : html`<al-button variant="outline" @click=${() => (this.intelligence = "Analysis")}>Back to Intelligence</al-button>`) : ""}
           ${this.page === "Classroom" ? this.link("Settings", "Manage sources") : ""}
           ${home ? html`<al-button variant="outline" @click=${() => (this.page = "Planner")}>Open planner</al-button>` : ""}
         </header>
