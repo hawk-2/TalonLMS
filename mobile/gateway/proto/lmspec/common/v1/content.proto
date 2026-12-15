@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package lmspec.common.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/identity.proto";
+
+enum TextFormat {
+  TEXT_FORMAT_UNSPECIFIED = 0;
+  TEXT_FORMAT_PLAIN = 1;
+  TEXT_FORMAT_MARKDOWN = 2;
+  TEXT_FORMAT_HTML = 3;
+}
+
+message TextContent {
+  TextFormat format = 1;
+  string body = 2;
+}
+
+message FileReference {
+  ResourceRef ref = 1 [(buf.validate.field).required = true];
+
+  string filename = 2;
+  optional string media_type = 3;
+  optional uint64 size_bytes = 4;
+  optional bytes sha256 = 5 [(buf.validate.field).bytes.len = 32];
+}
+
+message LinkContent {
+  string url = 1 [(buf.validate.field).string.uri = true];
+  optional string title = 2;
+  optional string description = 3;
+}
+
+message ContentBlock {
+  oneof block {
+    option (buf.validate.oneof).required = true;
+
+    TextContent text = 1;
+    FileReference file = 2;
+    LinkContent link = 3;
+  }
+}
+
+message Content {
+  repeated ContentBlock blocks = 1;
+}

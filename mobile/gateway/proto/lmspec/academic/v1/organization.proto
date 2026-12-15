@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package lmspec.academic.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+enum OrganizationKind {
+  ORGANIZATION_KIND_UNSPECIFIED = 0;
+  ORGANIZATION_KIND_INSTITUTION = 1;
+  ORGANIZATION_KIND_SCHOOL = 2;
+  ORGANIZATION_KIND_DISTRICT = 3;
+  ORGANIZATION_KIND_DEPARTMENT = 4;
+  ORGANIZATION_KIND_OTHER = 5;
+}
+
+message Organization {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+
+  OrganizationKind kind = 3;
+  lmspec.common.v1.ResourceRef parent = 4;
+
+  optional string code = 5;
+  optional string timezone = 6;
+}

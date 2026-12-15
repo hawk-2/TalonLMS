@@ -1,4 +1,4 @@
-import type { Assignment, Due, Source, StudyBlock } from './types.ts';
+import type { Announcement, Assignment, Due, Source, StudyBlock } from './types.ts';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -102,4 +102,15 @@ export function minutesBetween(start: string, end: string) {
   const [h1, m1] = start.split(':').map(Number);
   const [h2, m2] = end.split(':').map(Number);
   return (h2 - h1) * 60 + m2 - m1;
+}
+
+/** Announcements not yet seen, newest first; undated ones last. */
+export function newAnnouncements(list: Announcement[], seen: string[]) {
+  return list
+    .filter((a) => !seen.includes(a.id))
+    .sort((a, b) => (b.postedAt ?? '').localeCompare(a.postedAt ?? ''));
+}
+
+export function newReturned(list: Assignment[], seen: string[]) {
+  return list.filter((a) => a.status === 'returned' && !seen.includes(a.id));
 }

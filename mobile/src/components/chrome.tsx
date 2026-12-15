@@ -1,10 +1,15 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { Calendar, FileText, House, LayoutDashboard, Settings } from 'lucide-react-native';
+import {
+  Calendar,
+  FileText,
+  House,
+  MessageSquare,
+  Settings,
+} from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useStore } from '@/data/store';
 
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
@@ -14,7 +19,6 @@ import { Text } from './text';
 export function Header() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { mode } = useStore();
   return (
     <View
       style={[
@@ -30,12 +34,12 @@ export function Header() {
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={mode === 'demo' ? 'Settings, demo mode' : 'Settings'}
+        accessibilityLabel="Settings"
         onPress={() => router.navigate('/settings')}
         style={styles.settings}>
         <Settings size={24} color={colors.text} />
         <Text variant="meta" color="textMuted">
-          {mode === 'demo' ? 'Demo' : 'Sources'}
+          Sources
         </Text>
       </Pressable>
     </View>
@@ -45,8 +49,8 @@ export function Header() {
 const TABS = [
   { name: 'index', label: 'Home', Icon: House },
   { name: 'classroom', label: 'Classroom', Icon: FileText },
-  { name: 'planner', label: 'Planner', Icon: Calendar },
-  { name: 'intelligence', label: 'Intelligence', Icon: LayoutDashboard },
+  { name: 'planner', label: 'Plan', Icon: Calendar },
+  { name: 'chat', label: 'Chat', Icon: MessageSquare },
 ];
 
 export function TabBar({ state, navigateToTab }: BottomTabBarProps) {

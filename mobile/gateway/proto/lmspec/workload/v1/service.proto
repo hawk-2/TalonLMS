@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package lmspec.workload.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/field_mask.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/pagination.proto";
+import "lmspec/workload/v1/task.proto";
+
+service WorkloadService {
+  rpc GetWorkload(GetWorkloadRequest) returns (GetWorkloadResponse);
+
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse);
+
+  rpc CreateWorkload(CreateWorkloadRequest) returns (CreateWorkloadResponse);
+
+  rpc UpdateWorkload(UpdateWorkloadRequest) returns (UpdateWorkloadResponse);
+}
+
+message GetWorkloadRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+}
+
+message GetWorkloadResponse {
+  Workload workload = 1;
+}
+
+message ListWorkloadsRequest {
+  lmspec.common.v1.PageRequest page = 1;
+
+  lmspec.common.v1.ResourceRef assignment = 2;
+  lmspec.common.v1.ResourceRef student = 3;
+}
+
+message ListWorkloadsResponse {
+  repeated Workload workloads = 1;
+  lmspec.common.v1.PageResponse page = 2;
+}
+
+message CreateWorkloadRequest {
+  Workload workload = 1 [(buf.validate.field).required = true];
+
+  optional string request_id = 2;
+}
+
+message CreateWorkloadResponse {
+  Workload workload = 1;
+}
+
+message UpdateWorkloadRequest {
+  Workload workload = 1 [(buf.validate.field).required = true];
+
+  google.protobuf.FieldMask update_mask = 2 [(buf.validate.field).required = true];
+
+  optional string expected_etag = 3;
+  optional string request_id = 4;
+}
+
+message UpdateWorkloadResponse {
+  Workload workload = 1;
+}

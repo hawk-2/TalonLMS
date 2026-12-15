@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package lmspec.academic.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+message Section {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef course = 2 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef term = 3;
+  lmspec.common.v1.ResourceRef parent = 4;
+
+  string title = 5;
+  optional string code = 6;
+  optional string room = 7;
+
+  google.protobuf.Timestamp starts_at = 8;
+  google.protobuf.Timestamp ends_at = 9;
+
+  optional bool archived = 10;
+}

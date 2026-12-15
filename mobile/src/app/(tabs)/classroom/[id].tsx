@@ -1,17 +1,26 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback } from 'react';
+import { Linking } from 'react-native';
 
-import { SubmissionCard } from '@/components/submission-card';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen, SubNav } from '@/components/ui';
 import { dateHeading, dueLabel, isUrgent, timeRange } from '@/data/logic';
-import { NATIVE_ID, useStore } from '@/data/store';
+import { useStore } from '@/data/store';
 
 export default function AssignmentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const back = () => router.navigate('/classroom');
-  const { assignments, blocks, today, mode } = useStore();
+  const { assignments, blocks, today, markSeen } = useStore();
+  // Opening returned work clears its dot once you leave.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (id) markSeen([id]);
+      },
+      [id, markSeen],
+    ),
+  );
   const item = assignments.find((a) => a.id === id);
-  const native = mode === 'demo' && id === NATIVE_ID;
   const mine = blocks
     .filter((b) => b.assignmentId === id)
     .sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
@@ -20,10 +29,10 @@ export default function AssignmentScreen() {
     <>
       <SubNav
         value="assignments"
-        onChange={(view) => router.navigate({ pathname: '/classroom', params: { view } })}
+        onChange={(view) => router.dismissTo({ pathname: '/classroom', params: { view } })}
         options={[
           { value: 'assignments', label: 'Assignments' },
-          { value: 'courses', label: 'Courses' },
+          { value: 'announcements', label: 'Announcements' },
         ]}
       />
       <Screen>
@@ -39,9 +48,17 @@ export default function AssignmentScreen() {
               {item.due ? `Due ${lowerToday(dueLabel(item.due, today))}` : 'No due date'}
               {item.points ? ` • ${item.points} points` : ''}
             </Text>
-            {native ? null : (
-              <Text variant="subtitle" color="textMuted">
-                {item.status === 'returned' ? 'Returned' : 'Not submitted'}
+            <Text variant="subtitle" color="textMuted">
+              {item.status === 'returned' ? 'Returned' : 'Not submitted'}
+            </Text>
+            {item.url ? (
+              <Button
+                label={`Open in ${item.source}`}
+                onPress={() => Linking.openURL(item.url!).catch(() => {})}
+              />
+            ) : (
+              <Text variant="meta" color="textMuted">
+                {`${item.source} sent no link for this assignment.`}
               </Text>
             )}
             <Divider />
@@ -53,7 +70,6 @@ export default function AssignmentScreen() {
                 </Text>
               ))}
             </Card>
-            {native ? <SubmissionCard /> : null}
             <Card title={mine.length > 1 ? 'Study blocks' : 'Study block'}>
               {mine.length ? (
                 mine.map((b) => (
@@ -77,9 +93,7 @@ export default function AssignmentScreen() {
             </Card>
             <Button label="Back to assignments" outline onPress={back} />
             <Text variant="meta" color="textMuted">
-              {native
-                ? 'Demo only. Nothing is uploaded or sent to a teacher.'
-                : `Source: ${item.source}. Open the original LMS to submit.`}
+              {`Source: ${item.source}. Open the original LMS to submit.`}
             </Text>
           </>
         ) : (

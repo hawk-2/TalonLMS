@@ -1,0 +1,294 @@
+import { router } from 'expo-router';
+import { Fragment, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ChatComposer } from '@/components/chat-composer';
+import { Text } from '@/components/text';
+import { Button, Card, Chip, Screen, TextLink } from '@/components/ui';
+import { AccountError, askChat } from '@/data/account';
+import { CONVERSATION_TITLES, REPLIES, SAMPLE_QUESTIONS } from '@/data/chat';
+import { selectedCourses } from '@/data/chat-context';
+import { toRequestMessages, type LiveMessage } from '@/data/chat-live';
+import { citedFrom, workspaceFor } from '@/data/chat-workspace';
+import { replyFor } from '@/data/intelligence';
+import { courses } from '@/data/logic';
+import { getDeviceId } from '@/data/secure';
+import { GATEWAY, useStore } from '@/data/store';
+import { fonts, radius, space } from '@/theme/tokens';
+import { useColors } from '@/theme/use-colors';
+
+// The header sits outside this view's layout, so the keyboard offset has to add it.
+const HEADER_HEIGHT = 57;
+/** The demo's sample replies are about this one class. */
+const DEMO_THREAD = 'Physics';
+const LIVE_THREAD = 'all';
+
+/** One conversation for everything. Which classes it reads is chosen under the message box. */
+export function ChatThread() {
+  const {
+    mode,
+    chats,
+    setChat,
+    liveChats,
+    updateLiveChat,
+    chatContext,
+    setChatContext,
+    assignments,
+    announcements,
+    today,
+    account,
+  } = useStore();
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const [showSources, setShowSources] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const asked = useRef(false);
+
+  const live = mode === 'live';
+  const classes = courses(assignments).map((c) => c.name);
+  const liveMessages = liveChats[LIVE_THREAD] ?? [];
+  const demoMessages = chats[DEMO_THREAD] ?? [];
+  const waiting = liveMessages.some((m) => !m.answer && !m.error);
+
+  if (showSources && !live) return <Sources onBack={() => setShowSources(false)} />;
+
+  const patch = (id: number, change: Partial<LiveMessage>) =>
+    updateLiveChat(LIVE_THREAD, (all) => all.map((m) => (m.id === id ? { ...m, ...change } : m)));
+
+  const sendLive = async (text: string) => {
+    const question = text.trim();
+    if (!question || waiting) return;
+    const id = (liveMessages.at(-1)?.id ?? 0) + 1;
+    // The chosen classes and pins go along as records the model's tools can read. The model asks
+    // for what it needs, so only that reaches its prompt.
+    const prepared = workspaceFor(chatContext, classes, assignments, announcements, today);
+    const history = liveMessages;
+    asked.current = true;
+    updateLiveChat(LIVE_THREAD, (all) => [...all, { id, question, sources: [] }]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    try {
+      const deviceId = await getDeviceId();
+      const answer = await askChat(
+        fetch,
+        GATEWAY,
+        account.teamCode,
+        deviceId,
+        toRequestMessages(history, question),
+        prepared.workspace,
+        controller.signal,
+      );
+      patch(id, { answer: answer.reply, sources: citedFrom(answer.sources, prepared.refs) });
+    } catch (caught) {
+      patch(id, {
+        error:
+          caught instanceof AccountError
+            ? caught.message
+            : 'The study helper took too long or is unavailable. Try again.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const retry = (message: LiveMessage) => {
+    updateLiveChat(LIVE_THREAD, (all) => all.filter((m) => m.id !== message.id));
+    void sendLive(message.question);
+  };
+
+  const sendDemo = (text: string) => {
+    const question = text.trim();
+    if (!question) return;
+    asked.current = true;
+    setChat(DEMO_THREAD, [
+      ...demoMessages,
+      { id: (demoMessages.at(-1)?.id ?? 0) + 1, question, reply: replyFor(question) },
+    ]);
+  };
+
+  const send = (text: string) => (live ? void sendLive(text) : sendDemo(text));
+  const scopeNote = live
+    ? `Reading: ${selectedCourses(chatContext, classes).join(', ') || 'no classes'}`
+    : CONVERSATION_TITLES[DEMO_THREAD];
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.fill, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={insets.top + HEADER_HEIGHT}>
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={styles.thread}
+        keyboardShouldPersistTaps="handled"
+        // Follow new replies, but open a saved conversation at its start.
+        onContentSizeChange={() => {
+          if (asked.current) scroll.current?.scrollToEnd({ animated: true });
+        }}>
+        <Text variant="title" accessibilityRole="header">
+          Smart Chat
+        </Text>
+        <Text variant="subtitle" color="textMuted" numberOfLines={2}>
+          {scopeNote}
+        </Text>
+        <View style={styles.row}>
+          <View style={styles.flex}>
+            <Chip label="Read-only" />
+          </View>
+          {!live ? <Button label="Sources (1)" outline onPress={() => setShowSources(true)} /> : null}
+        </View>
+
+        {live ? (
+          liveMessages.length === 0 ? (
+            <Card>
+              <Text color="textMuted">
+                Ask about an assignment, or what to work on first. Choose which classes Smart Chat
+                reads under the message box. Talon sends your question and the few records it needs
+                to the Talon service, which asks an AI model.
+              </Text>
+            </Card>
+          ) : (
+            liveMessages.map((m) => (
+              <Fragment key={m.id}>
+                <Text variant="meta" style={styles.speaker}>
+                  You
+                </Text>
+                <View style={[styles.question, { backgroundColor: colors.selected }]}>
+                  <Text color="onSelected">{m.question}</Text>
+                </View>
+                <Text variant="meta" style={styles.speaker}>
+                  Smart Chat
+                </Text>
+                {m.answer ? (
+                  <>
+                    <Text selectable>{m.answer}</Text>
+                    {m.sources.map((source) =>
+                      source.ref ? (
+                        <TextLink
+                          key={source.id}
+                          label={`[${source.id}] ${source.title}`}
+                          onPress={() =>
+                            router.navigate({
+                              pathname: '/classroom/[id]',
+                              params: { id: source.ref as string },
+                            })
+                          }
+                        />
+                      ) : (
+                        <Text key={source.id} variant="meta" color="textMuted">
+                          [{source.id}] {source.title}
+                        </Text>
+                      ),
+                    )}
+                  </>
+                ) : m.error ? (
+                  <>
+                    <Text color="error" accessibilityRole="alert">
+                      {m.error}
+                    </Text>
+                    <TextLink label="Try again" onPress={() => retry(m)} />
+                  </>
+                ) : (
+                  <Text color="textMuted" accessibilityLiveRegion="polite">
+                    Thinking…
+                  </Text>
+                )}
+              </Fragment>
+            ))
+          )
+        ) : (
+          <>
+            {demoMessages.map((m) => (
+              <Fragment key={m.id}>
+                <Text variant="meta" style={styles.speaker}>
+                  You
+                </Text>
+                <View style={[styles.question, { backgroundColor: colors.selected }]}>
+                  <Text color="onSelected">{m.question}</Text>
+                </View>
+                <Text variant="meta" style={styles.speaker}>
+                  Smart Chat
+                </Text>
+                {REPLIES[m.reply].map((block) => (
+                  <Text key={block.text} style={block.strong ? styles.speaker : undefined}>
+                    {block.text}
+                  </Text>
+                ))}
+              </Fragment>
+            ))}
+            <Text variant="meta" color="textMuted" style={styles.speaker}>
+              Sample questions
+            </Text>
+            {SAMPLE_QUESTIONS.map((q) => (
+              <TextLink key={q} label={q} onPress={() => send(q)} />
+            ))}
+          </>
+        )}
+      </ScrollView>
+
+      <ChatComposer
+        classes={classes}
+        context={chatContext}
+        onContext={setChatContext}
+        assignments={assignments}
+        announcements={announcements}
+        today={today}
+        waiting={waiting}
+        onSend={send}
+        footnote={
+          live
+            ? 'AI answers can be wrong. Check them against your class materials.'
+            : 'Sample replies. No AI is connected.'
+        }
+      />
+    </KeyboardAvoidingView>
+  );
+}
+
+function Sources({ onBack }: { onBack: () => void }) {
+  return (
+    <Screen>
+      <TextLink label="Back to the chat" onPress={onBack} />
+      <Text variant="title" accessibilityRole="header">
+        Course context
+      </Text>
+      <Card title="Physics">
+        <Text color="textMuted">Only your authorized course materials are included.</Text>
+      </Card>
+      <Card>
+        <Text variant="item">[1] Lab report: energy transfer</Text>
+        <Text variant="meta" color="textMuted">
+          Assignment instructions • Talon native LMS
+        </Text>
+        <TextLink
+          label="View assignment"
+          onPress={() =>
+            router.navigate({ pathname: '/classroom/[id]', params: { id: 'lab-report' } })
+          }
+        />
+      </Card>
+      <Card title="Rubric unavailable">
+        <Text color="textMuted">Check grading requirements in the original LMS.</Text>
+      </Card>
+      <Text variant="meta" color="textMuted">
+        No submissions, grade changes or access to other students’ records.
+      </Text>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
+  thread: { padding: space.lg, gap: space.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  speaker: { fontFamily: fonts.bold },
+  question: { borderRadius: radius.card, padding: space.md },
+});

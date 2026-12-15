@@ -1,37 +1,87 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Switch, useColorScheme, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, useColorScheme, View } from 'react-native';
 
+import { AppUpdates } from '@/components/app-updates';
+import { ConnectionCheck } from '@/components/connection-check';
+import { ForgetBrowserSession } from '@/components/forget-browser';
 import { syncLabel } from '@/components/data-states';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen } from '@/components/ui';
-import type { DemoState } from '@/data/snapshot';
+import { courses, plural } from '@/data/logic';
 import { useStore } from '@/data/store';
-import { radius, space } from '@/theme/tokens';
-import { useColors } from '@/theme/use-colors';
-
-const STATES: { value: DemoState; label: string }[] = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'loading', label: 'Loading' },
-  { value: 'empty', label: 'Nothing upcoming' },
-  { value: 'stale', label: 'Google Classroom out of date' },
-  { value: 'error', label: 'Nothing loads' },
-];
+import { space } from '@/theme/tokens';
 
 export default function SettingsScreen() {
   const scheme = useColorScheme();
-  const colors = useColors();
   const store = useStore();
-  const { mode, sources, demoState } = store;
+  const { sources, account, lastUsername } = store;
+  const classes = courses(store.assignments);
+  const [signingOut, setSigningOut] = useState(false);
 
   return (
     <Screen>
       <Text variant="title" accessibilityRole="header">
+        Settings
+      </Text>
+      <Card title="Blackbaud account">
+        <Text variant="item">{lastUsername ? `Signed in as ${lastUsername}` : 'Signed in'}</Text>
+        <Text variant="meta" color={account.blackbaud ? 'textMuted' : 'error'}>
+          {account.blackbaud
+            ? 'Talon renews the sign-in when it expires.'
+            : 'The sign-in has expired. Sign in again.'}
+        </Text>
+        <View style={styles.row}>
+          <Button
+            label="Sign in again"
+            outline
+            onPress={() =>
+              lastUsername
+                ? router.push({ pathname: '/sign-in', params: { username: lastUsername } })
+                : router.push('/connect')
+            }
+          />
+          <Button
+            label="Sign out"
+            outline
+            disabled={signingOut}
+            onPress={() => setSigningOut(true)}
+          />
+        </View>
+      </Card>
+
+      {signingOut ? (
+        <ForgetBrowserSession
+          onDone={() => {
+            store.disconnect();
+            router.replace('/connect');
+          }}
+        />
+      ) : null}
+
+      <Card title="Your classes">
+        {classes.length ? (
+          classes.map((c, index) => (
+            <View key={c.name} style={styles.source}>
+              {index > 0 ? <Divider /> : null}
+              <Text variant="item">{c.name}</Text>
+              <Text variant="meta" color="textMuted">
+                {c.sources.join(' and ')} · {c.count} {plural(c.count, 'assignment')}
+              </Text>
+            </View>
+          ))
+        ) : (
+          <Text color="textMuted">No classes have been read yet.</Text>
+        )}
+      </Card>
+
+      <Text variant="heading" accessibilityRole="header">
         Connected sources
       </Text>
       <Text variant="subtitle" color="textMuted">
-        {mode === 'demo'
-          ? 'Demo records. No account is connected.'
-          : 'Read directly from your connected adapters.'}
+        {store.hosted
+          ? "Read through your team's Talon service."
+          : 'Read through the Talon gateway on this computer.'}
       </Text>
       <Card>
         {sources.length ? (
@@ -41,9 +91,7 @@ export default function SettingsScreen() {
               <Text variant="item">{s.name}</Text>
               <Text variant="meta" color={s.ok ? 'textMuted' : 'error'}>
                 {s.ok
-                  ? mode === 'demo'
-                    ? 'Demo data'
-                    : `Synced ${syncLabel(s.syncedAt)}`
+                  ? `Synced ${syncLabel(s.syncedAt)}`
                   : s.reason === 'permission'
                     ? `Permission required. Cached work stays visible from ${syncLabel(s.syncedAt)}.`
                     : `Could not refresh. Last successful sync: ${syncLabel(s.syncedAt)}.`}
@@ -56,70 +104,22 @@ export default function SettingsScreen() {
         <Text variant="meta" color="textMuted">
           A failed refresh does not mean schoolwork is completed or missing.
         </Text>
-        {mode === 'live' ? (
-          <View style={styles.row}>
-            <Button label="Refresh" outline onPress={store.refresh} />
-            <Button
-              label="Disconnect"
-              outline
-              onPress={() => {
-                store.disconnect();
-                router.replace('/connect');
-              }}
-            />
-          </View>
-        ) : (
-          <Button label="Connect real classes" outline onPress={() => router.push('/connect')} />
-        )}
+        <Button label="Refresh" outline onPress={store.refresh} />
       </Card>
-
-      {mode === 'demo' ? (
-        <Card title="Demo controls">
-          <View style={styles.row}>
-            <Text style={styles.flex}>Lose the connection when turning work in</Text>
-            <Switch
-              accessibilityLabel="Lose the connection when turning work in"
-              value={store.offline}
-              onValueChange={store.setOffline}
-            />
-          </View>
-          <Divider />
-          <Text variant="label">Show the app as</Text>
-          {STATES.map((state) => {
-            const selected = state.value === demoState;
-            return (
-              <Pressable
-                key={state.value}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                onPress={() => store.setDemoState(state.value)}
-                style={[styles.option, selected && { backgroundColor: colors.selected }]}>
-                <Text color={selected ? 'onSelected' : 'text'}>{state.label}</Text>
-              </Pressable>
-            );
-          })}
-          <Button label="Reset demo data" outline onPress={store.resetDemo} />
-        </Card>
-      ) : null}
 
       <Card title="Appearance">
         <Text color="textMuted">
           Follows your device: {scheme === 'dark' ? 'dark' : 'light'} theme.
         </Text>
       </Card>
+      <ConnectionCheck />
+      <AppUpdates />
       <Button label="Back to overview" outline onPress={() => router.navigate('/')} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.md },
   source: { gap: space.xs },
-  option: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: space.md,
-    borderRadius: radius.card,
-  },
 });

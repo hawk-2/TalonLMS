@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package lmspec.academic.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/metadata.proto";
+
+message User {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  string display_name = 2;
+
+  optional string given_name = 3;
+  optional string family_name = 4;
+  optional string email = 5;
+  optional string avatar_url = 6;
+  optional bool active = 7;
+}

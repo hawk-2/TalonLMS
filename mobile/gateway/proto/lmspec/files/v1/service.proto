@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package lmspec.files.v1;
+
+import "buf/validate/validate.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/files/v1/file.proto";
+
+service FileService {
+  rpc GetFile(GetFileRequest) returns (GetFileResponse);
+
+  rpc DownloadFile(DownloadFileRequest) returns (stream DownloadFileResponse);
+
+  rpc UploadFile(stream UploadFileRequest) returns (UploadFileResponse);
+}
+
+message GetFileRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+}
+
+message GetFileResponse {
+  File file = 1;
+}
+
+message DownloadFileRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+
+  optional uint64 offset = 2;
+  optional uint64 length = 3;
+  optional string expected_etag = 4;
+}
+
+message DownloadFileResponse {
+  oneof payload {
+    File file = 1;
+    FileChunk chunk = 2;
+  }
+}
+
+message UploadFileHeader {
+  string filename = 1 [(buf.validate.field).string.min_len = 1];
+
+  optional string media_type = 2;
+  optional uint64 size_bytes = 3;
+
+  optional bytes sha256 = 4 [(buf.validate.field).bytes.len = 32];
+
+  lmspec.common.v1.ResourceRef parent = 5;
+  optional string request_id = 6;
+}
+
+message UploadFileRequest {
+  oneof payload {
+    option (buf.validate.oneof).required = true;
+
+    UploadFileHeader header = 1;
+    FileChunk chunk = 2;
+  }
+}
+
+message UploadFileResponse {
+  File file = 1;
+}

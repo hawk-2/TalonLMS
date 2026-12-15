@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package lmspec.assessment.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/field_mask.proto";
+import "lmspec/assessment/v1/grade.proto";
+import "lmspec/assessment/v1/rubric.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/pagination.proto";
+
+service AssessmentService {
+  rpc GetGrade(GetGradeRequest) returns (GetGradeResponse);
+
+  rpc ListGrades(ListGradesRequest) returns (ListGradesResponse);
+
+  rpc CreateGrade(CreateGradeRequest) returns (CreateGradeResponse);
+
+  rpc UpdateGrade(UpdateGradeRequest) returns (UpdateGradeResponse);
+
+  rpc PublishGrade(PublishGradeRequest) returns (PublishGradeResponse);
+
+  rpc GetRubric(GetRubricRequest) returns (GetRubricResponse);
+
+  rpc ListRubrics(ListRubricsRequest) returns (ListRubricsResponse);
+}
+
+message GetGradeRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+}
+
+message GetGradeResponse {
+  Grade grade = 1;
+}
+
+message ListGradesRequest {
+  lmspec.common.v1.PageRequest page = 1;
+
+  lmspec.common.v1.ResourceRef student = 2;
+  lmspec.common.v1.ResourceRef assignment = 3;
+  lmspec.common.v1.ResourceRef section = 4;
+  lmspec.common.v1.ResourceRef term = 5;
+
+  repeated GradeStatus statuses = 6;
+}
+
+message ListGradesResponse {
+  repeated Grade grades = 1;
+  lmspec.common.v1.PageResponse page = 2;
+}
+
+message CreateGradeRequest {
+  Grade grade = 1 [(buf.validate.field).required = true];
+
+  optional string request_id = 2;
+}
+
+message CreateGradeResponse {
+  Grade grade = 1;
+}
+
+message UpdateGradeRequest {
+  Grade grade = 1 [(buf.validate.field).required = true];
+
+  google.protobuf.FieldMask update_mask = 2 [(buf.validate.field).required = true];
+
+  optional string expected_etag = 3;
+  optional string request_id = 4;
+}
+
+message UpdateGradeResponse {
+  Grade grade = 1;
+}
+
+message PublishGradeRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+
+  optional string expected_etag = 2;
+  optional string request_id = 3;
+}
+
+message PublishGradeResponse {
+  Grade grade = 1;
+}
+
+message GetRubricRequest {
+  lmspec.common.v1.ResourceRef ref = 1 [(buf.validate.field).required = true];
+}
+
+message GetRubricResponse {
+  Rubric rubric = 1;
+}
+
+message ListRubricsRequest {
+  lmspec.common.v1.PageRequest page = 1;
+  lmspec.common.v1.ResourceRef section = 2;
+  lmspec.common.v1.ResourceRef assignment = 3;
+}
+
+message ListRubricsResponse {
+  repeated Rubric rubrics = 1;
+  lmspec.common.v1.PageResponse page = 2;
+}

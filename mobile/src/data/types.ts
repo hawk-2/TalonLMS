@@ -17,9 +17,11 @@ export type Assignment = {
   resources?: string[];
   due?: Due;
   instructions?: string;
+  /** The assignment's page on its platform. */
+  url?: string;
 };
 
-export type Announcement = { id: string; course: string; text: string };
+export type Announcement = { id: string; course: string; text: string; postedAt?: string };
 
 export type StudyBlock = {
   id: string;

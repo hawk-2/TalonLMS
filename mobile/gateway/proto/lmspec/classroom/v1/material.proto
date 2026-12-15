@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package lmspec.classroom.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "lmspec/common/v1/content.proto";
+import "lmspec/common/v1/identity.proto";
+import "lmspec/common/v1/metadata.proto";
+
+enum MaterialKind {
+  MATERIAL_KIND_UNSPECIFIED = 0;
+  MATERIAL_KIND_DOCUMENT = 1;
+  MATERIAL_KIND_READING = 2;
+  MATERIAL_KIND_PRESENTATION = 3;
+  MATERIAL_KIND_VIDEO = 4;
+  MATERIAL_KIND_AUDIO = 5;
+  MATERIAL_KIND_LINK = 6;
+  MATERIAL_KIND_OTHER = 7;
+}
+
+message Material {
+  lmspec.common.v1.ResourceMetadata metadata = 1 [(buf.validate.field).required = true];
+
+  lmspec.common.v1.ResourceRef section = 2 [(buf.validate.field).required = true];
+
+  string title = 3;
+
+  lmspec.common.v1.Content content = 4;
+
+  MaterialKind kind = 5;
+
+  lmspec.common.v1.ResourceRef topic = 6;
+  lmspec.common.v1.ResourceRef author = 7;
+
+  google.protobuf.Timestamp published_at = 8;
+
+  optional int32 position = 9;
+  optional bool published = 10;
+}

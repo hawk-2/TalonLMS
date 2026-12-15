@@ -1,4 +1,3 @@
-import { fetchSnapshot, clearTokens } from './transport';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
@@ -10,50 +9,63 @@ import {
   type ReactNode,
 } from 'react';
 
-import { DEMO_TODAY, defaultEstimates, initialBlocks, proposals as demoProposals } from './demo';
+import { isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
-import {
-  demoData,
-  keepCached,
-  proposeBlocks,
-  type DemoState,
-  type LoadStatus,
-  type Snapshot,
-  type SourceStatus,
-} from './snapshot';
-import { initialSubmission, type Submission } from './submission';
+import { keepCached, proposeBlocks, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { openingMessages, type Message } from './chat';
+import { initialContext, type ChatContext } from './chat-context';
+import type { LiveMessage } from './chat-live';
+import { loadAccount, saveAccount } from './secure';
 import type { Announcement, Assignment, Proposal, StudyBlock } from './types';
 
-/** The one demo assignment that is turned in through Talon itself. */
-export const NATIVE_ID = 'lab-report';
-
+export const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
+/**
+ * The team code ships inside the app and arrives with each update, so nobody types it. It
+ * wins over a saved code, so changing it means setting the new value on the service and
+ * publishing an update. Anyone with the app can read it: it gates the team's service only.
+ */
+export const BUILT_IN_TEAM_CODE = process.env.EXPO_PUBLIC_TALON_TEAM_CODE ?? '';
 const STORAGE_KEY = 'talon/v1';
+// Longer than the gateway's own limit, so its per-source result arrives first.
+const GATEWAY_TIMEOUT_MS = 120_000;
+const MAX_USERNAMES = 5;
 
-export type Mode = 'demo' | 'live';
+/** Kept so screens written when demo mode existed keep compiling. It is always live. */
+export type Mode = 'live';
 
 /** What is written to the device. */
 type Saved = {
-  onboarded: boolean;
-  mode: Mode;
-  demoBlocks: StudyBlock[];
   liveBlocks: StudyBlock[];
   estimates: Estimates;
-  submission: Submission;
   /** The last good read, so a failed refresh still has something to show. */
   cache: Snapshot | null;
+  /** Ids of announcements and returned work already looked at. */
+  seen: string[];
+  /** Blackbaud usernames used on this phone, most recent first, so one can be picked again. */
+  usernames: string[];
 };
 
-const fresh: Saved = {
-  onboarded: false,
-  mode: 'demo',
-  demoBlocks: initialBlocks,
-  liveBlocks: [],
-  estimates: defaultEstimates,
-  submission: initialSubmission,
-  cache: null,
-};
+const fresh: Saved = { liveBlocks: [], estimates: {}, cache: null, seen: [], usernames: [] };
+
+/** Reads what an earlier version saved, dropping the demo-era fields. */
+function restore(text: string | null): Saved {
+  if (!text) return fresh;
+  const old = JSON.parse(text) as Record<string, unknown>;
+  const legacy = 'mode' in old;
+  return {
+    liveBlocks: Array.isArray(old.liveBlocks) ? (old.liveBlocks as StudyBlock[]) : [],
+    // The demo's sample estimates mean nothing for real classes.
+    estimates: legacy || typeof old.estimates !== 'object' ? {} : (old.estimates as Estimates),
+    cache: (old.cache as Snapshot | null | undefined) ?? null,
+    seen: Array.isArray(old.seen) ? (old.seen as string[]) : [],
+    usernames: Array.isArray(old.usernames)
+      ? (old.usernames as unknown[]).filter((u): u is string => typeof u === 'string').slice(0, MAX_USERNAMES)
+      : [],
+  };
+}
 
 type Store = {
+  /** Signed in to Blackbaud on this phone. Without it, the app shows the startup menu. */
   onboarded: boolean;
   mode: Mode;
   today: string;
@@ -62,24 +74,38 @@ type Store = {
   assignments: Assignment[];
   announcements: Announcement[];
   refresh: () => Promise<void>;
-  useDemo: () => void;
-  connect: () => void;
+  /** The team code and Blackbaud sign-in, kept in the phone's keychain. */
+  account: Account;
+  setAccount: (account: Account) => void;
+  /** True when the app talks to the team's service rather than this computer. */
+  hosted: boolean;
+  /** True when the team code came with the app, so nobody needs to type it. */
+  teamCodeBuiltIn: boolean;
+  /** Usernames used on this phone, most recent first. They survive signing out. */
+  usernames: string[];
+  lastUsername: string;
+  rememberUsername: (username: string) => void;
+  forgetUsername: (username: string) => void;
+  /** Signs out: drops the Blackbaud sign-in and the cached records, keeps the usernames. */
   disconnect: () => void;
-  resetDemo: () => void;
-  /** Counts demo resets, so fields holding their own text can start over. */
-  resets: number;
+  /** Clears everything Talon saved on this phone, for a phone that is stuck. */
+  resetAll: () => Promise<void>;
+  seen: string[];
+  markSeen: (ids: string[]) => void;
+  /** Chat threads by class, kept until the app closes. */
+  chats: Record<string, Message[]>;
+  setChat: (course: string, messages: Message[]) => void;
+  /** Real conversations with the study helper, by class, kept until the app closes. */
+  liveChats: Record<string, LiveMessage[]>;
+  /** Which classes Smart Chat draws on, and what is pinned to the conversation. */
+  chatContext: ChatContext;
+  setChatContext: (context: ChatContext) => void;
+  updateLiveChat: (course: string, change: (messages: LiveMessage[]) => LiveMessage[]) => void;
   blocks: StudyBlock[];
   addBlock: (block: Omit<StudyBlock, 'id'>) => void;
   estimates: Estimates;
   setEstimate: (assignmentId: string, minutes: number) => void;
   proposals: Proposal[];
-  submission: Submission;
-  setSubmission: (update: (current: Submission) => Submission) => void;
-  /** Demo switch: pretend the connection is down when turning work in. */
-  offline: boolean;
-  setOffline: (offline: boolean) => void;
-  demoState: DemoState;
-  setDemoState: (state: DemoState) => void;
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -93,13 +119,37 @@ const localToday = () => {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [failed, setFailed] = useState(false);
-  const [demoState, setDemoState] = useState<DemoState>('normal');
-  const [offline, setOffline] = useState(false);
-  const [resets, setResets] = useState(0);
+  const [account, setAccountState] = useState<Account>({ teamCode: BUILT_IN_TEAM_CODE });
+  const accountRef = useRef(account);
+  const setAccount = useCallback((next: Account) => {
+    accountRef.current = next;
+    setAccountState(next);
+    saveAccount(next).catch(() => {});
+  }, []);
+  const [chats, setChats] = useState<Record<string, Message[]>>({ Physics: openingMessages });
+  const [chatContext, setChatContext] = useState<ChatContext>(initialContext);
+  const [liveChats, setLiveChats] = useState<Record<string, LiveMessage[]>>({});
+  const updateLiveChat = useCallback(
+    (course: string, change: (messages: LiveMessage[]) => LiveMessage[]) =>
+      setLiveChats((current) => ({ ...current, [course]: change(current[course] ?? []) })),
+    [],
+  );
+  const setChat = useCallback(
+    (course: string, messages: Message[]) =>
+      setChats((current) => ({ ...current, [course]: messages })),
+    [],
+  );
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((text) => setSaved(text ? { ...fresh, ...JSON.parse(text) } : fresh))
+    Promise.all([AsyncStorage.getItem(STORAGE_KEY), loadAccount()])
+      .then(([text, stored]) => {
+        const next = { ...stored, teamCode: BUILT_IN_TEAM_CODE || stored.teamCode };
+        accountRef.current = next;
+        setAccountState(next);
+        // A code saved by an older version, or mistyped, is replaced by the one shipped here.
+        if (next.teamCode !== stored.teamCode) saveAccount(next).catch(() => {});
+        setSaved(restore(text));
+      })
       // Unreadable storage must not keep the app from opening.
       .catch(() => setSaved(fresh));
   }, []);
@@ -114,120 +164,138 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const generation = useRef(0);
-  const load = useCallback(async () => {
-    const request = ++generation.current;
-    try {
-      const next = await fetchSnapshot();
-      if (request !== generation.current) return;
-      setFailed(false);
-      update((current) => ({ cache: keepCached(current.cache, next) }));
-    } catch {
-      if (request === generation.current) setFailed(true);
-    }
-  }, [update]);
+  const markSeen = useCallback(
+    (ids: string[]) =>
+      update((current) => {
+        const added = ids.filter((id) => !current.seen.includes(id));
+        return added.length ? { seen: [...current.seen, ...added] } : {};
+      }),
+    [update],
+  );
 
-  const live = saved?.mode === 'live';
+  const rememberUsername = useCallback(
+    (username: string) =>
+      update((current) => {
+        const name = username.trim();
+        if (!name) return {};
+        const others = current.usernames.filter((u) => u.toLowerCase() !== name.toLowerCase());
+        return { usernames: [name, ...others].slice(0, MAX_USERNAMES) };
+      }),
+    [update],
+  );
+
+  const forgetUsername = useCallback(
+    (username: string) =>
+      update((current) => ({
+        usernames: current.usernames.filter((u) => u.toLowerCase() !== username.toLowerCase()),
+      })),
+    [update],
+  );
+
+  const load = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS);
+    try {
+      const next = await loadSnapshot(fetch, GATEWAY, accountRef.current, setAccount, controller.signal);
+      setFailed(false);
+      update((current) => ({
+        cache: keepCached(current.cache, next),
+        // On the first read, older returned work isn't news.
+        seen: current.cache
+          ? current.seen
+          : [
+              ...current.seen,
+              ...next.assignments.filter((a) => a.status === 'returned').map((a) => a.id),
+            ],
+      }));
+    } catch {
+      setFailed(true);
+    } finally {
+      clearTimeout(timer);
+    }
+  }, [update, setAccount]);
+
+  // A read starts when the phone signs in, and again on each launch that is already signed in.
+  const signedIn = Boolean(account.blackbaud);
   useEffect(() => {
-    if (!live) return;
+    if (!signedIn) return;
     // The request only sets state after it settles.
     const timer = setTimeout(load, 0);
     return () => clearTimeout(timer);
-  }, [live, load]);
+  }, [signedIn, load]);
 
   if (!saved) return null;
 
-  const { mode, cache, submission, estimates } = saved;
-  const demo = demoData(demoState);
-  const today = mode === 'demo' ? DEMO_TODAY : localToday();
-
-  let data: Snapshot = demo;
-  let status: LoadStatus = demo.status;
-  if (mode === 'live') {
-    status = cache ? 'ready' : failed ? 'error' : 'loading';
-    data = cache ?? { sources: [], assignments: [], announcements: [] };
-    // A failed transport makes every cached source stale.
-    if (failed && cache) {
-      data = {
-        ...cache,
-        sources: cache.sources.map((s) => ({ ...s, ok: false, reason: 'unavailable' })),
-      };
-    }
+  const { cache, estimates } = saved;
+  const status: LoadStatus = cache ? 'ready' : failed ? 'error' : 'loading';
+  let data: Snapshot = cache ?? { sources: [], assignments: [], announcements: [] };
+  // A gateway that can't be reached makes every cached source stale.
+  if (failed && cache) {
+    data = { ...cache, sources: cache.sources.map((s) => ({ ...s, ok: false, reason: 'unavailable' })) };
   }
 
-  const assignments = data.assignments.map((a) =>
-    mode === 'demo' && a.id === NATIVE_ID && submission.state === 'submitted'
-      ? { ...a, status: 'submitted' as const }
-      : a,
-  );
-  const blocks = mode === 'demo' ? saved.demoBlocks : saved.liveBlocks;
-  const blockKey = mode === 'demo' ? 'demoBlocks' : 'liveBlocks';
+  const today = localToday();
+  const assignments = data.assignments;
+  const blocks = saved.liveBlocks;
 
   const store: Store = {
-    onboarded: saved.onboarded,
-    mode,
+    onboarded: signedIn,
+    mode: 'live',
     today,
     status,
     sources: data.sources,
     assignments,
     announcements: data.announcements,
     refresh: async () => {
-      if (mode === 'demo') return setDemoState('normal');
       setFailed(false);
       await load();
     },
-    useDemo: () => {
-      generation.current++;
-      update(() => ({ onboarded: true, mode: 'demo', cache: null, liveBlocks: [] }));
-    },
-    connect: () => {
-      setFailed(false);
-      generation.current++;
-      update(() => ({ onboarded: true, mode: 'live', cache: null, liveBlocks: [] }));
-      if (mode === 'live') load();
-    },
+    account,
+    setAccount,
+    hosted: !isLocalGateway(GATEWAY),
+    teamCodeBuiltIn: Boolean(BUILT_IN_TEAM_CODE),
+    usernames: saved.usernames,
+    lastUsername: saved.usernames[0] ?? '',
+    rememberUsername,
+    forgetUsername,
     disconnect: () => {
-      generation.current++;
-      void clearTokens();
       setFailed(false);
-      // Leaving drops the cached school records from the device.
-      update(() => ({ onboarded: false, mode: 'demo', cache: null, liveBlocks: [] }));
+      // Signing out drops the Blackbaud sign-in and the cached school records from the device.
+      // The team code and the remembered usernames stay.
+      setAccount({ teamCode: accountRef.current.teamCode });
+      setLiveChats({});
+      setChatContext(initialContext);
+      update(() => ({ cache: null, liveBlocks: [], seen: [] }));
     },
-    resetDemo: () => {
-      setDemoState('normal');
-      setOffline(false);
-      setResets((count) => count + 1);
-      update(() => ({
-        demoBlocks: initialBlocks,
-        estimates: defaultEstimates,
-        submission: initialSubmission,
-      }));
+    resetAll: async () => {
+      setFailed(false);
+      setLiveChats({});
+      setChatContext(initialContext);
+      await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+      // Only a code that ships with the app survives; a typed one is dropped.
+      setAccount({ teamCode: BUILT_IN_TEAM_CODE });
+      setSaved(fresh);
     },
-    resets,
+    seen: saved.seen,
+    markSeen,
+    chats,
+    setChat,
+    liveChats,
+    updateLiveChat,
+    chatContext,
+    setChatContext,
     blocks,
     addBlock: (block) =>
       update((current) => ({
-        [blockKey]: [
-          ...current[blockKey],
-          { ...block, id: `block-${Date.now()}-${current[blockKey].length}` },
+        liveBlocks: [
+          ...current.liveBlocks,
+          { ...block, id: `block-${Date.now()}-${current.liveBlocks.length}` },
         ],
       })),
     estimates,
     setEstimate: (id, minutes) =>
       update((current) => ({ estimates: { ...current.estimates, [id]: minutes } })),
-    // The demo keeps the design's slots; real records are scheduled from their deadlines.
-    proposals:
-      mode === 'demo'
-        ? demoState === 'empty'
-          ? []
-          : demoProposals
-        : proposeBlocks(assignments, blocks, today, estimates),
-    submission,
-    setSubmission: (change) => update((current) => ({ submission: change(current.submission) })),
-    offline,
-    setOffline,
-    demoState,
-    setDemoState,
+    proposals: proposeBlocks(assignments, blocks, today, estimates),
   };
 
   return <StoreContext value={store}>{children}</StoreContext>;

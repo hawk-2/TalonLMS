@@ -1,0 +1,154 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ConnectionCheck } from '@/components/connection-check';
+import { canEmbedSignIn, SignInBrowser } from '@/components/sign-in-browser';
+import { Text } from '@/components/text';
+import { Button, Screen } from '@/components/ui';
+import { AccountError, finishSignIn, startSignIn } from '@/data/account';
+import { GATEWAY, useStore } from '@/data/store';
+import { useColors } from '@/theme/use-colors';
+
+/** Signs in the username the startup menu passed along, in Talon's own browser. */
+export default function SignInScreen() {
+  const store = useStore();
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { username: param, team } = useLocalSearchParams<{ username?: string; team?: string }>();
+  const username = (param ?? store.lastUsername).trim();
+  const [browserUrl, setBrowserUrl] = useState<string | null>(null);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(true);
+  const attempt = useRef<string | null>(null);
+  // The built-in or saved code, else the one just typed on the menu. Saved once it works.
+  const code = useRef(store.account.teamCode || (team ?? '').trim());
+  const finishing = useRef(false);
+  const started = useRef(false);
+
+  /** Shows the failure. A team code the service refused is forgotten, so it can be retyped. */
+  const refused = (caught: unknown) => {
+    if (caught instanceof AccountError && caught.kind === 'bad-code') {
+      code.current = '';
+      if (!store.teamCodeBuiltIn) store.setAccount({ ...store.account, teamCode: '' });
+      setError('That team code was not accepted. Go back and enter it again.');
+      return;
+    }
+    setError(caught instanceof AccountError ? caught.message : 'Something went wrong. Try again.');
+  };
+
+  const begin = async () => {
+    if (!username) {
+      setWorking(false);
+      return setError('Choose a username first.');
+    }
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await startSignIn(fetch, GATEWAY, code.current, username);
+      if (code.current !== store.account.teamCode) {
+        store.setAccount({ ...store.account, teamCode: code.current });
+      }
+      attempt.current = result.attempt;
+      setBrowserUrl(result.url);
+    } catch (caught) {
+      refused(caught);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // The menu already chose the username, so the sign-in opens straight away.
+  useEffect(() => {
+    if (started.current || !canEmbedSignIn) return;
+    started.current = true;
+    // The request only sets state after it settles.
+    const timer = setTimeout(() => void begin(), 0);
+    return () => clearTimeout(timer);
+    // begin reads values that don't change while this screen is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const finishWith = async (address: string) => {
+    if (!attempt.current || finishing.current) return;
+    finishing.current = true;
+    setBrowserUrl(null);
+    setWorking(true);
+    setError(null);
+    try {
+      const signedIn = await finishSignIn(fetch, GATEWAY, code.current, attempt.current, address);
+      store.rememberUsername(username);
+      store.setAccount({ teamCode: code.current, blackbaud: signedIn });
+      router.replace('/');
+    } catch (caught) {
+      // A used code can't be tried twice, so any refusal means signing in again.
+      refused(caught);
+      attempt.current = null;
+    } finally {
+      finishing.current = false;
+      setWorking(false);
+    }
+  };
+
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/connect'));
+
+  if (browserUrl) {
+    return (
+      <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+        <SignInBrowser
+          // A fresh browser for a private sign-in, so nothing from the remembered account carries over.
+          key={isPrivate ? 'private' : 'remembered'}
+          url={browserUrl}
+          isPrivate={isPrivate}
+          onDifferentAccount={() => setIsPrivate(true)}
+          onCallback={(address) => void finishWith(address)}
+          onCancel={() => {
+            attempt.current = null;
+            setBrowserUrl(null);
+            leave();
+          }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      <Screen>
+        <Text variant="title" accessibilityRole="header">
+          Signing in as {username || 'your account'}
+        </Text>
+        {canEmbedSignIn ? null : (
+          <Text color="error" accessibilityRole="alert">
+            This copy of Talon can&apos;t show the sign-in page. Install the latest version.
+          </Text>
+        )}
+        {working && canEmbedSignIn ? <Text color="textMuted">Working. This takes a moment.</Text> : null}
+        {error ? (
+          <Text color="error" accessibilityRole="alert">
+            {error}
+          </Text>
+        ) : null}
+        {error ? <ConnectionCheck /> : null}
+        {!working && canEmbedSignIn ? (
+          <>
+            <Button label="Try again" onPress={() => void begin()} />
+            <Button label="Choose another username" outline onPress={leave} />
+          </>
+        ) : null}
+        {!canEmbedSignIn ? <Button label="Back" outline onPress={leave} /> : null}
+        <Text variant="subtitle" color="textMuted">
+          Your sign-in stays on this phone and goes to the Talon service with each refresh. The
+          service does not store it or your classes. Talon does not read or store your Google
+          password, and the sign-in page keeps nothing once you finish.
+        </Text>
+      </Screen>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});

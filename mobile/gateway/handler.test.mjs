@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
+import { test } from 'node:test';
+
+import {
+  blackbaudSession,
+  createHandler,
+  limiter,
+  routeName,
+  signInStep,
+  teamAuthorized,
+} from './handler.mjs';
+
+const TOKEN = 'team-token-with-enough-length-0123456789';
+
+async function serve(options) {
+  const server = createServer(createHandler(options));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+test('the team token is checked in full and never by prefix', () => {
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}`, TOKEN), true);
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}x`, TOKEN), false);
+  assert.equal(teamAuthorized(`Bearer ${TOKEN.slice(0, -1)}`, TOKEN), false);
+  assert.equal(teamAuthorized(TOKEN, TOKEN), false, 'needs the Bearer scheme');
+  assert.equal(teamAuthorized(undefined, TOKEN), false);
+  assert.equal(teamAuthorized('Bearer anything', undefined), false, 'no token configured means no access');
+  assert.equal(teamAuthorized('Bearer ', ''), false);
+});
+
+test('a list of codes accepts each one, and nothing else', () => {
+  const both = [TOKEN, 'the-second-team-code-0123456789ab'];
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}`, both), true);
+  assert.equal(teamAuthorized('Bearer the-second-team-code-0123456789ab', both), true);
+  assert.equal(teamAuthorized('Bearer the-second-team-code-0123456789a', both), false);
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}`, [TOKEN]), true);
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}`, []), false, 'no codes configured means no access');
+  assert.equal(teamAuthorized(`Bearer ${TOKEN}`, ['', undefined]), false);
+});
+
+test('hosted: either of two codes opens the service while a new code replaces an old one', async () => {
+  const second = 'the-second-team-code-0123456789ab';
+  const server = await serve({ teamToken: [TOKEN, second], snapshot: async () => ({ ok: 1 }), signIn: async () => ({}) });
+  try {
+    for (const code of [TOKEN, second]) {
+      const response = await fetch(`${server.base}/api/snapshot`, { headers: { authorization: `Bearer ${code}` } });
+      assert.equal(response.status, 200);
+    }
+    assert.equal((await fetch(`${server.base}/api/snapshot`, { headers: { authorization: 'Bearer old-retired-code-0123456789abcd' } })).status, 401);
+  } finally {
+    await server.close();
+  }
+});
+
+test('only visible, reasonably short sessions are accepted', () => {
+  assert.equal(blackbaudSession({ 'x-talon-blackbaud-session': 'abcDEF123%2B_-' }), 'abcDEF123%2B_-');
+  for (const bad of ['', 'short', 'has space in it', 'new\nline-value', 'é'.repeat(20), 'a'.repeat(4097)]) {
+    assert.equal(blackbaudSession({ 'x-talon-blackbaud-session': bad }), undefined, JSON.stringify(bad));
+  }
+  assert.equal(blackbaudSession({}), undefined);
+});
+
+test('only the three sign-in steps, by POST, are routed', () => {
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/start'), 'start');
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/finish'), 'finish');
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/renew'), 'renew');
+  assert.equal(signInStep('GET', '/api/blackbaud/signin/start'), undefined);
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/other'), undefined);
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/start/../x'), undefined);
+  assert.equal(signInStep('POST', '/api/blackbaud/signin/start?x=1'), undefined);
+});
+
+test('the limiter allows a burst, refuses the excess, and resets after the window', () => {
+  let time = 0;
+  const allow = limiter({ max: 2, windowMs: 1000, now: () => time });
+  assert.deepEqual([allow(), allow(), allow()], [true, true, false]);
+  time = 1001;
+  assert.equal(allow(), true);
+});
+
+test('hosted: no token, no data, and the health check stays open', async () => {
+  const server = await serve({ teamToken: TOKEN, snapshot: async () => ({ secret: 'records' }), signIn: async () => ({}) });
+  try {
+    for (const headers of [{}, { authorization: 'Bearer wrong' }]) {
+      const response = await fetch(`${server.base}/api/snapshot`, { headers });
+      assert.equal(response.status, 401);
+      assert.ok(!(await response.text()).includes('records'));
+    }
+    assert.equal((await fetch(`${server.base}/healthz`)).status, 200);
+    const ok = await fetch(`${server.base}/api/snapshot`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    assert.deepEqual(await ok.json(), { secret: 'records' });
+    assert.equal(ok.headers.get('access-control-allow-origin'), null);
+  } finally {
+    await server.close();
+  }
+});
+
+test('hosted: each request gets only its own session, and nothing carries over', async () => {
+  const seen = [];
+  const server = await serve({
+    teamToken: TOKEN,
+    snapshot: async ({ blackbaudSession: session }) => {
+      seen.push(session);
+      return { who: session ?? 'nobody' };
+    },
+    signIn: async () => ({}),
+  });
+  try {
+    const get = (extra) =>
+      fetch(`${server.base}/api/snapshot`, { headers: { authorization: `Bearer ${TOKEN}`, ...extra } }).then((r) => r.json());
+    assert.deepEqual(await get({ 'x-talon-blackbaud-session': 'session-of-ada-0001' }), { who: 'session-of-ada-0001' });
+    assert.deepEqual(await get({ 'x-talon-blackbaud-session': 'session-of-grace-02' }), { who: 'session-of-grace-02' });
+    assert.deepEqual(await get({}), { who: 'nobody' });
+    assert.deepEqual(await get({ 'x-talon-blackbaud-session': 'bad value with spaces' }), { who: 'nobody' });
+  } finally {
+    await server.close();
+  }
+});
+
+test('sign-in calls are forwarded with their body and answered with the service reply', async () => {
+  const calls = [];
+  const server = await serve({
+    teamToken: TOKEN,
+    snapshot: async () => ({}),
+    signIn: async (step, body) => {
+      calls.push([step, body]);
+      return { status: step === 'renew' ? 401 : 200, text: JSON.stringify({ step }) };
+    },
+  });
+  try {
+    const post = (step, body) =>
+      fetch(`${server.base}/api/blackbaud/signin/${step}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body,
+      });
+    const start = await post('start', '{"username":"ada"}');
+    assert.equal(start.status, 200);
+    assert.deepEqual(await start.json(), { step: 'start' });
+    assert.equal((await post('renew', '{}')).status, 401);
+    assert.deepEqual(calls, [['start', '{"username":"ada"}'], ['renew', '{}']]);
+
+    const noToken = await fetch(`${server.base}/api/blackbaud/signin/start`, { method: 'POST', body: '{}' });
+    assert.equal(noToken.status, 401);
+    assert.equal(calls.length, 2, 'an unauthorised call never reaches the sign-in service');
+
+    assert.equal((await post('start', 'x'.repeat(20_000))).status, 413);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a failing sign-in service gives a fixed 502, and the limiter gives a 429', async () => {
+  const server = await serve({
+    teamToken: TOKEN,
+    snapshot: async () => ({}),
+    signIn: async () => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:50061 with private detail');
+    },
+    allowSignIn: limiter({ max: 1, windowMs: 60_000 }),
+  });
+  try {
+    const post = () =>
+      fetch(`${server.base}/api/blackbaud/signin/start`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: '{}',
+      });
+    const first = await post();
+    assert.equal(first.status, 502);
+    assert.ok(!(await first.text()).includes('private detail'));
+    assert.equal((await post()).status, 429);
+  } finally {
+    await server.close();
+  }
+});
+
+test('local mode keeps the loopback rules and needs no token', async () => {
+  const server = await serve({ snapshot: async () => ({ ok: 1 }), signIn: async () => ({}) });
+  try {
+    assert.deepEqual(await (await fetch(`${server.base}/api/snapshot`)).json(), { ok: 1 });
+    // fetch won't send a forged Host header, so use a raw request.
+    const status = await new Promise((resolve, reject) => {
+      const url = new URL(server.base);
+      request({ host: url.hostname, port: url.port, path: '/api/snapshot', headers: { host: 'evil.example' } }, (reply) => {
+        reply.resume();
+        resolve(reply.statusCode);
+      }).on('error', reject).end();
+    });
+    assert.equal(status, 403);
+  } finally {
+    await server.close();
+  }
+});
+
+test('each request is logged with a fixed route name and nothing a caller typed', async () => {
+  const lines = [];
+  const server = await serve({
+    teamToken: TOKEN,
+    snapshot: async () => ({}),
+    signIn: async () => ({ status: 200, text: '{}' }),
+    log: (entry) => lines.push(entry),
+  });
+  try {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    await fetch(`${server.base}/healthz`);
+    await fetch(`${server.base}/api/snapshot`, { headers: { ...auth, 'x-talon-blackbaud-session': 'secret-session-value-1234' } });
+    await fetch(`${server.base}/api/snapshot`);
+    await fetch(`${server.base}/api/blackbaud/signin/start`, { method: 'POST', headers: auth, body: '{"username":"private-name"}' });
+    await fetch(`${server.base}/somewhere/odd?token=abc`, { headers: auth });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(lines.map((l) => [l.method, l.route, l.status]), [
+      ['GET', '/healthz', 200],
+      ['GET', '/api/snapshot', 200],
+      ['GET', '/api/snapshot', 401],
+      ['POST', '/api/blackbaud/signin/start', 200],
+      ['GET', 'other', 404],
+    ]);
+    const text = JSON.stringify(lines);
+    assert.ok(!text.includes('secret-session') && !text.includes('private-name') && !text.includes('abc') && !text.includes(TOKEN));
+    assert.ok(lines.every((l) => Number.isInteger(l.ms)));
+  } finally {
+    await server.close();
+  }
+  assert.equal(routeName(undefined), 'other');
+  assert.equal(routeName('/api/blackbaud/signin/other'), 'other');
+});
