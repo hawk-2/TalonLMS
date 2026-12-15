@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-calamus = { git = "https://github.com/TogiFerretFerret/calamus", rev = "7e505141e381217deb2ec0c69211d2227ce60bb0" }
+calamus = { git = "https://github.com/TogiFerretFerret/calamus", branch = "main" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -293,7 +293,7 @@ dependencies = [
 [[package]]
 name = "calamus"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-alloc",
  "calamus-catalog",
@@ -319,7 +319,7 @@ dependencies = [
 [[package]]
 name = "calamus-alloc"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-types",
 ]
@@ -327,7 +327,7 @@ dependencies = [
 [[package]]
 name = "calamus-catalog"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-key",
  "calamus-schema",
@@ -339,17 +339,17 @@ dependencies = [
 [[package]]
 name = "calamus-codec"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 
 [[package]]
 name = "calamus-derive"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 
 [[package]]
 name = "calamus-exec"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-plan",
  "calamus-schema",
@@ -360,7 +360,7 @@ dependencies = [
 [[package]]
 name = "calamus-expr"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-schema",
 ]
@@ -368,7 +368,7 @@ dependencies = [
 [[package]]
 name = "calamus-format"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-types",
 ]
@@ -376,12 +376,12 @@ dependencies = [
 [[package]]
 name = "calamus-graph"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 
 [[package]]
 name = "calamus-io"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-types",
 ]
@@ -389,12 +389,12 @@ dependencies = [
 [[package]]
 name = "calamus-key"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 
 [[package]]
 name = "calamus-mvcc"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-types",
 ]
@@ -402,7 +402,7 @@ dependencies = [
 [[package]]
 name = "calamus-pager"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-alloc",
  "calamus-format",
@@ -414,7 +414,7 @@ dependencies = [
 [[package]]
 name = "calamus-plan"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-catalog",
  "calamus-expr",
@@ -425,7 +425,7 @@ dependencies = [
 [[package]]
 name = "calamus-proto"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-codec",
  "calamus-schema",
@@ -434,7 +434,7 @@ dependencies = [
 [[package]]
 name = "calamus-reactive"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-exec",
  "calamus-graph",
@@ -447,7 +447,7 @@ dependencies = [
 [[package]]
 name = "calamus-schema"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-codec",
  "calamus-key",
@@ -457,7 +457,7 @@ dependencies = [
 [[package]]
 name = "calamus-tree"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-alloc",
  "calamus-format",
@@ -470,7 +470,7 @@ dependencies = [
 [[package]]
 name = "calamus-txn"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 dependencies = [
  "calamus-graph",
  "calamus-key",
@@ -482,7 +482,7 @@ dependencies = [
 [[package]]
 name = "calamus-types"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/TogiFerretFerret/calamus?rev=7e505141e381217deb2ec0c69211d2227ce60bb0#7e505141e381217deb2ec0c69211d2227ce60bb0"
+source = "git+https://github.com/TogiFerretFerret/calamus?branch=main#7e505141e381217deb2ec0c69211d2227ce60bb0"
 
 [[package]]
 name = "camino"

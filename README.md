@@ -18,6 +18,8 @@ Run `npm run build` to check TypeScript and build web/dist. Run `npx playwright 
 
 Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `npm ci` then `npm run desktop` from the root. The shell loads the web client and saves the demo block in a Calamus database in the app data directory. Use disposable data while Calamus is in pre-alpha.
 
+Calamus tracks `main`. To refresh both desktop lockfiles, run `cargo update -p calamus --manifest-path desktop/crates/talon-store/Cargo.toml` and `cargo update -p calamus --manifest-path desktop/src-tauri/Cargo.toml` from the repository root.
+
 Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check persistence independently.
 
 ## Direct adapter connections
