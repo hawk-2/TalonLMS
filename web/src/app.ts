@@ -1,7 +1,6 @@
 import { LitElement, html } from "lit";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import "./vendor/alula/register.js";
-import "./vendor/alula/styles.css";
+import "./alula";
 import "./style.css";
 document.documentElement.dataset.alTheme =
   localStorage.getItem("talon.theme") ?? "light";

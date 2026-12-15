@@ -1,0 +1,4 @@
+[submodule "external/alula"]
+	path = external/alula
+	url = https://github.com/hawk-2/alula.git
+	branch = main

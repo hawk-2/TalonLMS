@@ -2,6 +2,8 @@
 
 ## Web
 
+Initialize the [Alula](https://github.com/hawk-2/alula) submodule with `git submodule update --init` before building. Web and desktop import the upstream Lit components and typed tokens directly. To advance the pin to upstream main, run `git submodule update --remote external/alula`, test, and commit the updated gitlink.
+
 From the repository root with Node 24, run `npm ci` and `npm run dev`. Open http://localhost:5173.
 
 The [Figma Overview](https://www.figma.com/design/HSWu8sOPm58Si27e2Wajfc/?node-id=19-1210) uses demo assignments. Search by course, review the suggested Algebra II block and save it in this browser. Classroom, Planner, Intelligence and Settings are partial views. Live adapters are currently available through the mobile gateway only.
