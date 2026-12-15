@@ -198,3 +198,39 @@ b {
     gap: 8px;
   }
 }
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-bottom: 16px;
+}
+.tabs .choices,
+section .choices {
+  margin: 0;
+}
+button.row {
+  width: 100%;
+  text-align: left;
+  padding: 6px;
+  border-bottom: none;
+}
+button.row:hover,
+button.row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  border-radius: 6px;
+}
+button.row[aria-pressed="true"] > div:first-child {
+  font-weight: 700;
+}
+.choices [aria-pressed="true"],
+summary,
+.detail button {
+  color: var(--blue);
+  cursor: pointer;
+}
+.detail {
+  padding: 24px;
+}
+.detail h2 {
+  font-size: 24px;
+}

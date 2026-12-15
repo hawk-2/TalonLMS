@@ -18,12 +18,20 @@ const routes = ["Overview", "Classroom", "Planner", "Intelligence"];
 class Talon extends LitElement {
   static properties = {
     page: { state: true },
+    course: { state: true },
+    status: { state: true },
+    selected: { state: true },
+    courses: { state: true },
     planned: { state: true },
     query: { state: true },
     error: { state: true },
     busy: { state: true },
   };
   page = "Overview";
+  course = "All classes";
+  status = "All";
+  selected = work[0];
+  courses = false;
   planned = false;
   query = "";
   error = "";
@@ -75,18 +83,32 @@ class Talon extends LitElement {
         <h2>${title}</h2>
         ${this.page === "Overview" && rows.length > 1 ? this.link("Classroom", "All assignments") : ""}
       </header>
+      ${this.page === "Classroom" ? this.choices(["Upcoming", "Submitted", "Returned", "All"], this.status, (s) => (this.status = s)) : ""}
       <div class="row labels">
         <span>Assignment</span><span>Course / source</span><span>Due</span>
       </div>
       ${rows.map(
         ([name, course, source, date]) =>
-          html`<div class="row">
+          html`<button
+            class="row"
+            aria-pressed=${this.page === "Classroom" && name === (rows.includes(this.selected) ? this.selected : rows[0])[0]}
+            @click=${() => {
+              this.selected = work.find((r) => r[0] === name)!;
+              this.course =
+                "All classes" === this.course || this.page !== "Classroom"
+                  ? "All classes"
+                  : course;
+              if (this.page !== "Classroom") this.status = "All";
+              this.page = "Classroom";
+              this.courses = false;
+            }}
+          >
             <div>
               ${name}${date === "No due date" ? html`<small class="urgent">Revision needed</small>` : ""}
             </div>
             <div>${course}<small>${source}</small></div>
             <span class=${date === today ? "urgent" : ""}>${date}</span>
-          </div>`,
+          </button>`,
       )}
       ${rows.length ? "" : html`<p>No matching assignments.</p>`}
     </section>`;
@@ -111,6 +133,84 @@ class Talon extends LitElement {
       </p>
       ${this.planned || this.page === "Review plan" ? html`<al-button ?disabled=${this.busy} @click=${this.save}>${this.planned ? "Remove Algebra II block" : "Save plan"}</al-button>` : html`<al-button @click=${() => (this.page = "Review plan")}>Review suggested plan</al-button>`}
     </section>`;
+  }
+  choices(options: string[], current: string, choose: (name: string) => void) {
+    return html`<div class="choices">
+      ${options.map((name) => html`<button aria-pressed=${current === name} @click=${() => choose(name)}>${name}</button>`)}
+    </div>`;
+  }
+  classroom() {
+    const classes = [...new Set(work.map((r) => r[1]))];
+    if (this.courses)
+      return html`<section>
+        <h2>Courses</h2>
+        ${classes.map(
+          (c) =>
+            html`<p>
+              <button
+                @click=${() => {
+                  this.course = c;
+                  this.courses = false;
+                  this.status = "All";
+                }}
+              >
+                ${c} · ${work.filter((r) => r[1] === c).length} assignments
+              </button>
+            </p>`,
+        )}
+      </section>`;
+    const rows = work.filter(
+      (r) =>
+        (this.course === "All classes" || this.course === r[1]) &&
+        (this.status === "All" ||
+          this.status === (r[3] === "No due date" ? "Returned" : "Upcoming")),
+    );
+    const row = rows.includes(this.selected) ? this.selected : rows[0];
+    const instructions = [
+      "Summarize your experiment, include a results table and graph, and explain how the data supports your conclusion.",
+      "Complete the Chapter 6 exercises and show your work.",
+      "Identify the author, context and purpose of the primary source.",
+      "Annotate key passages and bring two questions to class.",
+      "Outline your argument and supporting evidence.",
+      "Revise your vector diagrams and label each axis.",
+    ];
+    return html`${this.choices(["All classes", ...classes], this.course, (c) => (this.course = c))}
+      <div class="grid">
+        <div>${this.table("Assignments", rows)}</div>
+        <div>
+          ${
+            row
+              ? html`<section class="detail">
+                  <h2>${row[0]}</h2>
+                  <p>${row[1]} / ${row[2]}</p>
+                  <p class=${row[3] === today ? "urgent" : ""}>${row[3]}</p>
+                  <hr />
+                  <h3>Instructions</h3>
+                  <p>${instructions[work.indexOf(row)]}</p>
+                  <p>
+                    Submission:
+                    ${row[3] === "No due date" ? "revision needed" : "not submitted"}
+                  </p>
+                  ${this.link("Planner", "View planner")}
+                </section>`
+              : ""
+          }
+          <section>
+            <h2>Announcements</h2>
+            <p>
+              Physics: remember to include units in your graph. Review the
+              rubric before submitting.
+            </p>
+            <details>
+              <summary>Energy transfer lab rubric</summary>
+              <p>
+                Include a labeled graph, a table with units and a conclusion
+                supported by data.
+              </p>
+            </details>
+          </section>
+        </div>
+      </div>`;
   }
   content() {
     switch (this.page) {
@@ -147,8 +247,9 @@ class Talon extends LitElement {
             >
           </p>
         </section>`;
-      case "Search":
       case "Classroom":
+        return this.classroom();
+      case "Search":
         return html`<input
             type="search"
             placeholder="Search assignments or courses"
@@ -181,12 +282,14 @@ class Talon extends LitElement {
         >
       </nav>
       ${home || this.page === "Announcements" ? html`<nav class="tabs">${this.link("Overview", "Today")}${this.link("Announcements")}</nav>` : ""}
+      ${this.page === "Classroom" ? html`<nav class="tabs">${this.choices(["Assignments", "Courses"], this.courses ? "Courses" : "Assignments", (v) => (this.courses = v === "Courses"))}</nav>` : ""}
       <main>
         <header>
           <div>
             <h1>${home ? "Monday, December 14" : this.page}</h1>
-            ${home ? "Two assignments due tonight" : ""}
+            ${home ? "Two assignments due tonight" : this.page === "Classroom" ? "Six active assignments across four classes" : ""}
           </div>
+          ${this.page === "Classroom" ? this.link("Settings", "Manage sources") : ""}
           ${home ? html`<al-button variant="outline" @click=${() => (this.page = "Planner")}>Open planner</al-button>` : ""}
         </header>
         ${this.error ? html`<p role="alert">${this.error}</p>` : ""}${this.content()}

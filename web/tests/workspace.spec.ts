@@ -17,5 +17,17 @@ test("search by course on a narrow screen", async ({ page }) => {
   await page.getByRole("searchbox").fill("physics");
   await expect(page.getByText("Vectors practice")).toBeVisible();
   await expect(page.getByText("Chapter 6 problem set")).toHaveCount(0);
-  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
+test("classroom filters and assignment details", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Chapter 6 problem set").click();
+  await expect(page.getByText(/Complete the Chapter/)).toBeVisible();
+  await page.getByRole("button", { name: "Returned", exact: true }).click();
+  await expect(page.getByText(/Revise your vector/)).toBeVisible();
+  await page.getByText("Submitted", { exact: true }).click();
+  await expect(page.getByText("No matching assignments.")).toBeVisible();
 });
