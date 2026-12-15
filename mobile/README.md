@@ -7,6 +7,7 @@ An Expo app for iOS, Android and the web, built from the Talon design. It opens 
 demo records, so it needs no account and no server.
 
 ```sh
+git submodule update --init ../external/LMSpec
 npm ci
 npm run web    # in the browser
 npm run ios    # on an iOS simulator; needs Xcode and CocoaPods
@@ -30,14 +31,11 @@ For other deployments set `EXPO_PUBLIC_CORVUS_ADDRESS` and
 `EXPO_PUBLIC_MERLIN_ADDRESS` to reachable host:port values before bundling.
 Only 127.0.0.1 uses plaintext. Other hosts require TLS with trusted certificates.
 The stock loopback adapters are not reachable over Wi-Fi from a phone.
-Run `npm run schema` after updating the vendored protos.
+Run `npm run schema` after updating the LMSpec submodule. The initial install generates the descriptors automatically.
 
 ### Expo web
 
 Set `EXPO_PUBLIC_MERLIN_WEB_URL` or `EXPO_PUBLIC_CORVUS_WEB_URL` to an adapter that directly supports binary gRPC-Web and allows the app origin via CORS. Remote endpoints require HTTPS. The current native-only servers do not implement this protocol. Web uses demo data when neither endpoint is configured. Browser tokens remain in memory until reload or disconnect.
-
-The protocol files in `lmspec/proto` are copied from
-[LMSpec](https://github.com/hawk-2/LMSpec) at `664d2f9` (MIT).
 
 ## What is a stand-in
 

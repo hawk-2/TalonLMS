@@ -7,8 +7,9 @@
     "build": "tsc --noEmit && vite build web",
     "desktop": "cd desktop && tauri dev",
     "test": "playwright test",
-    "predev": "tsc -p external/alula/packages/alula/tsconfig.build.json",
-    "prebuild": "tsc -p external/alula/packages/alula/tsconfig.build.json"
+    "predev": "npm run prebuild",
+    "prebuild": "npm run schema && tsc -p external/alula/packages/alula/tsconfig.build.json",
+    "schema": "node mobile/lmspec/schema.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
@@ -19,6 +20,7 @@
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
     "@playwright/test": "^1.66.0",
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^24.19.5",

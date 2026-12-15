@@ -2,7 +2,7 @@
 
 ## Web
 
-Initialize the [Alula](https://github.com/hawk-2/alula) submodule with `git submodule update --init` before building. Web and desktop import the upstream Lit components and typed tokens directly. To advance the pin to upstream main, run `git submodule update --remote external/alula`, test, and commit the updated gitlink.
+Initialize the [Alula](https://github.com/hawk-2/alula) and [LMSpec](https://github.com/hawk-2/LMSpec) submodules with `git submodule update --init` before building. Web and desktop import the upstream Lit components and typed tokens directly. Buf builds the shared wire descriptors from LMSpec’s Academic and Classroom services using its own dependency lockfile. To advance both pins to upstream main, run `git submodule update --remote external/alula external/LMSpec`, test, and commit the updated gitlinks.
 
 From the repository root with Node 24, run `npm ci` and `npm run dev`. Open http://localhost:5173.
 
