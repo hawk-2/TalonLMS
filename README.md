@@ -12,7 +12,7 @@ Run `npm run build` to check TypeScript and build web/dist. Run `npx playwright 
 
 ## Mobile
 
-[Expo app, native gRPC and optional browser gateway](mobile/README.md) — run the mobile commands from `mobile/`.
+[Expo app, direct gRPC and gRPC-Web](mobile/README.md) — run the mobile commands from `mobile/`.
 
 ## Desktop preview
 

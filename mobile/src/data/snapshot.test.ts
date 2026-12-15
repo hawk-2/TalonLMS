@@ -72,7 +72,7 @@ test('a failed source keeps the work already cached for it', () => {
     assignments: [item('merlin:1'), item('corvus:1')],
     announcements: [{ id: 'merlin:n', course: 'C', text: 't' }],
   };
-  // The gateway restarted, so it has nothing for the source that is down.
+  // The adapter restarted, so it has nothing for the source that is down.
   const after: Snapshot = {
     sources: [
       { id: 'merlin', name: 'Google Classroom', ok: false, reason: 'unavailable' },

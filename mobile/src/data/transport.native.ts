@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { readAdapter } from '../../server/direct.mjs';
+import { readAdapter } from '../../lmspec/direct.mjs';
 import type { Snapshot, SourceStatus } from './snapshot';
 
 const adapters = [
@@ -76,3 +76,4 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     announcements: results.flatMap((r) => r.data?.announcements ?? []),
   };
 }
+export const available = true;

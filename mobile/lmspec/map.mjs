@@ -81,12 +81,6 @@ export function toSnapshot(raw, source, timezone) {
   return { assignments, announcements };
 }
 
-/** Rejects other hosts (DNS rebinding) and other web origins. */
-export function allowedRequest({ host, origin }) {
-  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/;
-  if (!local.test(host ?? '')) return false;
-  return !origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-}
 
 const UNIMPLEMENTED = 12;
 

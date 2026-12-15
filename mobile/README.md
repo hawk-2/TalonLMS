@@ -32,27 +32,11 @@ Only 127.0.0.1 uses plaintext. Other hosts require TLS with trusted certificates
 The stock loopback adapters are not reachable over Wi-Fi from a phone.
 Run `npm run schema` after updating the vendored protos.
 
-### Expo web only
+### Expo web
 
-The browser build uses the optional local JSON gateway. Native builds skip it.
+Set `EXPO_PUBLIC_MERLIN_WEB_URL` or `EXPO_PUBLIC_CORVUS_WEB_URL` to an adapter that directly supports binary gRPC-Web and allows the app origin via CORS. Remote endpoints require HTTPS. The current native-only servers do not implement this protocol. Web uses demo data when neither endpoint is configured. Browser tokens remain in memory until reload or disconnect.
 
-1. Start Corvus on port 50051 and Merlin on port 50052. Both ship a `fixture`
-   profile with sample data that needs no login.
-2. Run `npm run gateway`. For a live profile, set `CORVUS_GRPC_TOKEN` or
-   `MERLIN_GRPC_TOKEN` to the adapter's local credential first.
-3. In the app, open Settings, choose **Connect real classes**, then **Connect**.
-
-| Setting | Default |
-| --- | --- |
-| `CORVUS_ADDRESS`, `MERLIN_ADDRESS` | `127.0.0.1:50051`, `127.0.0.1:50052` |
-| `TALON_GATEWAY_PORT` | `8787` |
-| `TALON_TIMEZONE` | `America/New_York` |
-| `EXPO_PUBLIC_TALON_GATEWAY` | `http://127.0.0.1:8787`, read by the app |
-
-The simulator and the browser reach the gateway as written. A physical phone can't,
-because the gateway listens on loopback only.
-
-The protocol files in `server/proto` are copied from
+The protocol files in `lmspec/proto` are copied from
 [LMSpec](https://github.com/hawk-2/LMSpec) at `664d2f9` (MIT).
 
 ## What is a stand-in

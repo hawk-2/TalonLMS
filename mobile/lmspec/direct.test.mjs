@@ -7,7 +7,7 @@ import { readAdapter } from './direct.mjs';
 test('native wire format reads paginated LMSpec over HTTP/2 without a gateway', async (t) => {
   const definitions = loader.loadSync(
     ['lmspec/academic/v1/service.proto', 'lmspec/classroom/v1/service.proto'],
-    { includeDirs: ['server/proto'], keepCase: true },
+    { includeDirs: ['lmspec/proto'], keepCase: true },
   );
   const { lmspec } = grpc.loadPackageDefinition(definitions);
   const server = new grpc.Server();

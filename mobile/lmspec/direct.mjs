@@ -18,7 +18,7 @@ export async function readAdapter(unary, source, timezone) {
     do {
       const page = { page_size: 100, ...(token ? { page_token: token } : {}) };
       const request = fromJson(rpc.input, { ...filter, page });
-      const bytes = await unary('/' + path + '/' + method, toBinary(rpc.input, request));
+      const bytes = await unary('/' + path + '/' + method, toBinary(rpc.input, request), rpc);
       const data = toJson(rpc.output, fromBinary(rpc.output, bytes), { useProtoFieldName: true });
       rows.push(...(data[field] ?? []));
       token = data.page?.next_page_token;

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { saveTokens } from '@/data/transport';
+import { available, saveTokens } from '@/data/transport';
 import { Platform, TextInput, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -37,7 +37,9 @@ export default function ConnectScreen() {
         </Text>
         <Text color="textMuted">
           {Platform.OS === 'web'
-            ? 'Talon reads both platforms through the local web gateway.'
+            ? available
+              ? 'Connect directly using gRPC-Web. Tokens last for this browser session.'
+              : 'No browser-compatible adapters configured. Use demo data or the native app.'
             : 'Connect directly to Merlin and Corvus via gRPC. Leave tokens blank for fixture servers.'}
         </Text>
         <Card>
@@ -48,7 +50,7 @@ export default function ConnectScreen() {
               <Text variant="meta" color="textMuted">
                 {p.detail}
               </Text>
-              {Platform.OS !== 'web' && (
+              {available && (
                 <TextInput
                   accessibilityLabel={p.name + ' adapter token'}
                   placeholder="Adapter token (optional)"
@@ -65,18 +67,20 @@ export default function ConnectScreen() {
             </View>
           ))}
           {error && <Text>Could not save credentials securely.</Text>}
-          <Button
-            label="Connect"
-            outline
-            onPress={async () => {
-              try {
-                await saveTokens(tokens);
-                enter(connect);
-              } catch {
-                setError(true);
-              }
-            }}
-          />
+          {available && (
+            <Button
+              label="Connect"
+              outline
+              onPress={async () => {
+                try {
+                  await saveTokens(tokens);
+                  enter(connect);
+                } catch {
+                  setError(true);
+                }
+              }}
+            />
+          )}
         </Card>
         <Text variant="subtitle" color="textMuted">
           Talon does not submit assignments to these platforms or change grades.

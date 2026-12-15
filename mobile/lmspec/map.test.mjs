@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { allowedRequest, localDue, optional, toSnapshot } from './map.mjs';
+import { localDue, optional, toSnapshot } from './map.mjs';
 
 const ref = (id) => ({ resource_id: id });
 const meta = (id) => ({ ref: ref(id) });
@@ -41,12 +41,6 @@ test('a missing timestamp gives no due date', () => {
   assert.deepEqual(localDue(at('2026-01-05T00:00:00Z'), 'UTC'), { date: '2026-01-05', time: '00:00' });
 });
 
-test('only local hosts and the local web app may call the gateway', () => {
-  assert.equal(allowedRequest({ host: '127.0.0.1:8787' }), true);
-  assert.equal(allowedRequest({ host: 'localhost:8787', origin: 'http://localhost:8081' }), true);
-  assert.equal(allowedRequest({ host: 'evil.example:8787' }), false);
-  assert.equal(allowedRequest({ host: 'localhost:8787', origin: 'https://evil.example' }), false);
-});
 
 test('HTML instructions are shown as plain text', () => {
   const html = text('<p>Read <b>pages 1&ndash;2</b> &amp; answer.</p><p>Then submit.</p>', 'TEXT_FORMAT_HTML');
