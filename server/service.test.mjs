@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -99,4 +100,46 @@ test("provider failures do not expose secrets", async (t) => {
       TALON_AI_MODEL: "m",
     }),
   );
+});
+
+test("HTTP provider receives only its own key and opted-in academic context", async (t) => {
+  let observed;
+  const model = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    observed = { headers: req.headers, body: JSON.parse(body) };
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "Start with the graph." } }],
+      }),
+    );
+  });
+  model.listen(0, "127.0.0.1");
+  await once(model, "listening");
+  t.after(() => model.close());
+  const call = await start(
+    t,
+    async () => [
+      {
+        course: "Physics",
+        title: "Graph",
+        status: "open",
+        instructions: "private notes",
+      },
+    ],
+    providerFromEnv({
+      TALON_AI_URL: "http://127.0.0.1:" + model.address().port,
+      TALON_AI_KEY: "provider-only",
+      TALON_AI_MODEL: "demo",
+    }),
+  );
+  const reply = await (await call(0)).json();
+  assert.equal(reply.answer, "Start with the graph.");
+  assert.equal(observed.headers.authorization, "Bearer provider-only");
+  for (const secret of [tokens[0], creds[0], "private notes"])
+    assert.ok(!JSON.stringify(observed).includes(secret));
+  assert.deepEqual(JSON.parse(observed.body.messages[1].content), {
+    question: "Help me plan",
+    work: [{ title: "Graph", course: "Physics", status: "open" }],
+  });
 });

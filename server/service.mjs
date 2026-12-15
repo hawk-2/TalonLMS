@@ -38,6 +38,13 @@ export function createTalon({ accounts, provider, read, origins = [] }) {
       if (req.url !== "/v1/assist") return send(404, {});
       if (req.method === "OPTIONS") return send(204, {});
       if (req.method !== "POST") return send(405, {});
+      for (const name of [
+        "authorization",
+        "x-lmspec-authorization",
+        "x-talon-adapter",
+      ]) {
+        if ((req.headersDistinct[name]?.length ?? 0) > 1) return send(400, {});
+      }
       const token = /^Bearer ([!-~]{32,256})$/.exec(
         req.headers.authorization ?? "",
       )?.[1];
@@ -83,15 +90,13 @@ export function createTalon({ accounts, provider, read, origins = [] }) {
         const records = input.includeWork
           ? await read(adapter, packageHeader)
           : [];
-        const work = records
-          .slice(0, 40)
-          .map((a) => ({
-            title: a.title.slice(0, 180),
-            course: a.course.slice(0, 120),
-            date: a.due?.date,
-            time: a.due?.time,
-            status: a.status,
-          }));
+        const work = records.slice(0, 40).map((a) => ({
+          title: a.title.slice(0, 180),
+          course: a.course.slice(0, 120),
+          date: a.due?.date,
+          time: a.due?.time,
+          status: a.status,
+        }));
         const answer = await provider.answer({
           question: input.question.trim(),
           work,
