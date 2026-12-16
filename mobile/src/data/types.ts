@@ -7,6 +7,14 @@ export type Due = {
   time?: string;
 };
 
+/** What the teacher gave back for one assignment. Either part may be missing. */
+export type AssignmentGrade = {
+  /** The grade as the school shows it, such as "12/10" or "B+". */
+  display?: string;
+  /** The teacher's comment, as plain text. */
+  feedback?: string;
+};
+
 export type Assignment = {
   id: string;
   title: string;
@@ -19,7 +27,15 @@ export type Assignment = {
   instructions?: string;
   /** The assignment's page on its platform. */
   url?: string;
+  /** The unit the teacher filed it under. */
+  topic?: string;
+  grade?: AssignmentGrade;
+  /** The student's own latest submission, as plain text. */
+  submittedText?: string;
 };
+
+/** A reading, handout or link the teacher shared with a class. */
+export type Material = { id: string; course: string; title: string; topic?: string; text?: string };
 
 export type Announcement = { id: string; course: string; text: string; postedAt?: string };
 

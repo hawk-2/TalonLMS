@@ -68,7 +68,12 @@ const SOURCES = [
 
 const root = fileURLToPath(new URL('./proto', import.meta.url));
 const definition = protoLoader.loadSync(
-  ['lmspec/academic/v1/service.proto', 'lmspec/classroom/v1/service.proto', 'lmspec/provider/v1/service.proto'],
+  [
+    'lmspec/academic/v1/service.proto',
+    'lmspec/assessment/v1/service.proto',
+    'lmspec/classroom/v1/service.proto',
+    'lmspec/provider/v1/service.proto',
+  ],
   { includeDirs: [root], keepCase: true, longs: String, enums: String, defaults: false, oneofs: true },
 );
 const { lmspec } = grpc.loadPackageDefinition(definition);
@@ -105,6 +110,7 @@ async function fetchSource(source, context) {
   const credentials = grpc.credentials.createInsecure();
   const academic = new lmspec.academic.v1.AcademicService(source.address, credentials);
   const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
+  const assessment = new lmspec.assessment.v1.AssessmentService(source.address, credentials);
   const provider = new lmspec.provider.v1.ProviderService(source.address, credentials);
   const auth = {
     authorization: source.authorization?.(context),
@@ -120,31 +126,44 @@ async function fetchSource(source, context) {
         ? assignmentCapabilities((method, request) => call(provider, method, request, auth))
         : undefined,
     ]);
-    // Some providers only list announcements one section at a time.
-    const announcements = async () => {
+    // Some providers only list a kind of record one section at a time.
+    const bySection = async (client, method, field) => {
       try {
-        return await list(classroom, 'ListAnnouncements', 'announcements');
+        return await list(client, method, field);
       } catch (error) {
         if (error.code !== grpc.status.INVALID_ARGUMENT) throw error;
-        const each = sections.map((s) =>
-          list(classroom, 'ListAnnouncements', 'announcements', { section: s.metadata.ref }),
-        );
+        const each = sections.map((s) => list(client, method, field, { section: s.metadata.ref }));
         return (await Promise.all(each)).flat();
       }
     };
-    const [assignments, studentAssignments, submissions, news] = await Promise.all([
+    // Topics, materials and grades add detail for the tutor. A gradebook the student can't
+    // open is not a reason to lose the rest, so a refusal counts as an empty list.
+    const extra = (client, method, field) =>
+      optional(() => bySection(client, method, field), [grpc.status.PERMISSION_DENIED]);
+    const [assignments, studentAssignments, submissions, news, topics, materials, grades, me] = await Promise.all([
       list(classroom, 'ListAssignments', 'assignments'),
       list(classroom, 'ListStudentAssignments', 'student_assignments'),
       optional(() => list(classroom, 'ListSubmissions', 'submissions')),
-      optional(announcements),
+      optional(() => bySection(classroom, 'ListAnnouncements', 'announcements')),
+      extra(classroom, 'ListTopics', 'topics'),
+      extra(classroom, 'ListMaterials', 'materials'),
+      extra(assessment, 'ListGrades', 'grades'),
+      // Who is signed in, so grades and handed-in work can be limited to that student.
+      // A failure here only means grades and handed-in work are left out, never a failed refresh.
+      call(academic, 'GetCurrentUser', {}, auth).catch(() => undefined),
     ]);
     return {
-      ...toSnapshot({ sections, assignments, studentAssignments, submissions, announcements: news }, source, TIMEZONE),
+      ...toSnapshot(
+        { sections, assignments, studentAssignments, submissions, announcements: news, topics, materials, grades, student: me?.user?.metadata?.ref?.resource_id },
+        source,
+        TIMEZONE,
+      ),
       capabilities,
     };
   } finally {
     academic.close();
     classroom.close();
+    assessment.close();
     provider.close();
   }
 }
@@ -186,6 +205,7 @@ async function snapshot(context) {
     })),
     assignments: active.flatMap((s) => store.get(s.id)?.data.assignments ?? []),
     announcements: active.flatMap((s) => store.get(s.id)?.data.announcements ?? []),
+    materials: active.flatMap((s) => store.get(s.id)?.data.materials ?? []),
   };
 }
 

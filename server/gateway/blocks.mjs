@@ -166,7 +166,7 @@ export function citedIds(blocks) {
   for (const b of blocks) {
     if (b.type === 'assignments') b.items.forEach((i) => ids.add(i.id));
     const text = b.type === 'text' || b.type === 'callout' ? b.text : '';
-    for (const m of text.matchAll(/\[([ANPS]\d{1,4})\]/g)) ids.add(m[1]);
+    for (const m of text.matchAll(/\[([ANMPS]\d{1,4})\]/g)) ids.add(m[1]);
   }
   return [...ids];
 }

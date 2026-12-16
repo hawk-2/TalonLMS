@@ -17,7 +17,7 @@ import { openingMessages, type Message } from './chat';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';
 import { loadAccount, saveAccount } from './secure';
-import type { Announcement, Assignment, Proposal, StudyBlock } from './types';
+import type { Announcement, Assignment, Material, Proposal, StudyBlock } from './types';
 
 export const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
 /**
@@ -76,6 +76,8 @@ type Store = {
   refreshError: string;
   assignments: Assignment[];
   announcements: Announcement[];
+  /** What teachers shared with each class. Empty until the gateway sends any. */
+  materials: Material[];
   refresh: () => Promise<void>;
   /** The team code and Blackbaud sign-in, kept in the phone's keychain. */
   account: Account;
@@ -263,6 +265,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     refreshError,
     assignments,
     announcements: data.announcements,
+    materials: data.materials ?? [],
     refresh: async () => {
       setRefreshError('');
       await load();

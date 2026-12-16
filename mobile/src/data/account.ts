@@ -1,6 +1,6 @@
 import type { RequestSource } from './chat-live.ts';
 import type { Workspace } from './chat-workspace.ts';
-import type { Snapshot } from './snapshot.ts';
+import { readSnapshot, type Snapshot } from './snapshot.ts';
 
 /** What the Blackbaud sign-in returns. The session is short-lived; the renewal makes a new one. */
 export type Blackbaud = { session: string; renewal: string; instance: string };
@@ -146,7 +146,7 @@ export async function getSnapshot(
   const response = await connectWithRetry(fetchFn, `${base}/api/snapshot`, { headers: headers(account), signal });
   if (response.status === 401) throw new AccountError('bad-code', 'That team code was not accepted.');
   if (!response.ok) throw new AccountError('unavailable', `Gateway answered ${response.status}`);
-  return (await response.json()) as Snapshot;
+  return readSnapshot(await response.json());
 }
 
 /**

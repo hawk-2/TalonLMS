@@ -19,7 +19,7 @@ import { readBlocks } from '@/data/blocks';
 import { CONVERSATION_TITLES, REPLIES, SAMPLE_QUESTIONS } from '@/data/chat';
 import { selectedCourses } from '@/data/chat-context';
 import { toRequestMessages, type LiveMessage } from '@/data/chat-live';
-import { citedFrom, workspaceFor } from '@/data/chat-workspace';
+import { chatFocus, citedFrom, workspaceFor } from '@/data/chat-workspace';
 import { replyFor } from '@/data/intelligence';
 import { courses } from '@/data/logic';
 import { getDeviceId } from '@/data/secure';
@@ -45,6 +45,7 @@ export function ChatThread() {
     setChatContext,
     assignments,
     announcements,
+    materials,
     today,
     account,
   } = useStore();
@@ -71,7 +72,15 @@ export function ChatThread() {
     const id = (liveMessages.at(-1)?.id ?? 0) + 1;
     // The chosen classes and pins go along as records the model's tools can read. The model asks
     // for what it needs, so only that reaches its prompt.
-    const prepared = workspaceFor(chatContext, classes, assignments, announcements, today);
+    const prepared = workspaceFor(
+      chatContext,
+      classes,
+      assignments,
+      announcements,
+      today,
+      chatFocus(chatContext, classes, assignments, question),
+      materials,
+    );
     const history = liveMessages;
     asked.current = true;
     updateLiveChat(LIVE_THREAD, (all) => [...all, { id, question, sources: [] }]);

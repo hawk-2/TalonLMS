@@ -5,7 +5,7 @@ import { askChat } from './account.ts';
 import { initialContext, type ChatContext } from './chat-context.ts';
 import { toRequestMessages } from './chat-live.ts';
 import { citedFrom, workspaceFor } from './chat-workspace.ts';
-import type { Announcement, Assignment } from './types.ts';
+import type { Announcement, Assignment, Material } from './types.ts';
 
 const today = '2026-12-15';
 const mk = (id: string, title: string, course: string, extra: Partial<Assignment> = {}): Assignment => ({
@@ -122,4 +122,84 @@ test('a question sends the workspace, not a list of picked records', async () =>
   assert.deepEqual(Object.keys(body).sort(), ['messages', 'workspace']);
   assert.equal((body.workspace as { focus: string }).focus, 'Physics');
   assert.ok(!JSON.stringify(body).includes('x-talon-blackbaud-session'));
+});
+
+const unitWork = [
+  mk('lab', 'Energy transfer lab', 'Physics', { due: { date: '2026-12-16' }, topic: 'Energy', instructions: 'Graph it.' }),
+  mk('quiz', 'Energy quiz', 'Physics', {
+    due: { date: '2026-12-01' },
+    status: 'returned',
+    topic: 'Energy',
+    grade: { display: '8/10', feedback: 'Show units on every line.' },
+    submittedText: 'KE = 1/2 m v^2 = 4 J',
+  }),
+  mk('essay', 'Essay on energy', 'History', { due: { date: '2026-12-17' } }),
+];
+const shared: Material[] = [
+  { id: 'corvus:m1', course: 'Physics', title: 'Energy notes', topic: 'Energy', text: 'Kinetic energy is half mass times speed squared.' },
+  { id: 'corvus:m2', course: 'Physics', title: 'Motion notes', topic: 'Motion' },
+  { id: 'corvus:m3', course: 'History', title: 'Timeline' },
+];
+
+test('an assignment carries its unit, grade, feedback and earlier submission', () => {
+  const { workspace } = workspaceFor(all, courses, unitWork, [], today, 'Physics', shared);
+  const quiz = workspace.items.find((i) => i.title === 'Energy quiz');
+  assert.deepEqual(quiz, {
+    id: 'A1', kind: 'assignment', course: 'Physics', title: 'Energy quiz', due: '2026-12-01', status: 'returned',
+    points: undefined, text: undefined, resources: undefined, topic: 'Energy', grade: '8/10', feedback: 'Show units on every line.', submitted: 'KE = 1/2 m v^2 = 4 J',
+  });
+  const lab = workspace.items.find((i) => i.title === 'Energy transfer lab');
+  assert.equal(lab?.topic, 'Energy');
+  assert.ok(!('grade' in lab!) && !('feedback' in lab!) && !('submitted' in lab!), 'nothing is sent that the record lacks');
+});
+
+test('materials are records of their own, the chat\'s class first and the current unit before the rest', () => {
+  const { workspace, refs } = workspaceFor(all, courses, unitWork, [], today, 'Physics', shared);
+  const items = workspace.items.filter((i) => i.kind === 'material');
+  assert.deepEqual(items.map((i) => [i.id, i.title, i.topic]), [['M1', 'Energy notes', 'Energy'], ['M2', 'Motion notes', 'Motion'], ['M3', 'Timeline', undefined]]);
+  assert.equal(items[0].text, 'Kinetic energy is half mass times speed squared.');
+  assert.ok(!('text' in items[1]));
+  assert.deepEqual(refs.M1, { id: 'M1', title: 'Energy notes', course: 'Physics' });
+  assert.deepEqual(citedFrom([{ id: 'M1' }], refs), [refs.M1]);
+});
+
+test('only the chosen classes\' materials leave the phone, and none are needed', () => {
+  const only: ChatContext = { all: false, courses: ['History'], pins: [] };
+  const { workspace } = workspaceFor(only, courses, unitWork, [], today, 'History', shared);
+  assert.deepEqual(workspace.items.filter((i) => i.kind === 'material').map((i) => i.title), ['Timeline']);
+  assert.ok(!workspaceFor(all, courses, unitWork, [], today, 'Physics').workspace.items.some((i) => i.kind === 'material'));
+});
+
+test('feedback, earlier work and materials shrink and go before instructions or assignments do', () => {
+  const heavy = Array.from({ length: 60 }, (_, i) =>
+    mk(`a${i}`, `Task ${i}`, 'Physics', {
+      due: { date: '2026-12-20' },
+      topic: 'Energy',
+      instructions: 'word '.repeat(400),
+      grade: { display: '9/10', feedback: 'comment '.repeat(200) },
+      submittedText: 'answer '.repeat(250),
+    }),
+  );
+  const notes: Material[] = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, course: 'Physics', title: `Notes ${i}`, topic: 'Energy', text: 'note '.repeat(300) }));
+  const { workspace } = workspaceFor(all, courses, heavy, [], today, 'Physics', notes);
+  const size = JSON.stringify(workspace).length;
+  assert.ok(size <= 150_000);
+  const work = workspace.items.filter((i) => i.kind === 'assignment');
+  assert.equal(work.length, 60, 'every assignment is still there');
+  assert.ok(work.every((i) => i.grade === '9/10'), 'the grade is a few characters and stays');
+  const full = workspaceFor(all, courses, heavy.slice(0, 2), [], today, 'Physics', notes.slice(0, 1)).workspace;
+  assert.equal(full.items.find((i) => i.id === 'A1')?.feedback?.length, 1000);
+  assert.equal(full.items.find((i) => i.id === 'A1')?.submitted?.length, 1000);
+  const longest = (key: 'text' | 'feedback' | 'submitted') => Math.max(...work.map((i) => i[key]?.length ?? 0));
+  assert.ok(longest('feedback') < 1000 && longest('submitted') < 1000, 'the extras were shortened first');
+  assert.ok(longest('text') >= longest('feedback'));
+});
+
+test('the workspace never holds more records than the service takes, materials dropping first', () => {
+  const many = Array.from({ length: 240 }, (_, i) => mk(`a${i}`, `Task ${i}`, 'Physics', { due: { date: '2026-12-20' } }));
+  const notes: Material[] = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, course: 'Physics', title: `Notes ${i}` }));
+  const { workspace } = workspaceFor(all, courses, many, news, today, 'Physics', notes);
+  assert.ok(workspace.items.length <= 250);
+  assert.equal(workspace.items.filter((i) => i.kind === 'assignment').length, 240);
+  assert.ok(workspace.items.filter((i) => i.kind === 'material').length <= 10);
 });
