@@ -28,7 +28,7 @@ export async function saveTokens(tokens: string[]) {
 
 async function read(
   source: (typeof adapters)[number],
-): Promise<{ status: SourceStatus; data?: Pick<Snapshot, 'announcements' | 'assignments'> }> {
+): Promise<{ status: SourceStatus; data?: Pick<Snapshot, 'announcements' | 'assignments' | 'materials'> }> {
   const { id, name, host } = source;
   try {
     // Lazy import keeps demo mode available without a native development build.
@@ -79,6 +79,7 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     sources: results.map((r) => r.status),
     assignments: results.flatMap((r) => r.data?.assignments ?? []),
     announcements: results.flatMap((r) => r.data?.announcements ?? []),
+    materials: results.flatMap((r) => r.data?.materials ?? []),
   };
 }
 export const available = true;

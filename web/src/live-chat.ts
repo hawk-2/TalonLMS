@@ -4,7 +4,7 @@ import {
   addPin, allClasses, announcementPin, assignmentPin, contextLabel, filePin, MAX_FILE_CHARS,
   notePin, removePin, selectedCourses, toggleCourse, type ChatContext, type Pin,
 } from "../../mobile/src/data/chat-context";
-import { citedFrom, workspaceFor } from "../../mobile/src/data/chat-workspace";
+import { chatFocus, citedFrom, workspaceFor } from "../../mobile/src/data/chat-workspace";
 import { chatTitle, loadChatHistory, type Conversation, type Turn } from "./chat-history";
 import { chatReply } from "./chat-widgets";
 import { progressLabels, type Progress } from "./blackbaud-assignment";
@@ -178,8 +178,9 @@ class LiveChat extends LitElement {
   private async send(turn: Turn) {
     if (this.pending || this.savingProgress || !this.connection) return;
     this.proposal = undefined;
-    const { assignments = [], announcements = [] } = this.records ?? {};
-    const { workspace, refs } = workspaceFor(this.context, this.courses, assignments, announcements, today());
+    const { assignments = [], announcements = [], materials = [] } = this.records ?? {};
+    const focus = chatFocus(this.context, this.courses, assignments, turn.question);
+    const { workspace, refs } = workspaceFor(this.context, this.courses, assignments, announcements, today(), focus, materials);
     const index = this.turns.indexOf(turn);
     const prior = this.turns.slice(0, index).filter((item) => item.answer).slice(-5);
     const messages = prior.flatMap(({ question, answer }) => [

@@ -16,6 +16,8 @@ const bytes = execFileSync(
     '--path',
     'proto/lmspec/academic/v1/service.proto',
     '--path',
+    'proto/lmspec/assessment/v1/service.proto',
+    '--path',
     'proto/lmspec/classroom/v1/service.proto',
     '--path',
     'proto/lmspec/common/v1/authorization.proto',

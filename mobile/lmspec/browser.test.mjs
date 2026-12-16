@@ -24,8 +24,8 @@ test('direct gRPC-Web reads the adapter and sends the session token', async (t) 
     'http://127.0.0.1:' + server.address().port,
     'demo',
   );
-  assert.deepEqual(data, { assignments: [], announcements: [] });
-  assert.equal(paths.length, 5);
+  assert.deepEqual(data, { assignments: [], announcements: [], materials: [] });
+  assert.equal(paths.length, 9);
   assert.equal(paths[0], '/lmspec.academic.v1.AcademicService/ListSections');
 });
 test('remote plaintext is rejected before sending credentials', async () => {

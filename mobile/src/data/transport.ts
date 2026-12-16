@@ -37,6 +37,7 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     sources: results.flatMap((r) => (r ? [r.status] : [])),
     assignments: results.flatMap((r) => r?.data?.assignments ?? []),
     announcements: results.flatMap((r) => r?.data?.announcements ?? []),
+    materials: results.flatMap((r) => r?.data?.materials ?? []),
   };
 }
 

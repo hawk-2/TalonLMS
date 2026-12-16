@@ -6,20 +6,31 @@ import { optional, toSnapshot } from './map.mjs';
 
 const registry = createFileRegistry(fromBinary(FileDescriptorSetSchema, base64Decode(schema)));
 
+const SERVICES = {
+  ListSections: 'academic.v1.AcademicService',
+  GetCurrentUser: 'academic.v1.AcademicService',
+  ListGrades: 'assessment.v1.AssessmentService',
+};
+const INVALID_ARGUMENT = 3;
+const PERMISSION_DENIED = 7;
+
 export async function readAdapter(unary, source, timezone, { workOnly = false } = {}) {
+  const rpcOf = (method) => {
+    const path = 'lmspec.' + (SERVICES[method] ?? 'classroom.v1.ClassroomService');
+    return { path, rpc: registry.getService(path).methods.find((m) => m.name === method) };
+  };
+  async function call(method, request = {}) {
+    const { path, rpc } = rpcOf(method);
+    const bytes = await unary('/' + path + '/' + method, toBinary(rpc.input, fromJson(rpc.input, request)), rpc);
+    return toJson(rpc.output, fromBinary(rpc.output, bytes), { useProtoFieldName: true });
+  }
   async function list(method, field, filter = {}) {
-    const service =
-      method === 'ListSections' ? 'academic.v1.AcademicService' : 'classroom.v1.ClassroomService';
-    const path = 'lmspec.' + service;
-    const rpc = registry.getService(path).methods.find((m) => m.name === method);
     const rows = [],
       seen = new Set();
     let token;
     do {
       const page = { page_size: 100, ...(token ? { page_token: token } : {}) };
-      const request = fromJson(rpc.input, { ...filter, page });
-      const bytes = await unary('/' + path + '/' + method, toBinary(rpc.input, request), rpc);
-      const data = toJson(rpc.output, fromBinary(rpc.output, bytes), { useProtoFieldName: true });
+      const data = await call(method, { ...filter, page });
       rows.push(...(data[field] ?? []));
       token = data.page?.next_page_token;
       if (token && seen.has(token)) throw new Error('Repeated page token');
@@ -28,27 +39,46 @@ export async function readAdapter(unary, source, timezone, { workOnly = false } 
     return rows;
   }
   const sections = await list('ListSections', 'sections');
-  async function news() {
+  // Some providers only list a kind of record one section at a time.
+  async function bySection(method, field) {
     try {
-      return await list('ListAnnouncements', 'announcements');
+      return await list(method, field);
     } catch (e) {
-      if (e.code !== 3) throw e;
+      if (e.code !== INVALID_ARGUMENT) throw e;
       const all = [];
       for (const section of sections)
-        all.push(
-          ...(await list('ListAnnouncements', 'announcements', { section: section.metadata.ref })),
-        );
+        all.push(...(await list(method, field, { section: section.metadata.ref })));
       return all;
     }
   }
-  const [assignments, studentAssignments, submissions, announcements] = await Promise.all([
-    list('ListAssignments', 'assignments'),
-    list('ListStudentAssignments', 'student_assignments'),
-    optional(() => list('ListSubmissions', 'submissions')),
-    workOnly ? [] : optional(news),
-  ]);
+  // Topics, materials and grades add detail for the tutor. A gradebook the student can't open
+  // is not a reason to lose the rest, so a refusal counts as an empty list.
+  const extra = (method, field) => optional(() => bySection(method, field), [PERMISSION_DENIED]);
+  const [assignments, studentAssignments, submissions, announcements, topics, materials, grades, me] =
+    await Promise.all([
+      list('ListAssignments', 'assignments'),
+      list('ListStudentAssignments', 'student_assignments'),
+      optional(() => list('ListSubmissions', 'submissions')),
+      workOnly ? [] : optional(() => bySection('ListAnnouncements', 'announcements')),
+      workOnly ? [] : extra('ListTopics', 'topics'),
+      workOnly ? [] : extra('ListMaterials', 'materials'),
+      workOnly ? [] : extra('ListGrades', 'grades'),
+      // Who is signed in, so grades and handed-in work can be limited to that student.
+      // A failure only means grades and handed-in work are left out, never a failed read.
+      workOnly ? undefined : call('GetCurrentUser').catch(() => undefined),
+    ]);
   return toSnapshot(
-    { sections, assignments, studentAssignments, submissions, announcements },
+    {
+      sections,
+      assignments,
+      studentAssignments,
+      submissions,
+      announcements,
+      topics,
+      materials,
+      grades,
+      student: me?.user?.metadata?.ref?.resource_id,
+    },
     source,
     timezone,
   );
