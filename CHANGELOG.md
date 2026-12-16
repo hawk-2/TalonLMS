@@ -8,6 +8,10 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 - Chat widgets that the model wrote as tool-call markup (`<tool_call>assignments…`) now show as widgets instead of raw text, on mobile and web.
 
+### Changed
+
+- The study helper gets the open assignments across classes up front and stops when it repeats a lookup, so a question like "what am I missing?" takes one model round (about 1,900 tokens) instead of four (about 6,600). At most three rounds, plus one retry if the last answer is only a tool call.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed

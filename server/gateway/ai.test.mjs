@@ -84,7 +84,7 @@ test('the older source format still works: its records become readable by the to
     { id: 'S1', title: 'Lab report', course: 'Physics' },
     { id: 'S2', title: 'Announcement', course: 'Physics' },
   ]);
-  assert.match(calls[1].messages.find((m) => m.role === 'tool').content, /Due: Fri, Dec 19\./);
+  assert.match(calls[1].messages.find((m) => m.tool_call_id === 'call_0').content, /Due: Fri, Dec 19\./);
   assert.throws(() => parseRequest(JSON.stringify({ messages: [{ role: 'user', content: 'x' }], sources: Array(13).fill({ title: 't', body: 'b' }) })), /./);
 });
 
@@ -178,7 +178,7 @@ test('reasoning details from the provider go back with the tool results', async 
 });
 
 test('a model that keeps asking is cut off: the last round has no tools', async () => {
-  const { fetchFn, calls } = scripted(callTools(['list_items', {}]), callTools(['list_items', {}]), callTools(['list_items', {}]), say('Here is what I found [A1].'));
+  const { fetchFn, calls } = scripted(callTools(['list_items', {}]), callTools(['read_item', { id: 'A1' }]), say('Here is what I found [A1].'));
   const { status, text } = await createAi({ apiKey: 'KEY', fetchFn })(ask());
   assert.equal(status, 200);
   assert.equal(calls.length, MAX_ROUNDS);
@@ -202,10 +202,10 @@ test('a model that never answers gets a fixed 502', async () => {
 });
 
 test('tool calls are capped per round and overall, and bad arguments are answered, not thrown', async () => {
-  const many = callTools(...Array(6).fill(['list_items', {}]));
-  const { fetchFn, calls } = scripted(many, callTools(['list_items', {}], ['nope', {}], ['list_items', {}], ['list_items', {}]), say('done [A1]'));
+  const many = callTools(...[1, 2, 3, 4, 5, 6].map((limit) => ['list_items', { limit }]));
+  const { fetchFn, calls } = scripted(many, callTools(['list_items', { limit: 7 }], ['nope', {}], ['list_items', { limit: 8 }], ['list_items', { limit: 9 }]), say('done [A1]'));
   assert.equal((await createAi({ apiKey: 'KEY', fetchFn })(ask())).status, 200);
-  const toolMessages = (n) => calls[n].messages.filter((m) => m.role === 'tool' && m.tool_call_id !== 'tutor_context').map((m) => m.content);
+  const toolMessages = (n) => calls[n].messages.filter((m) => m.role === 'tool' && m.tool_call_id.startsWith('call_')).map((m) => m.content);
   assert.equal(toolMessages(1).length, 4, 'at most four calls in a round');
   assert.equal(toolMessages(2).at(-3), 'Unknown tool.');
   assert.equal(toolMessages(2).at(-1), 'Tool budget reached. Answer with what you already have.');
@@ -413,4 +413,34 @@ test('an answer that writes its blocks as tool-call markup comes back as blocks'
   const body = JSON.parse((await createAi({ apiKey: 'KEY', fetchFn })(ask())).text);
   assert.deepEqual(body.blocks.map((b) => b.type), ['assignments']);
   assert.doesNotMatch(body.reply, /tool_call|arg_key/);
+});
+
+test('the open assignments across classes are provided before the model asks', async () => {
+  const { fetchFn, calls } = scripted(say('Start with the lab [A1].'));
+  await createAi({ apiKey: 'KEY', fetchFn })(ask());
+  const premade = calls[0].messages.find((m) => m.tool_call_id === 'list_items');
+  assert.match(premade.content, /A1 \| Lab report \| Physics/);
+  const asked = calls[0].messages.find((m) => m.tool_calls)?.tool_calls.map((c) => c.function.name);
+  assert.deepEqual(asked, ['tutor_context', 'list_items']);
+});
+
+test('asking again for records it already has ends the tool rounds', async () => {
+  const again = ['list_items', { class: 'all', kind: 'assignment', status: 'open', limit: 20 }];
+  const { fetchFn, calls } = scripted(callTools(again), say('Here they are [A1].'));
+  const body = JSON.parse((await createAi({ apiKey: 'KEY', fetchFn })(ask())).text);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.tools, undefined, 'the second round must answer');
+  assert.equal(calls[1].messages.at(-1).content, 'You already have this result above. Answer now.');
+  assert.equal(body.usage.toolCalls, 0);
+});
+
+test('a final answer that is only a tool call gets one plain retry', async () => {
+  const written = '<tool_call>list_items<arg_key>class</arg_key><arg_value>all</arg_value></tool_call>';
+  const { fetchFn, calls } = scripted(callTools(['read_item', { id: 'A1' }]), callTools(['read_item', { id: 'N1' }]), say(written), say('Due Friday [A1].'));
+  const { status, text } = await createAi({ apiKey: 'KEY', fetchFn })(ask());
+  assert.equal(status, 200);
+  assert.equal(calls.length, MAX_ROUNDS + 1);
+  assert.equal(calls.at(-1).body.tools, undefined);
+  assert.match(calls.at(-1).messages.at(-1).content, /JSON blocks only/);
+  assert.equal(JSON.parse(text).reply, 'Due Friday [A1].');
 });

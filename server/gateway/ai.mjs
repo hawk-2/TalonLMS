@@ -14,7 +14,7 @@ const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_REPLY_TOKENS = 600;
 // Cost ceilings for one question. The last round gets no tools, so it always ends in an answer.
-export const MAX_ROUNDS = 4;
+export const MAX_ROUNDS = 3;
 const MAX_CALLS_PER_ROUND = 4;
 const MAX_CALLS_TOTAL = 6;
 const MAX_TOOL_CHARS_TOTAL = 9000;
@@ -26,8 +26,8 @@ const MAX_LEGACY_SOURCES = 12;
 // reuse it. The date and class, which do change, come last.
 const SYSTEM = `You are Talon's study helper for a high school student. You help them understand their coursework and plan their time.
 
-You can't see their class records until you ask, except for the focused class context provided with this question. You have read-only tools for assignments, due dates, announcements, instructions, class materials, grades and teacher feedback. Fetch what you need before you answer:
-- Questions about what is due, what to do first, status, points, or what a teacher announced: call list_items. It defaults to this chat's class; pass class "all" to look across classes. Add a status, kind or date filter to keep the list short.
+You can't see their class records until you ask, except for what is provided with this question: the focused class context when there is one, and the student's open assignments across all classes. You have read-only tools for assignments, due dates, announcements, instructions, class materials, grades and teacher feedback. Fetch what you need before you answer:
+- Questions about what is due, what is missing or what to do first: answer from the open assignments already provided when they are enough. For other statuses, points, or what a teacher announced: call list_items. It defaults to this chat's class; pass class "all" to look across classes. Add a status, kind or date filter to keep the list short.
 - Questions about how to do an assignment, what it requires, or what it covers: call read_item on that assignment. It also shows its unit, the teacher's feedback and the student's earlier submission, when there are any.
 - Questions about a unit or topic, or what the class has covered: call list_items with kind "material", then read_item on the one you need.
 - If you aren't sure which assignment they mean: call search.
@@ -55,6 +55,24 @@ Answer format: reply with one JSON object and nothing else, {"blocks":[...]}. Us
 Show assignments with an assignments block, not as text. Blocks are JSON inside your reply, never tool calls: don't write <tool_call> or any other markup.`;
 
 export class BadRequest extends Error {}
+
+// Open assignments listed up front, before the model asks.
+const OVERVIEW_LIMIT = 20;
+
+/** A call's name and arguments in a fixed order, to spot a call the model already made. */
+function signature(name, rawArgs) {
+  const args = objectArgs(rawArgs);
+  return `${name}:${JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]))}`;
+}
+
+function objectArgs(rawArgs) {
+  try {
+    const args = typeof rawArgs === 'string' && rawArgs.trim() ? JSON.parse(rawArgs) : rawArgs ?? {};
+    return args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * The older request format sent the few records the phone had picked. They become records the
@@ -190,40 +208,47 @@ export function createAi({
     }
 
     const conversation = buildMessages(request);
+    // What the model asks for first almost every time, run before it asks: the focused class
+    // context, and the open assignments across classes. Most questions then need no tool round.
+    const premade = [];
     const context = tutorContext(request.workspace, request.messages);
-    if (context) {
-      conversation.push(
-        { role: 'assistant', content: '', tool_calls: [{ id: 'tutor_context', type: 'function', function: { name: 'tutor_context', arguments: JSON.stringify({ question: request.messages.at(-1).content }) } }] },
-        { role: 'tool', tool_call_id: 'tutor_context', content: context },
-      );
-    }
-    const used = { rounds: 0, calls: 0, toolChars: 0, input: 0, output: 0 };
+    if (context) premade.push(['tutor_context', { question: request.messages.at(-1).content }, context]);
+    const openWork = { class: 'all', kind: 'assignment', status: 'open', limit: OVERVIEW_LIMIT };
+    premade.push(['list_items', openWork, runTool(request.workspace, 'list_items', JSON.stringify(openWork))]);
+    conversation.push(
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: premade.map(([name, args]) => ({ id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } })),
+      },
+      ...premade.map(([name, , result]) => ({ role: 'tool', tool_call_id: name, content: result })),
+    );
+    const asked = new Set(premade.map(([name, args]) => signature(name, JSON.stringify(args))));
+
+    const used = { rounds: 0, calls: 0, toolChars: 0, input: 0, output: 0, names: [] };
+    const track = (data, round) => {
+      used.rounds = round;
+      used.input += Number(data?.usage?.prompt_tokens) || 0;
+      used.output += Number(data?.usage?.completion_tokens) || 0;
+    };
     try {
       let content = '';
-      for (let round = 1; round <= MAX_ROUNDS; round += 1) {
+      let toolsOff = false;
+      let round = 0;
+      while (round < MAX_ROUNDS) {
+        round += 1;
         // The last round takes no tools, so the model has to answer with what it has.
-        const data = await complete(conversation, round < MAX_ROUNDS);
-        used.rounds = round;
-        used.input += Number(data?.usage?.prompt_tokens) || 0;
-        used.output += Number(data?.usage?.completion_tokens) || 0;
+        const withTools = round < MAX_ROUNDS && !toolsOff;
+        const data = await complete(conversation, withTools);
+        track(data, round);
         const message = data?.choices?.[0]?.message;
         const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
         // A model that sends its answer blocks as tool calls has answered; it isn't asking for data.
         if (calls.length && calls.every((c) => BLOCK_TYPES.includes(c?.function?.name))) {
-          content = JSON.stringify({
-            blocks: calls.map((c) => {
-              let args = {};
-              try {
-                args = JSON.parse(c.function.arguments || '{}');
-              } catch {
-                // Unreadable arguments become an empty block, which the parser drops.
-              }
-              return { ...(args && typeof args === 'object' ? args : {}), type: c.function.name };
-            }),
-          });
+          content = JSON.stringify({ blocks: calls.map((c) => ({ ...objectArgs(c.function.arguments), type: c.function.name })) });
           break;
         }
-        if (!calls.length) {
+        if (!calls.length || !withTools) {
           content = typeof message?.content === 'string' ? message.content : '';
           break;
         }
@@ -234,25 +259,46 @@ export function createAi({
           // Providers that reason before calling a tool need that reasoning sent back.
           ...(message.reasoning_details ? { reasoning_details: message.reasoning_details } : {}),
         });
+        let fresh = 0;
         for (const call of calls.slice(0, MAX_CALLS_PER_ROUND)) {
+          const name = call?.function?.name;
+          const key = signature(name, call?.function?.arguments);
           let result;
-          if (used.calls >= MAX_CALLS_TOTAL || used.toolChars >= MAX_TOOL_CHARS_TOTAL) {
+          if (asked.has(key)) {
+            result = 'You already have this result above. Answer now.';
+          } else if (used.calls >= MAX_CALLS_TOTAL || used.toolChars >= MAX_TOOL_CHARS_TOTAL) {
             result = 'Tool budget reached. Answer with what you already have.';
           } else {
-            result = runTool(request.workspace, call?.function?.name, call?.function?.arguments);
+            asked.add(key);
+            fresh += 1;
+            result = runTool(request.workspace, name, call?.function?.arguments);
             used.calls += 1;
             used.toolChars += result.length;
+            // Tool names only, from a fixed list, so the log can show where rounds go.
+            used.names.push(`${round}:${tools.some((t) => t.function.name === name) ? name : 'other'}`);
           }
           conversation.push({ role: 'tool', tool_call_id: String(call?.id ?? ''), content: result });
         }
+        // Asking again for what it already has means it has enough: the next round must answer.
+        if (!fresh || used.calls >= MAX_CALLS_TOTAL) toolsOff = true;
       }
-      if (!content.trim()) throw new Error('empty reply');
       // The model's blocks are checked and shortened here. Anything that isn't usable is dropped.
-      const { blocks } = parseBlocks(content, request.workspace);
+      let { blocks } = parseBlocks(content, request.workspace);
+      if (!blocks.length) {
+        // It wrote a tool call as text, or nothing, where the answer should be. Ask once more.
+        conversation.push(
+          ...(content.trim() ? [{ role: 'assistant', content }] : []),
+          { role: 'user', content: 'Answer now from the records above with the JSON blocks only. No tool calls and no markup.' },
+        );
+        const data = await complete(conversation, false);
+        track(data, used.rounds + 1);
+        const retry = data?.choices?.[0]?.message?.content;
+        ({ blocks } = parseBlocks(typeof retry === 'string' ? retry : '', request.workspace));
+      }
       if (!blocks.length) throw new Error('no usable blocks');
       const text = blocksToText(blocks);
       // Counts only: no prompt, record or provider text is ever logged.
-      console.log(`ai: ${used.rounds} rounds, ${used.calls} tool calls, ${blocks.length} blocks, ${used.input}+${used.output} tokens`);
+      console.log(`ai: ${used.rounds} rounds, ${used.calls} tool calls (${used.names.join(' ')}), ${blocks.length} blocks, ${used.input}+${used.output} tokens`);
       return reply(200, {
         reply: text,
         blocks,
