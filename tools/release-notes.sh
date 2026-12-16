@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints the GitHub release notes for a tag: its CHANGELOG.md section, where it
-# was built, and the dated commits since the previous release.
+# Prints the GitHub release notes for a tag: its CHANGELOG.md section and where
+# it was built.
 # Usage: tools/release-notes.sh v0.1.0
 set -euo pipefail
 
@@ -26,12 +26,6 @@ if [[ -z ${section//[[:space:]]/} ]]; then
     exit 1
 fi
 
-# The previous release is the nearest earlier v* tag, or event-start for the
-# first event release, so v1.0.0 lists only work done during ForgeHacks.
-range=$tag
-previous=$(git describe --tags --abbrev=0 --match 'v*' --match 'event-start' "$tag^" 2>/dev/null || true)
-[[ -n $previous ]] && range="$previous..$tag"
-
 repo=${GITHUB_REPOSITORY:-hawk-2/TalonLMS}
 
 printf '%s\n\n' "$(printf '%s\n' "$section" | sed -e '/./,$!d')"
@@ -45,15 +39,3 @@ else
         echo "Event build."
     fi
 fi
-echo
-
-if [[ -n $previous ]]; then
-    echo "## Commits since $previous"
-    echo
-    echo "[Full diff](https://github.com/$repo/compare/$previous...$tag)"
-else
-    echo "## Commits"
-fi
-echo
-git log --reverse --no-merges --date=format:'%Y-%m-%d %H:%M %z' \
-    --format='- %ad `%h` %s (%an)' "$range"

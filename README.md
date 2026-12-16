@@ -59,10 +59,10 @@ Talon uses one version for the whole repository, tagged `vX.Y.Z`. `0.x` releases
 
 1. Move the entries under Unreleased in [CHANGELOG.md](CHANGELOG.md) to a new `## [X.Y.Z] - YYYY-MM-DD` heading, update the links at the bottom, and merge that to the branch you're releasing.
 2. From a clean checkout of that commit, run `tools/release.sh X.Y.Z`. It checks the changelog, prints the release notes and asks before creating the annotated tag. It doesn't push.
-3. Push the tag with `git push origin vX.Y.Z`. The Release workflow publishes the GitHub release with the changelog section, the dated commits since the previous release and a line saying whether it's a prototype or event build.
+3. Push the tag with `git push origin vX.Y.Z`. The Release workflow publishes the GitHub release with the changelog section and a line saying whether it's a prototype or event build.
 
 Run `tools/release-notes.sh vX.Y.Z` to see a tag's notes without the workflow.
 
-When the event rebuild starts at noon ET on December 20, tag its first commit with `git tag -a event-start -m "ForgeHacks build starts"` and push the tag. The `v1.0.0` notes then list only commits made after it, and every later event release links to the full `event-start` diff.
+When the event rebuild starts at noon ET on December 20, tag its first commit with `git tag -a event-start -m "ForgeHacks build starts"` and push the tag. Every event release then links to the full `event-start` diff.
 
 A mobile release can also ship an over-the-air update. See [Publishing an update](mobile/README.md#publishing-an-update).
