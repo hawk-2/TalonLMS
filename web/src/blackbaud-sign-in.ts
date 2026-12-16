@@ -191,7 +191,7 @@ export class BlackbaudSignIn extends LitElement {
 
   private openAttempt(attempt: SignInAttempt) {
     if (signinProxy) {
-      const url = new URL(signinProxy);
+      const url = new URL(signinProxy, location.origin);
       url.searchParams.set("url", attempt.url);
       url.searchParams.set("attempt", attempt.attempt);
       const popup = window.open(url.toString(), "talon-signin");

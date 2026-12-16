@@ -1,7 +1,8 @@
+import type { ChatContext } from "../../mobile/src/data/chat-context";
 import type { SourceRef } from "../../mobile/src/data/chat-live";
 
 export type Turn = { question: string; answer?: string; blocks?: unknown[]; sources?: SourceRef[]; error?: string };
-export type Conversation = { id: string; updatedAt: number; turns: Turn[] };
+export type Conversation = { id: string; updatedAt: number; turns: Turn[]; context?: Pick<ChatContext, "all" | "courses"> };
 
 export function chatTitle(chat: Conversation) {
   return chat.turns[0]?.question.slice(0, 72) || "New chat";
@@ -25,6 +26,12 @@ export function loadChatHistory(key: string): Conversation[] {
         error: !answer ? typeof turn.error === "string" ? turn.error : "This reply was interrupted." : undefined,
       }];
     });
-    return turns.length ? [{ id: chat.id, updatedAt: chat.updatedAt, turns }] : [];
+    const context = {
+      all: chat.context?.all === true,
+      courses: Array.isArray(chat.context?.courses)
+        ? chat.context.courses.filter((course: unknown) => typeof course === "string")
+        : [],
+    };
+    return turns.length ? [{ id: chat.id, updatedAt: chat.updatedAt, turns, context }] : [];
   }).sort((a, b) => b.updatedAt - a.updatedAt);
 }

@@ -168,10 +168,13 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await expect(checklist).toBeChecked();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(page.getByRole("table", { name: "Priorities" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "History" })).not.toBeChecked();
   await page.getByRole("button", { name: "Past chats", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Past chats" })).toBeVisible();
   await page.locator(".study-history-list").getByRole("button", { name: /How should I study/ }).click();
   await expect(page.getByRole("table", { name: "Priorities" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "History" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "History" }).uncheck();
   expect(chatCalls).toBe(2);
   await page.getByRole("button", { name: "Open School assignment", exact: true }).click();
   await expect(page.getByRole("heading", { name: "School assignment" })).toBeVisible();
@@ -188,6 +191,7 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await expect(page.getByRole("dialog", { name: "Past chats" })).toBeVisible();
   await page.locator(".study-history-list").getByRole("button", { name: /How should I study/ }).click();
   await expect(page.getByRole("heading", { name: "Study guide" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "History" })).not.toBeChecked();
   expect(chatCalls).toBe(2);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(panel.getByText("Signed in to Blackbaud.")).toBeVisible();

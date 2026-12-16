@@ -84,7 +84,7 @@ class LiveChat extends LitElement {
   private openChat(chat?: Conversation) {
     this.activeChat = chat?.id;
     this.turns = chat?.turns ?? [];
-    this.context = { all: false, courses: [], pins: [] };
+    this.context = { all: false, courses: [], ...chat?.context, pins: [] };
     this.draft = "";
     this.note = "";
     this.panel = "";
@@ -94,7 +94,8 @@ class LiveChat extends LitElement {
 
   private saveChat() {
     if (!this.historyKey || !this.turns.length) return;
-    const chat = { id: this.activeChat ??= crypto.randomUUID(), updatedAt: Date.now(), turns: this.turns };
+    const { all, courses } = this.context;
+    const chat = { id: this.activeChat ??= crypto.randomUUID(), updatedAt: Date.now(), turns: this.turns, context: { all, courses } };
     try {
       let saved: Conversation[] = [];
       try {
@@ -228,6 +229,11 @@ class LiveChat extends LitElement {
     </al-card>`;
   }
 
+  private selectClasses(context: ChatContext) {
+    this.context = context;
+    this.saveChat();
+  }
+
   private classContext() {
     const chosen = selectedCourses(this.context, this.courses);
     return html`<aside class="study-class-context" ?data-expanded=${this.panel === "classes"}>
@@ -235,10 +241,10 @@ class LiveChat extends LitElement {
         <h2>Class context</h2>
         <div class="study-class-options">
           <al-checkbox label="All classes" .checked=${this.context.all}
-            @change=${() => (this.context = this.context.all ? { ...this.context, all: false, courses: [] } : allClasses(this.context))}></al-checkbox>
+            @change=${() => this.selectClasses(this.context.all ? { ...this.context, all: false, courses: [] } : allClasses(this.context))}></al-checkbox>
           ${this.courses.map((course) => html`
             <al-checkbox .label=${course} .checked=${chosen.includes(course)}
-              @change=${() => (this.context = toggleCourse(this.context, course, this.courses))}></al-checkbox>`)}
+              @change=${() => this.selectClasses(toggleCourse(this.context, course, this.courses))}></al-checkbox>`)}
           ${this.courses.length ? "" : html`<p>No classes available.</p>`}
         </div>
         <al-button variant="outline" class="study-context-done" @click=${() => (this.panel = "")}>Done</al-button>
