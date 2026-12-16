@@ -11,7 +11,7 @@ import {
 
 import { isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
-import { keepCached, proposeBlocks, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { keepCached, proposeBlocks, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { openingMessages, type Message } from './chat';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';

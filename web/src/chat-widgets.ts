@@ -87,6 +87,8 @@ function widget(block: Block, sources: SourceRef[], open: (ref: string) => void)
         <div class="chat-markdown">${formatted(block.text)}</div>
       </al-alert>`;
     }
+    case "progress-change":
+      return html``;
   }
 }
 

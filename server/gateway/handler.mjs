@@ -160,9 +160,15 @@ export function createHandler({
       }
     }
 
-    if (request.method === 'POST' && webAssignment && hosted && assignment) {
-      const session = blackbaudSession(request.headers);
-      if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+    if (request.method === 'POST' && request.url === ASSIGNMENT_ROUTE && assignment) {
+      if (hosted) {
+        const session = blackbaudSession(request.headers);
+        if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+        var sessionForAssignment = session;
+      } else {
+        // Local mode is loopback-only (enforced above). Use the computer's saved login.
+        var sessionForAssignment = undefined;
+      }
       const body = await readBody(request, 1024);
       if (body === undefined) return send(413, { error: 'too large' });
       let input;
@@ -171,12 +177,20 @@ export function createHandler({
       } catch {
         return send(400, { error: 'Invalid assignment request.' });
       }
+      const hasExpected = input && Object.hasOwn(input, 'expectedProgress');
       if (!input || typeof input.id !== 'string' || !/^corvus:[A-Za-z0-9_.-]{1,100}$/.test(input.id) ||
-          (input.progress !== undefined && (typeof input.progress !== 'string' || !Object.hasOwn(progressValues, input.progress)))) {
+          (input.progress !== undefined && (typeof input.progress !== 'string' || !Object.hasOwn(progressValues, input.progress))) ||
+          (hasExpected && (typeof input.expectedProgress !== 'string' || !Object.hasOwn(progressValues, input.expectedProgress)))) {
         return send(400, { error: 'Invalid assignment or progress.' });
       }
+      if (hasExpected && input.progress === undefined) {
+        return send(400, { error: 'expectedProgress requires a progress change.' });
+      }
       try {
-        const result = await assignment({ id: input.id, progress: input.progress }, session);
+        const result = await assignment(
+          { id: input.id, progress: input.progress, ...(hasExpected ? { expectedProgress: input.expectedProgress } : {}) },
+          sessionForAssignment,
+        );
         return send(result.status, result.body);
       } catch {
         return send(502, { error: 'The assignment service is unavailable.' });

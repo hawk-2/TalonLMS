@@ -14,8 +14,8 @@ import { ChatBlocks } from '@/components/chat-blocks';
 import { ChatComposer } from '@/components/chat-composer';
 import { Text } from '@/components/text';
 import { Button, Card, Chip, Screen, TextLink } from '@/components/ui';
-import { AccountError, askChat } from '@/data/account';
-import { readBlocks } from '@/data/blocks';
+import { AccountError, askChat, updateAssignmentProgress, type Progress } from '@/data/account';
+import { readBlocks, type Block } from '@/data/blocks';
 import { CONVERSATION_TITLES, REPLIES, SAMPLE_QUESTIONS } from '@/data/chat';
 import { selectedCourses } from '@/data/chat-context';
 import { toRequestMessages, type LiveMessage } from '@/data/chat-live';
@@ -32,6 +32,12 @@ const HEADER_HEIGHT = 57;
 /** The demo's sample replies are about this one class. */
 const DEMO_THREAD = 'Physics';
 const LIVE_THREAD = 'all';
+const progressLabels: Record<Progress, string> = {
+  'not-started': 'Not started',
+  'in-progress': 'In progress',
+  completed: 'Completed',
+};
+type Proposal = { id: string; title: string; course: string; next: Progress };
 
 /** One conversation for everything. Which classes it reads is chosen under the message box. */
 export function ChatThread() {
@@ -47,10 +53,15 @@ export function ChatThread() {
     announcements,
     today,
     account,
+    capabilities,
+    refresh,
   } = useStore();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [showSources, setShowSources] = useState(false);
+  const [proposal, setProposal] = useState<Proposal | undefined>();
+  const [savingProgress, setSavingProgress] = useState(false);
+  const [notice, setNotice] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
   const asked = useRef(false);
 
@@ -67,7 +78,9 @@ export function ChatThread() {
 
   const sendLive = async (text: string) => {
     const question = text.trim();
-    if (!question || waiting) return;
+    if (!question || waiting || savingProgress) return;
+    setProposal(undefined);
+    setNotice('');
     const id = (liveMessages.at(-1)?.id ?? 0) + 1;
     // The chosen classes and pins go along as records the model's tools can read. The model asks
     // for what it needs, so only that reaches its prompt.
@@ -94,7 +107,26 @@ export function ChatThread() {
           ? { ...b, items: b.items.map((i) => ({ ...i, ref: prepared.refs[i.id]?.ref })) }
           : b,
       );
-      patch(id, { answer: answer.reply, blocks, sources: citedFrom(answer.sources, prepared.refs) });
+      const actions = blocks.filter((b): b is Block & { type: 'progress-change' } => b.type === 'progress-change');
+      let nextProposal: Proposal | undefined;
+      if (actions.length === 1 && capabilities.updateProgress) {
+        const action = actions[0];
+        const assignment = assignments.find((a) => a.id === prepared.refs[action.id]?.ref && a.id.startsWith('corvus:'));
+        if (assignment) nextProposal = { id: assignment.id, title: assignment.title, course: assignment.course, next: action.progress };
+      }
+      if (nextProposal) {
+        setProposal(nextProposal);
+        setNotice('Review the proposed progress change below. Nothing has been changed yet.');
+      } else if (actions.length) {
+        setNotice('No progress change is available for review. Choose a supported Blackbaud assignment in your chat context.');
+      }
+      patch(id, {
+        answer: actions.length && !nextProposal
+          ? 'I can propose assignment progress changes, but I could not find a supported Blackbaud assignment to change. Choose the assignment in chat context and ask again.'
+          : answer.reply,
+        blocks: blocks.filter((b) => b.type !== 'progress-change'),
+        sources: citedFrom(answer.sources, prepared.refs),
+      });
     } catch (caught) {
       patch(id, {
         error:
@@ -123,6 +155,23 @@ export function ChatThread() {
   };
 
   const send = (text: string) => (live ? void sendLive(text) : sendDemo(text));
+
+  const confirmProgress = async () => {
+    if (!proposal || savingProgress) return;
+    setSavingProgress(true);
+    setNotice('');
+    try {
+      const result = await updateAssignmentProgress(fetch, GATEWAY, account, proposal.id, proposal.next);
+      if (result.progress !== proposal.next) throw new Error('Blackbaud did not confirm the requested status.');
+      await refresh();
+      setNotice(`${proposal.title} updated to ${progressLabels[proposal.next]}.`);
+      setProposal(undefined);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : 'Could not update assignment progress.');
+    } finally {
+      setSavingProgress(false);
+    }
+  };
   const scopeNote = live
     ? `Reading: ${selectedCourses(chatContext, classes).join(', ') || 'no classes'}`
     : CONVERSATION_TITLES[DEMO_THREAD];
@@ -154,64 +203,76 @@ export function ChatThread() {
         </View>
 
         {live ? (
-          liveMessages.length === 0 ? (
-            <Card>
-              <Text color="textMuted">
-                Ask about an assignment, or what to work on first. Choose which classes Smart Chat
-                reads under the message box. Talon sends your question and the few records it needs
-                to the Talon service, which asks an AI model.
-              </Text>
-            </Card>
-          ) : (
-            liveMessages.map((m) => (
-              <Fragment key={m.id}>
-                <Text variant="meta" style={styles.speaker}>
-                  You
+          <>
+            {liveMessages.length === 0 ? (
+              <Card>
+                <Text color="textMuted">
+                  Ask about an assignment, or what to work on first. Choose which classes Smart Chat
+                  reads under the message box. Talon sends your question and the few records it needs
+                  to the Talon service, which asks an AI model.
                 </Text>
-                <View style={[styles.question, { backgroundColor: colors.selected }]}>
-                  <Text color="onSelected">{m.question}</Text>
-                </View>
-                <Text variant="meta" style={styles.speaker}>
-                  Smart Chat
-                </Text>
-                {m.answer ? (
-                  <>
-                    {/* A reply without blocks (an older service) still gets its markdown drawn. */}
-                    <ChatBlocks blocks={m.blocks?.length ? m.blocks : [{ type: 'text', text: m.answer }]} />
-                    {m.sources.map((source) =>
-                      source.ref ? (
-                        <TextLink
-                          key={source.id}
-                          label={`[${source.id}] ${source.title}`}
-                          onPress={() =>
-                            router.navigate({
-                              pathname: '/classroom/[id]',
-                              params: { id: source.ref as string },
-                            })
-                          }
-                        />
-                      ) : (
-                        <Text key={source.id} variant="meta" color="textMuted">
-                          [{source.id}] {source.title}
-                        </Text>
-                      ),
-                    )}
-                  </>
-                ) : m.error ? (
-                  <>
-                    <Text color="error" accessibilityRole="alert">
-                      {m.error}
-                    </Text>
-                    <TextLink label="Try again" onPress={() => retry(m)} />
-                  </>
-                ) : (
-                  <Text color="textMuted" accessibilityLiveRegion="polite">
-                    Thinking…
+              </Card>
+            ) : (
+              liveMessages.map((m) => (
+                <Fragment key={m.id}>
+                  <Text variant="meta" style={styles.speaker}>
+                    You
                   </Text>
-                )}
-              </Fragment>
-            ))
-          )
+                  <View style={[styles.question, { backgroundColor: colors.selected }]}>
+                    <Text color="onSelected">{m.question}</Text>
+                  </View>
+                  <Text variant="meta" style={styles.speaker}>
+                    Smart Chat
+                  </Text>
+                  {m.answer ? (
+                    <>
+                      {/* A reply without blocks (an older service) still gets its markdown drawn. */}
+                      <ChatBlocks blocks={m.blocks?.length ? m.blocks : [{ type: 'text', text: m.answer }]} />
+                      {m.sources.map((source) =>
+                        source.ref ? (
+                          <TextLink
+                            key={source.id}
+                            label={`[${source.id}] ${source.title}`}
+                            onPress={() =>
+                              router.navigate({
+                                pathname: '/classroom/[id]',
+                                params: { id: source.ref as string },
+                              })
+                            }
+                          />
+                        ) : (
+                          <Text key={source.id} variant="meta" color="textMuted">
+                            [{source.id}] {source.title}
+                          </Text>
+                        ),
+                      )}
+                    </>
+                  ) : m.error ? (
+                    <>
+                      <Text color="error" accessibilityRole="alert">
+                        {m.error}
+                      </Text>
+                      <TextLink label="Try again" onPress={() => retry(m)} />
+                    </>
+                  ) : (
+                    <Text color="textMuted" accessibilityLiveRegion="polite">
+                      Thinking…
+                    </Text>
+                  )}
+                </Fragment>
+              ))
+            )}
+            {proposal ? (
+              <Card title="Review progress change">
+                <Text>{proposal.title} · {proposal.course}</Text>
+                <Text color="textMuted">Requested status: {progressLabels[proposal.next]}</Text>
+                <Text color="textMuted">Talon will only update this after you confirm.</Text>
+                <Button label={savingProgress ? 'Saving…' : 'Confirm progress change'} disabled={savingProgress} onPress={() => void confirmProgress()} />
+                <Button label="Cancel" outline disabled={savingProgress} onPress={() => setProposal(undefined)} />
+              </Card>
+            ) : null}
+            {notice ? <Text color="textMuted" accessibilityRole="status">{notice}</Text> : null}
+          </>
         ) : (
           <>
             {demoMessages.map((m) => (

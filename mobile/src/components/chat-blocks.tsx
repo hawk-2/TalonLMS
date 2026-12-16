@@ -151,6 +151,8 @@ function BlockView({ block }: { block: Block }) {
           ) : null}
         </View>
       );
+    case 'progress-change':
+      return null;
   }
 }
 
