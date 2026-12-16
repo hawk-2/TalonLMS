@@ -84,20 +84,31 @@ export class BlackbaudSignIn extends LitElement {
       this.records = undefined;
       this.notify();
     }
+    if (event.key === "talon.signin.callback" && event.newValue) {
+      try { this.onProxyCallback(JSON.parse(event.newValue)); } catch {}
+    }
   };
+  private proxyBc?: BroadcastChannel;
 
   connectedCallback() {
     super.connectedCallback();
     window.addEventListener("storage", this.onStorage);
+    try {
+      this.proxyBc = new BroadcastChannel("talon-signin");
+      this.proxyBc.onmessage = (event) => this.onProxyCallback(event.data);
+    } catch {}
   }
 
   disconnectedCallback() {
     window.removeEventListener("storage", this.onStorage);
+    try { this.proxyBc?.close(); } catch {}
+    this.proxyBc = undefined;
     super.disconnectedCallback();
   }
 
   protected firstUpdated() {
     this.account = savedAccount();
+    this.consumeProxyRedirect();
     if (this.account) {
       if (typeof this.account.historyOwner !== "string" || !this.account.historyOwner) {
         this.account.historyOwner = `session:${crypto.randomUUID()}`;
@@ -105,6 +116,44 @@ export class BlackbaudSignIn extends LitElement {
       }
       this.refresh();
     }
+  }
+
+  private onProxyCallback(raw: unknown) {
+    const data = raw as { type?: string; url?: string; attempt?: string } | null;
+    if (data?.type !== "talon:blackbaud-callback" || typeof data.url !== "string") return;
+    const attempt = this.attempt;
+    if (!attempt || (data.attempt && data.attempt !== attempt.attempt) || this.pending) return;
+    void this.finishWith(attempt, data.url);
+  }
+
+  private consumeProxyRedirect() {
+    const params = new URLSearchParams(location.search);
+    const callback = params.get("talon_signin_callback");
+    const attemptId = params.get("talon_signin_attempt");
+    if (!callback || !attemptId) return;
+    params.delete("talon_signin_callback");
+    params.delete("talon_signin_attempt");
+    history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : "") + location.hash);
+
+    const attempt = this.attempt;
+    if (attempt && attempt.attempt === attemptId) {
+      void this.finishWith(attempt, callback);
+      return;
+    }
+    // Page-load redirect case (proxy navigated back): recover the pending attempt.
+    try {
+      const raw = sessionStorage.getItem("talon.signin.attempt");
+      const saved = raw ? JSON.parse(raw) as SignInAttempt : undefined;
+      if (saved && saved.attempt === attemptId) {
+        this.attempt = saved;
+        void this.finishWith(saved, callback);
+        return;
+      }
+    } catch {}
+    // No matching attempt; show callback for manual completion.
+    this.error = "Sign-in callback captured. Paste it below to finish sign-in.";
+    const input = this.querySelector<HTMLInputElement>("input[name='callback']");
+    if (input) input.value = callback;
   }
 
   private notify() {
@@ -171,6 +220,8 @@ export class BlackbaudSignIn extends LitElement {
       return;
     }
     this.attempt = undefined;
+    try { sessionStorage.removeItem("talon.signin.attempt"); } catch {}
+    try { localStorage.removeItem("talon.signin.callback"); } catch {}
     await this.run(async () => {
       const blackbaud = await finishSignIn(gatewayFetch, gateway, attempt.teamCode, attempt.attempt, callback);
       this.account = { teamCode: attempt.teamCode, blackbaud, historyOwner: `user:${attempt.username.toLowerCase()}` };
@@ -192,27 +243,59 @@ export class BlackbaudSignIn extends LitElement {
   private openAttempt(attempt: SignInAttempt) {
     if (signinProxy) {
       const url = new URL(signinProxy, location.origin);
+      if (!url.pathname.endsWith(".html") && !url.pathname.endsWith("/")) {
+        // /signin-proxy -> /signin-proxy/index.html (works in dev and static builds)
+        if (url.pathname.endsWith("/signin-proxy")) url.pathname += "/index.html";
+      } else if (url.pathname.endsWith("/")) {
+        url.pathname += "index.html";
+      }
       url.searchParams.set("url", attempt.url);
       url.searchParams.set("attempt", attempt.attempt);
+      try { sessionStorage.setItem("talon.signin.attempt", JSON.stringify(attempt)); } catch {}
       const popup = window.open(url.toString(), "talon-signin");
       if (popup) {
         const proxyOrigin = url.origin;
-        const onMessage = (event: MessageEvent) => {
-          if (event.origin !== proxyOrigin) return;
-          const data = event.data as { type?: string; url?: string; attempt?: string } | null;
+        let done = false;
+        const complete = (raw: unknown) => {
+          const data = raw as { type?: string; url?: string; attempt?: string } | null;
           if (data?.type !== "talon:blackbaud-callback" || typeof data.url !== "string") return;
           if (data.attempt && data.attempt !== attempt.attempt) return;
           if (this.attempt?.attempt !== attempt.attempt) return;
+          if (done) return;
+          done = true;
           window.removeEventListener("message", onMessage);
+          window.removeEventListener("storage", onStorage);
+          bc?.close();
           window.clearInterval(timer);
           try { popup.close(); } catch {}
           void this.finishWith(attempt, data.url);
         };
+        const onMessage = (event: MessageEvent) => {
+          if (event.origin !== proxyOrigin) return;
+          complete(event.data);
+        };
+        const onStorage = (event: StorageEvent) => {
+          if (event.key !== "talon.signin.callback" || !event.newValue) return;
+          try { complete(JSON.parse(event.newValue)); } catch {}
+        };
+        let bc: BroadcastChannel | undefined;
+        try {
+          bc = new BroadcastChannel("talon-signin");
+          bc.onmessage = (event) => complete(event.data);
+        } catch {}
         window.addEventListener("message", onMessage);
+        window.addEventListener("storage", onStorage);
         const timer = window.setInterval(() => {
           if (!popup.closed) return;
           window.clearInterval(timer);
           window.removeEventListener("message", onMessage);
+          window.removeEventListener("storage", onStorage);
+          bc?.close();
+          // popup closed (possibly navigated itself back); check for a stored callback
+          try {
+            const raw = localStorage.getItem("talon.signin.callback");
+            if (raw) complete(JSON.parse(raw));
+          } catch {}
         }, 500);
         return;
       }

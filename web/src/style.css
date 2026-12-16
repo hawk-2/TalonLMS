@@ -870,7 +870,7 @@ talon-submission .fileline div {
 .chat-widget h3 { margin: 0 0 10px; }
 .chat-widget p { margin-block: 4px; }
 
-.chat-assignment-grid, .chat-checklist, .chat-timeline, .chat-diagram {
+.chat-assignment-grid, .chat-checklist, .chat-timeline {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -888,14 +888,6 @@ talon-submission .fileline div {
   border-radius: var(--al-card-radius);
 }
 
-.chat-assignment-grid li > div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px 8px;
-}
-
 .chat-assignment-grid h4 { margin: 8px 0; }
 .chat-assignment-grid al-button { margin-top: 8px; }
 .chat-widget-meta { font-size: 0.85em; color: var(--al-color-on-surface-variant); }
@@ -910,22 +902,34 @@ talon-submission .fileline div {
   border-inline-start: 2px solid var(--al-color-primary);
 }
 
-.chat-diagram li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-block: 6px;
+talon-chat-diagram, .chat-diagram {
+  display: block;
+  min-width: 0;
 }
 
-.chat-diagram-node {
-  padding: 6px 10px;
-  border-radius: var(--al-card-radius);
-  background: var(--al-color-primary-container);
-  color: var(--al-color-on-primary-container);
+.chat-diagram-node { fill: var(--al-color-selected); }
+.chat-diagram-node-label {
+  fill: var(--al-color-on-selected);
+  font-size: 12px;
+  text-anchor: middle;
 }
 
-.chat-diagram-edge { font-size: 0.85em; }
+.chat-diagram-edge {
+  fill: none;
+  stroke: var(--al-color-outline);
+  stroke-width: 1.5;
+}
+
+.chat-diagram-arrow { fill: var(--al-color-outline); }
+
+.chat-diagram-edge-label {
+  fill: var(--al-color-on-surface-variant);
+  stroke: var(--al-color-surface);
+  stroke-width: 4;
+  paint-order: stroke;
+  font-size: 11px;
+  text-anchor: middle;
+}
 
 .study-sources {
   display: flex;
