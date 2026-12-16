@@ -1,3 +1,4 @@
+import type { Block } from './blocks.ts';
 import { dueLabel } from './logic.ts';
 import type { Announcement, Assignment } from './types.ts';
 
@@ -9,6 +10,7 @@ export type LiveMessage = {
   id: number;
   question: string;
   answer?: string;
+  blocks?: Block[];
   sources: SourceRef[];
   error?: string;
 };

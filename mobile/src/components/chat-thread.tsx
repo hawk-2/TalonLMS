@@ -10,10 +10,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ChatBlocks } from '@/components/chat-blocks';
 import { ChatComposer } from '@/components/chat-composer';
 import { Text } from '@/components/text';
 import { Button, Card, Chip, Screen, TextLink } from '@/components/ui';
 import { AccountError, askChat } from '@/data/account';
+import { readBlocks } from '@/data/blocks';
 import { CONVERSATION_TITLES, REPLIES, SAMPLE_QUESTIONS } from '@/data/chat';
 import { selectedCourses } from '@/data/chat-context';
 import { toRequestMessages, type LiveMessage } from '@/data/chat-live';
@@ -86,7 +88,13 @@ export function ChatThread() {
         prepared.workspace,
         controller.signal,
       );
-      patch(id, { answer: answer.reply, sources: citedFrom(answer.sources, prepared.refs) });
+      // Assignment cards open the assignment they were built from.
+      const blocks = readBlocks(answer.blocks).map((b) =>
+        b.type === 'assignments'
+          ? { ...b, items: b.items.map((i) => ({ ...i, ref: prepared.refs[i.id]?.ref })) }
+          : b,
+      );
+      patch(id, { answer: answer.reply, blocks, sources: citedFrom(answer.sources, prepared.refs) });
     } catch (caught) {
       patch(id, {
         error:
@@ -168,7 +176,8 @@ export function ChatThread() {
                 </Text>
                 {m.answer ? (
                   <>
-                    <Text selectable>{m.answer}</Text>
+                    {/* A reply without blocks (an older service) still gets its markdown drawn. */}
+                    <ChatBlocks blocks={m.blocks?.length ? m.blocks : [{ type: 'text', text: m.answer }]} />
                     {m.sources.map((source) =>
                       source.ref ? (
                         <TextLink
