@@ -4,6 +4,20 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+
+- Mobile keeps you signed in: refreshes no longer race each other for the Blackbaud renewal, a renewed sign-in is saved before it's used, and a keychain that can't be read yet no longer wipes the saved sign-in.
+- When Blackbaud refuses a renewal, mobile keeps your records on screen and signs in again in a hidden browser. Settings asks you to sign in only if that fails.
+- Failed refreshes on mobile retry on their own (30 s, 1 min, 2 min, then every 5 min) instead of showing a card on Home and Classroom. Home shows one quiet line only when records are more than 6 hours old.
+- The mobile connection check runs in the background and appears in Settings only when something fails. Settings drops the always-on diagnostics.
+- Smaller mobile updates: icons and fonts are imported one by one, cutting the iOS JavaScript bundle from 5.8 MB to 3.1 MB and the fonts from 25 files to 4.
+
+### Removed
+
+- Unused mobile files: the old intelligence assistant and the gRPC transport.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
@@ -40,6 +54,7 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.1
 [0.2.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.0
 [0.1.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.1.0

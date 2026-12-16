@@ -20,6 +20,61 @@ try {
 export const canEmbedSignIn = Platform.OS !== 'web' && WebView !== undefined;
 
 /**
+ * The page-watching both sign-in browsers share. It holds Blackbaud's callback address back
+ * and hands it on once, and reports Google's refusal. It never reads the page.
+ */
+export function useCallbackWatch(onCallback: (address: string) => void, onBlocked: () => void) {
+  const handled = useRef(false);
+  const caught = (address: string) => {
+    if (handled.current) return;
+    handled.current = true;
+    onCallback(address);
+  };
+  return {
+    onShouldStartLoadWithRequest: (request: { url: string }) => {
+      if (isBlackbaudCallback(request.url)) {
+        caught(request.url);
+        return false;
+      }
+      if (isGoogleBlock(request.url)) onBlocked();
+      return request.url.startsWith('https://') || request.url === 'about:blank';
+    },
+    onNavigationStateChange: (state: { url: string }) => {
+      if (isBlackbaudCallback(state.url)) caught(state.url);
+      else if (isGoogleBlock(state.url)) onBlocked();
+    },
+  };
+}
+
+/**
+ * The same browser with nothing to see, for signing in again without a person. It is mounted
+ * only while a silent sign-in runs, and it needs no input: if Blackbaud's callback arrives,
+ * `onCallback` runs; if the page stops somewhere that wants a person, `onBlocked` runs
+ * on a Google refusal and the owner's timer ends the attempt.
+ */
+export function HiddenSignInBrowser({
+  url,
+  onCallback,
+  onBlocked,
+}: {
+  url: string;
+  onCallback: (address: string) => void;
+  onBlocked: () => void;
+}) {
+  const watch = useCallbackWatch(onCallback, onBlocked);
+  if (!WebView) return null;
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={styles.hidden}>
+      <WebView source={{ uri: url }} originWhitelist={['https://*']} style={styles.fill} {...watch} />
+    </View>
+  );
+}
+
+/**
  * Blackbaud's sign-in inside Talon, and the only way to sign in. Talon only watches where
  * the page goes: it holds the callback address back, hands it on, and never reads the page
  * or what is typed into it. The browser remembers the school Google account between
@@ -40,15 +95,9 @@ export function SignInBrowser({
   onCancel: () => void;
 }) {
   const colors = useColors();
-  const handled = useRef(false);
   const [blocked, setBlocked] = useState(false);
+  const watch = useCallbackWatch(onCallback, () => setBlocked(true));
   if (!WebView) return null;
-
-  const caught = (address: string) => {
-    if (handled.current) return;
-    handled.current = true;
-    onCallback(address);
-  };
 
   return (
     <View style={styles.fill}>
@@ -73,18 +122,7 @@ export function SignInBrowser({
         style={styles.fill}
         incognito={isPrivate}
         originWhitelist={['https://*']}
-        onShouldStartLoadWithRequest={(request) => {
-          if (isBlackbaudCallback(request.url)) {
-            caught(request.url);
-            return false;
-          }
-          if (isGoogleBlock(request.url)) setBlocked(true);
-          return request.url.startsWith('https://') || request.url === 'about:blank';
-        }}
-        onNavigationStateChange={(state) => {
-          if (isBlackbaudCallback(state.url)) caught(state.url);
-          else if (isGoogleBlock(state.url)) setBlocked(true);
-        }}
+        {...watch}
       />
     </View>
   );
@@ -92,6 +130,7 @@ export function SignInBrowser({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  hidden: { position: 'absolute', top: 0, left: 0, width: 360, height: 640, opacity: 0 },
   bar: {
     paddingHorizontal: space.md,
     paddingVertical: space.sm,

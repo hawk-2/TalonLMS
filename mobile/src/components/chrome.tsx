@@ -1,13 +1,11 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import {
-  Calendar,
-  FileText,
-  House,
-  MessageSquare,
-  Settings,
-  Trophy,
-} from 'lucide-react-native';
+import Calendar from 'lucide-react-native/icons/calendar';
+import FileText from 'lucide-react-native/icons/file-text';
+import House from 'lucide-react-native/icons/house';
+import MessageSquare from 'lucide-react-native/icons/message-square';
+import Settings from 'lucide-react-native/icons/settings';
+import Trophy from 'lucide-react-native/icons/trophy';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 

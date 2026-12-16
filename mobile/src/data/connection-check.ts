@@ -42,6 +42,9 @@ export function runConnectionCheck(fetchFn: Fetch, gateway: string, now: () => n
 /** What to do about the result, in plain words. */
 export function verdict(probes: Probe[]): string {
   const ok = (id: Probe['id']) => probes.find((p) => p.id === id)?.ok === true;
+  if (ok('service') && !probes.every((p) => p.ok)) {
+    return "Talon can reach its service. Expo's update server or the internet test didn't answer, which doesn't stop Talon from working.";
+  }
   if (ok('service')) {
     return 'Talon can reach its service from this phone. The problem is somewhere else in the app.';
   }

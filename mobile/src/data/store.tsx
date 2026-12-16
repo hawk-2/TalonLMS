@@ -8,9 +8,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
-import { AccountError, isLocalGateway, loadSnapshot, type Account } from './account';
+import { HiddenSignInBrowser, canEmbedSignIn } from '@/components/sign-in-browser';
+
+import {
+  AccountError,
+  finishSignIn,
+  isLocalGateway,
+  loadSnapshot,
+  startSignIn,
+  type Account,
+} from './account';
 import type { Estimates } from './intelligence';
 import { keepCached, proposeBlocks, withProgress, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { withoutBlock } from './planner';
@@ -18,6 +27,15 @@ import { openingMessages, type Message } from './chat';
 import { clearChatHistory } from './chat-history-storage';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';
+import {
+  latestSync,
+  mayTrySilentSignIn,
+  retryDelay,
+  signInNeeded as needsPerson,
+  SILENT_SIGN_IN_MS,
+  singleFlight,
+  worthRetrying,
+} from './refresh';
 import { loadAccount, saveAccount } from './secure';
 import type { Announcement, Assignment, AssignmentProgress, Material, Proposal, StudyBlock } from './types';
 
@@ -31,6 +49,8 @@ export const BUILT_IN_TEAM_CODE = process.env.EXPO_PUBLIC_TALON_TEAM_CODE ?? '';
 const STORAGE_KEY = 'talon/v1';
 // Longer than the gateway's own limit, so its per-source result arrives first.
 const GATEWAY_TIMEOUT_MS = 120_000;
+// Coming back to the app after this long reads again even if the last read worked.
+const REREAD_AFTER_MS = 10 * 60 * 1000;
 const MAX_USERNAMES = 5;
 
 /** Kept so screens written when demo mode existed keep compiling. It is always live. */
@@ -76,6 +96,14 @@ type Store = {
   sources: SourceStatus[];
   /** Why the last read failed before any source answered. Empty when it worked. */
   refreshError: string;
+  /**
+   * The saved Blackbaud sign-in no longer works and Talon could not renew it by itself. True
+   * only after the background sign-in failed (or can't run), so a screen can offer "Sign in
+   * again". The student stays in the app with the records already saved.
+   */
+  signInNeeded: boolean;
+  /** When any source last read successfully, as an ISO time. */
+  lastSyncedAt?: string;
   capabilities: AssignmentCapabilities;
   assignments: Assignment[];
   announcements: Announcement[];
@@ -133,11 +161,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const failed = refreshError !== '';
   const [account, setAccountState] = useState<Account>({ teamCode: BUILT_IN_TEAM_CODE });
   const accountRef = useRef(account);
-  const setAccount = useCallback((next: Account) => {
+  // True when the keychain couldn't be read. Nothing may be written over what wasn't read.
+  const keychainUnread = useRef(false);
+  // The same flag for rendering: the records stay on screen while the keychain can't be read.
+  const [keychainLocked, setKeychainLocked] = useState(false);
+  const commitAccount = useCallback((next: Account, force = false): Promise<void> => {
     accountRef.current = next;
     setAccountState(next);
-    saveAccount(next).catch(() => {});
+    if (keychainUnread.current && !next.blackbaud && !force) return Promise.resolve();
+    if (next.blackbaud) { keychainUnread.current = false; setKeychainLocked(false); }
+    return saveAccount(next).catch(() => {});
   }, []);
+
+  // A sign-in that changed (signed in, out, or reset) outdates every read still running.
+  const generation = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const [epoch, setEpoch] = useState(0);
+  const [appState, setAppState] = useState<string>(AppState.currentState ?? 'active');
+  const lastLoadAt = useRef(0);
+
+  const [silentUrl, setSilentUrl] = useState<string | null>(null);
+  const [silentTried, setSilentTried] = useState(false);
+  const [silentRunning, setSilentRunning] = useState(false);
+  const silentRun = useRef(0);
+  const silentAttempt = useRef<string | null>(null);
+  const silentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   const [chats, setChats] = useState<Record<string, Message[]>>({ Physics: openingMessages });
   const [chatContext, setChatContext] = useState<ChatContext>(initialContext);
   const [liveChats, setLiveChats] = useState<Record<string, LiveMessage[]>>({});
@@ -152,19 +203,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const applyStoredAccount = useCallback((stored: Account) => {
+    const next = { ...stored, teamCode: BUILT_IN_TEAM_CODE || stored.teamCode };
+    accountRef.current = next;
+    setAccountState(next);
+    // A code saved by an older version, or mistyped, is replaced by the one shipped here.
+    if (next.teamCode !== stored.teamCode) saveAccount(next).catch(() => {});
+  }, []);
+
   useEffect(() => {
-    Promise.all([AsyncStorage.getItem(STORAGE_KEY), loadAccount()])
-      .then(([text, stored]) => {
-        const next = { ...stored, teamCode: BUILT_IN_TEAM_CODE || stored.teamCode };
-        accountRef.current = next;
-        setAccountState(next);
-        // A code saved by an older version, or mistyped, is replaced by the one shipped here.
-        if (next.teamCode !== stored.teamCode) saveAccount(next).catch(() => {});
+    Promise.all([
+      AsyncStorage.getItem(STORAGE_KEY),
+      loadAccount().then(
+        (stored) => ({ stored }),
+        () => ({ stored: null }),
+      ),
+    ])
+      .then(([text, { stored }]) => {
+        if (stored) applyStoredAccount(stored);
+        // Unreadable keychain: look signed out, but keep the saved sign-in as it is and try again.
+        else { keychainUnread.current = true; setKeychainLocked(true); }
         setSaved(restore(text));
       })
       // Unreadable storage must not keep the app from opening.
       .catch(() => setSaved(fresh));
-  }, []);
+  }, [applyStoredAccount]);
 
   useEffect(() => {
     if (saved) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(() => {});
@@ -204,12 +267,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [update],
   );
 
-  const load = useCallback(async () => {
+  const performLoad = useCallback(async () => {
+    const mine = generation.current;
     const controller = new AbortController();
+    inflight.current = controller;
     const timer = setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS);
+    let expired = false;
     try {
-      const next = await loadSnapshot(fetch, GATEWAY, accountRef.current, setAccount, controller.signal);
+      const next = await loadSnapshot(
+        fetch,
+        GATEWAY,
+        accountRef.current,
+        // Saved before it is used again: the renewal it holds can't be asked for twice. A read
+        // that was outdated by a sign-out must not bring the old sign-in back.
+        (renewed) => (generation.current === mine ? commitAccount(renewed) : undefined),
+        controller.signal,
+        { onExpired: () => (expired = true) },
+      );
+      if (generation.current !== mine) return;
       setRefreshError('');
+      setNeedsAuth(expired);
+      setFailures((count) => (!expired && worthRetrying(next.sources, false) ? count + 1 : 0));
       update((current) => ({
         cache: keepCached(current.cache, next),
         // On the first read, older returned work isn't news.
@@ -221,37 +299,189 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ],
       }));
     } catch (caught) {
+      if (generation.current !== mine) return;
       // Anything that isn't the service's own answer means the request never got one.
       setRefreshError(caught instanceof AccountError ? caught.message : 'Talon could not reach its service.');
+      // A refused team code won't be fixed by asking again.
+      if (!(caught instanceof AccountError && caught.kind === 'bad-code')) setFailures((count) => count + 1);
     } finally {
       clearTimeout(timer);
+      if (inflight.current === controller) inflight.current = null;
+      lastLoadAt.current = Date.now();
     }
-  }, [update, setAccount]);
+  }, [update, commitAccount]);
+
+  // Reads never overlap: a second call joins the one running.
+  const [flight] = useState(() => singleFlight<void>());
+  const load = useCallback(() => flight.run(performLoad), [flight, performLoad]);
+  const loadAfter = useCallback(() => flight.runAfter(performLoad), [flight, performLoad]);
+
+  /** Drops what belongs to the old sign-in: reads, retries, and the background sign-in. */
+  const resetSession = useCallback(() => {
+    generation.current += 1;
+    inflight.current?.abort();
+    inflight.current = null;
+    flight.forget();
+    silentRun.current += 1;
+    clearTimeout(silentTimer.current);
+    silentAttempt.current = null;
+    setSilentUrl(null);
+    setSilentRunning(false);
+    setSilentTried(false);
+    setNeedsAuth(false);
+    setFailures(0);
+  }, [flight]);
+
+  const setAccount = useCallback(
+    (next: Account) => {
+      const sameSignIn = accountRef.current.blackbaud?.renewal === next.blackbaud?.renewal;
+      void commitAccount(next);
+      if (sameSignIn) return;
+      resetSession();
+      // A new sign-in reads at once, wherever it came from.
+      setEpoch((count) => count + 1);
+    },
+    [commitAccount, resetSession],
+  );
 
   // A read starts when the phone signs in, and again on each launch that is already signed in.
   const signedIn = Boolean(account.blackbaud);
   useEffect(() => {
     if (!signedIn) return;
     // The request only sets state after it settles.
-    const timer = setTimeout(load, 0);
+    const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
-  }, [signedIn, load]);
+  }, [signedIn, epoch, load]);
 
-  // One dropped request shouldn't leave "could not refresh" up until the next launch, so coming
-  // back to the app tries again.
-  const stale = failed || Boolean(saved?.cache?.sources.some((source) => !source.ok));
+  // A read that failed is tried again quietly while the app is open: 30 s, 1 min, 2 min, then
+  // every 5 min, until one works. Nothing is shown meanwhile. A sign-in that needs the student
+  // isn't retried, since asking again with the same renewal can't work.
   useEffect(() => {
-    if (!signedIn || !stale) return;
+    if (!signedIn || failures === 0 || needsAuth || appState !== 'active') return;
+    const timer = setTimeout(() => void load(), retryDelay(failures - 1));
+    return () => clearTimeout(timer);
+  }, [signedIn, failures, needsAuth, appState, load]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void load();
+      setAppState(state);
+      if (state !== 'active') {
+        // The hidden sign-in only runs in the foreground. A run that gets cut off starts over
+        // the next time the app is open.
+        if (silentAttempt.current) {
+          silentRun.current += 1;
+          clearTimeout(silentTimer.current);
+          silentAttempt.current = null;
+          setSilentUrl(null);
+          setSilentRunning(false);
+          setSilentTried(false);
+        }
+        return;
+      }
+      if (keychainUnread.current) {
+        loadAccount().then(
+          (stored) => {
+            if (!keychainUnread.current) return;
+            { keychainUnread.current = false; setKeychainLocked(false); }
+            applyStoredAccount(stored);
+          },
+          () => {},
+        );
+      }
+      // Back in the app: read again if the last read failed or was a while ago.
+      if (signedIn && (failures > 0 || Date.now() - lastLoadAt.current > REREAD_AFTER_MS)) {
+        void load();
+      }
     });
     return () => subscription.remove();
-  }, [signedIn, stale, load]);
+  }, [signedIn, failures, load, applyStoredAccount]);
+
+  const lastUsername = saved?.usernames[0] ?? '';
+
+  const endSilent = useCallback((run: number) => {
+    if (silentRun.current !== run) return;
+    clearTimeout(silentTimer.current);
+    silentAttempt.current = null;
+    setSilentUrl(null);
+    setSilentRunning(false);
+  }, []);
+
+  /** Runs the normal sign-in start, browser and finish with nobody watching. */
+  const startSilent = useCallback(
+    async (username: string) => {
+      silentRun.current += 1;
+      const run = silentRun.current;
+      const mine = generation.current;
+      setSilentTried(true);
+      setSilentRunning(true);
+      try {
+        const result = await startSignIn(fetch, GATEWAY, accountRef.current.teamCode, username);
+        if (silentRun.current !== run || generation.current !== mine) return;
+        silentAttempt.current = result.attempt;
+        // Without a callback in this long, Blackbaud wants a password or a choice.
+        silentTimer.current = setTimeout(() => endSilent(run), SILENT_SIGN_IN_MS);
+        setSilentUrl(result.url);
+      } catch {
+        endSilent(run);
+      }
+    },
+    [endSilent],
+  );
+
+  const finishSilent = useCallback(
+    async (address: string, username: string) => {
+      const run = silentRun.current;
+      const mine = generation.current;
+      const attempt = silentAttempt.current;
+      clearTimeout(silentTimer.current);
+      setSilentUrl(null);
+      if (!attempt) return endSilent(run);
+      try {
+        const signedInAs = await finishSignIn(fetch, GATEWAY, accountRef.current.teamCode, attempt, address);
+        if (silentRun.current !== run || generation.current !== mine) return;
+        await commitAccount({ teamCode: accountRef.current.teamCode, blackbaud: signedInAs });
+        rememberUsername(username);
+        silentAttempt.current = null;
+        setNeedsAuth(false);
+        setSilentRunning(false);
+        void loadAfter();
+      } catch {
+        endSilent(run);
+      }
+    },
+    [commitAccount, endSilent, loadAfter, rememberUsername],
+  );
+
+  useEffect(() => {
+    if (
+      !mayTrySilentSignIn({
+        needed: needsAuth,
+        attempted: silentTried,
+        running: silentRunning,
+        username: lastUsername,
+        appState,
+        platform: Platform.OS,
+        canEmbed: canEmbedSignIn,
+      })
+    ) {
+      return;
+    }
+    // The request only sets state after it settles.
+    const timer = setTimeout(() => void startSilent(lastUsername), 0);
+    return () => clearTimeout(timer);
+  }, [needsAuth, silentTried, silentRunning, lastUsername, appState, startSilent]);
 
   if (!saved) return null;
 
   const { cache, estimates } = saved;
-  const status: LoadStatus = cache ? 'ready' : failed ? 'error' : 'loading';
+  const signInNeeded = needsPerson(
+    needsAuth,
+    { attempted: silentTried, running: silentRunning },
+    { username: lastUsername, platform: Platform.OS, canEmbed: canEmbedSignIn },
+  );
+  // Without saved records there is nothing to show, so a failure or a sign-in that needs the
+  // student takes the screen. With them, the records stay up and nothing interrupts.
+  const status: LoadStatus = cache ? 'ready' : failed || signInNeeded ? 'error' : 'loading';
   let data: Snapshot = cache ?? { sources: [], assignments: [], announcements: [] };
   // A gateway that can't be reached makes every cached source stale.
   if (failed && cache) {
@@ -263,19 +493,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const blocks = saved.liveBlocks;
 
   const store: Store = {
-    onboarded: signedIn,
+    // A keychain that can't be read yet (a phone just unlocked) keeps the saved records on screen
+    // instead of the sign-in screen; the next read of the keychain brings the session back.
+    onboarded: signedIn || (keychainLocked && Boolean(cache)),
     mode: 'live',
     today,
     status,
     sources: data.sources,
     refreshError,
+    signInNeeded,
+    lastSyncedAt: latestSync(data.sources),
     capabilities: data.sources.find((s) => s.id === 'corvus')?.capabilities ?? {},
     assignments,
     announcements: data.announcements,
     materials: data.materials ?? [],
     refresh: async () => {
-      setRefreshError('');
-      await load();
+      // With records on screen the old ones stay until the new read lands.
+      if (!cache) setRefreshError('');
+      await loadAfter();
     },
     setProgress: (id, progress) =>
       update((current) =>
@@ -288,11 +523,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     hosted: !isLocalGateway(GATEWAY),
     teamCodeBuiltIn: Boolean(BUILT_IN_TEAM_CODE),
     usernames: saved.usernames,
-    lastUsername: saved.usernames[0] ?? '',
+    lastUsername,
     rememberUsername,
     forgetUsername,
     disconnect: () => {
       setRefreshError('');
+      // Signing out is the one write allowed even when the keychain couldn't be read.
+      { keychainUnread.current = false; setKeychainLocked(false); }
       // Signing out drops the Blackbaud sign-in and the cached school records from the device.
       // The team code and the remembered usernames stay.
       setAccount({ teamCode: accountRef.current.teamCode });
@@ -303,6 +540,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     resetAll: async () => {
       setRefreshError('');
+      { keychainUnread.current = false; setKeychainLocked(false); }
+      resetSession();
       setLiveChats({});
       setChatContext(initialContext);
       await clearChatHistory();
@@ -335,7 +574,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     proposals: proposeBlocks(assignments, blocks, today, estimates),
   };
 
-  return <StoreContext value={store}>{children}</StoreContext>;
+  return (
+    <StoreContext value={store}>
+      {children}
+      {silentUrl ? (
+        <HiddenSignInBrowser
+          // A new key for each attempt, so its catch-once flag starts clean.
+          key={silentUrl}
+          url={silentUrl}
+          onCallback={(address) => void finishSilent(address, lastUsername)}
+          onBlocked={() => endSilent(silentRun.current)}
+        />
+      ) : null}
+    </StoreContext>
+  );
 }
 
 export function useStore() {

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { staleSources } from '@/data/snapshot';
+import { oldRecordsSince } from '@/data/refresh';
 import { useStore } from '@/data/store';
 import { space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
@@ -16,13 +16,13 @@ const COPY: Record<Area, { loading: string; title: string; detail: string; retry
   home: {
     loading: 'Refreshing assignments…',
     title: 'Your classes could not load',
-    detail: 'Nothing has been read yet, so no work is shown as done or missing.',
+    detail: 'Nothing has been read yet, so no work is shown as done or missing. Talon keeps trying.',
     retry: 'Try again',
   },
   classroom: {
     loading: 'Refreshing assignments…',
     title: 'Assignments could not load',
-    detail: 'Nothing has been read yet. Do not treat missing records as completed.',
+    detail: 'Nothing has been read yet. Do not treat missing records as completed. Talon keeps trying.',
     retry: 'Retry sync',
   },
   planner: {
@@ -41,7 +41,7 @@ const COPY: Record<Area, { loading: string; title: string; detail: string; retry
 
 /** Shows the loading or error state for an area in place of its content. */
 export function DataGate({ area, children }: { area: Area; children: ReactNode }) {
-  const { status, mode, refresh } = useStore();
+  const { status, refresh, signInNeeded } = useStore();
   const colors = useColors();
   if (status === 'ready') return children;
   const copy = COPY[area];
@@ -65,10 +65,11 @@ export function DataGate({ area, children }: { area: Area; children: ReactNode }
             {copy.title}
           </Text>
           <Text color="textMuted">
-            {copy.detail}
-            {mode === 'live' ? ' Check the adapter connection and credentials.' : ''}
+            {signInNeeded
+              ? 'Your Blackbaud sign-in ran out. Sign in again from Settings to load your classes.'
+              : copy.detail}
           </Text>
-          <Button label={copy.retry} outline onPress={refresh} />
+          {signInNeeded ? null : <Button label={copy.retry} outline onPress={refresh} />}
         </Card>
       )}
       <Button label="Connected sources" outline onPress={() => router.navigate('/settings')} />
@@ -86,27 +87,22 @@ export function syncLabel(time: string | undefined) {
   });
 }
 
-/** Warns when a source's records are older than they look. */
+const currentTime = () => Date.now();
+
+/**
+ * One muted line for records that are genuinely old (six hours or more since a source last
+ * read). A refresh that just hasn't landed yet says nothing: Talon retries quietly and the
+ * saved records stay up.
+ */
 export function StaleNotice() {
-  const { sources, refresh, refreshError } = useStore();
-  const stale = staleSources(sources);
-  if (!stale.length) return null;
+  const { sources, signInNeeded } = useStore();
+  const since = oldRecordsSince(sources, currentTime());
+  if (!since) return null;
   return (
-    <Card>
-      <Text variant="heading" color="error" accessibilityRole="header">
-        Assignments may be out of date
-      </Text>
-      {stale.map((s) => (
-        <Text key={s.id} color="textMuted">
-          {s.name}{' '}
-          {s.reason === 'permission' ? 'needs permission' : 'could not refresh'}. Last successful
-          sync: {syncLabel(s.syncedAt)}.
-        </Text>
-      ))}
-      {refreshError ? <Text color="textMuted">{refreshError}</Text> : null}
-      <Text color="textMuted">Do not treat missing records as completed.</Text>
-      <Button label="Retry sync" outline onPress={refresh} />
-    </Card>
+    <Text variant="meta" color="textMuted">
+      Last updated {syncLabel(since)}.{' '}
+      {signInNeeded ? 'Sign in again in Settings to refresh.' : 'Talon keeps trying.'}
+    </Text>
   );
 }
 

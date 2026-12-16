@@ -21,6 +21,8 @@ export default function SignInScreen() {
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [isPrivate, setIsPrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the service couldn't be reached or didn't answer, so the connection check is worth showing.
+  const [unavailable, setUnavailable] = useState(false);
   const [working, setWorking] = useState(true);
   const attempt = useRef<string | null>(null);
   // The built-in or saved code, else the one just typed on the menu. Saved once it works.
@@ -30,6 +32,7 @@ export default function SignInScreen() {
 
   /** Shows the failure. A team code the service refused is forgotten, so it can be retyped. */
   const refused = (caught: unknown) => {
+    setUnavailable(caught instanceof AccountError && caught.kind === 'unavailable');
     if (caught instanceof AccountError && caught.kind === 'bad-code') {
       code.current = '';
       if (!store.teamCodeBuiltIn) store.setAccount({ ...store.account, teamCode: '' });
@@ -46,6 +49,7 @@ export default function SignInScreen() {
     }
     setWorking(true);
     setError(null);
+    setUnavailable(false);
     try {
       const result = await startSignIn(fetch, GATEWAY, code.current, username);
       if (code.current !== store.account.teamCode) {
@@ -77,6 +81,7 @@ export default function SignInScreen() {
     setBrowserUrl(null);
     setWorking(true);
     setError(null);
+    setUnavailable(false);
     try {
       const signedIn = await finishSignIn(fetch, GATEWAY, code.current, attempt.current, address);
       store.rememberUsername(username);
@@ -131,7 +136,7 @@ export default function SignInScreen() {
             {error}
           </Text>
         ) : null}
-        {error ? <ConnectionCheck /> : null}
+        <ConnectionCheck attempted={unavailable} />
         {!working && canEmbedSignIn ? (
           <>
             <Button label="Try again" onPress={() => void begin()} />

@@ -60,3 +60,9 @@ test('the verdict has a fallback when nothing matches', () => {
   const none: Probe[] = [];
   assert.match(verdict(none), /can't tell what is wrong|can't reach the internet/);
 });
+
+test('the service answering while a side probe fails does not blame the connection', async () => {
+  const probes = await runConnectionCheck(net({ 'https://s.example': 200, 'https://u.expo.dev': 'down', 'https://www.apple.com': 200 }), 'https://s.example');
+  assert.match(verdict(probes), /can reach its service/);
+  assert.match(verdict(probes), /doesn't stop Talon from working/);
+});

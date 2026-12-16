@@ -29,30 +29,41 @@ const secure =
         remove: (key: string) => SecureStore.deleteItemAsync(key),
       };
 
+/**
+ * Reads the saved sign-in. A keychain that can't be read right now (the phone is still
+ * locked after a restart, or just woke) is tried a few times, then reported by throwing.
+ * It is never treated as "signed out": the caller must not write over what it couldn't read.
+ */
 export async function loadAccount(): Promise<Account> {
-  try {
-    const [teamCode, session, renewal, instance] = await Promise.all([
-      secure.get(KEYS.teamCode),
-      secure.get(KEYS.session),
-      secure.get(KEYS.renewal),
-      secure.get(KEYS.instance),
-    ]);
-    return {
-      teamCode: teamCode ?? '',
-      ...(session && renewal && instance ? { blackbaud: { session, renewal, instance } } : {}),
-    };
-  } catch {
-    // A keychain that can't be read means signing in again, not a broken app.
-    return { teamCode: '' };
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    try {
+      const [teamCode, session, renewal, instance] = await Promise.all([
+        secure.get(KEYS.teamCode),
+        secure.get(KEYS.session),
+        secure.get(KEYS.renewal),
+        secure.get(KEYS.instance),
+      ]);
+      return {
+        teamCode: teamCode ?? '',
+        ...(session && renewal && instance ? { blackbaud: { session, renewal, instance } } : {}),
+      };
+    } catch (error) {
+      lastError = error;
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error('The keychain could not be read.');
 }
 
 export async function saveAccount(account: Account): Promise<void> {
   const { teamCode, blackbaud } = account;
   await (teamCode ? secure.set(KEYS.teamCode, teamCode) : secure.remove(KEYS.teamCode));
   if (blackbaud) {
-    await secure.set(KEYS.session, blackbaud.session);
+    // The renewal first: it is the one value that can't be asked for again. If the app is
+    // killed between writes, the next launch has the newest renewal and renews the session.
     await secure.set(KEYS.renewal, blackbaud.renewal);
+    await secure.set(KEYS.session, blackbaud.session);
     await secure.set(KEYS.instance, blackbaud.instance);
   } else {
     await Promise.all([KEYS.session, KEYS.renewal, KEYS.instance].map((key) => secure.remove(key)));

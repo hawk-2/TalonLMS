@@ -151,28 +151,38 @@ export async function getSnapshot(
 
 /**
  * Reads the snapshot. If Blackbaud refused the session, trade the renewal for a new one and
- * read once more. When the renewal is refused too, the saved sign-in is dropped so the app
- * can ask for a new one, and the first (stale) read is still returned.
+ * read once more. The new sign-in is handed to `onAccount` and awaited before it is used, so
+ * the caller can save it first: the service rotates the renewal on every use, and a rotated
+ * renewal that was never saved can't be traded again.
+ *
+ * When the renewal is refused too, the saved sign-in is left alone (the student's records stay
+ * on screen) and `onExpired` is told, so the app can sign in again without losing anything.
+ * The first read is returned either way.
  */
 export async function loadSnapshot(
   fetchFn: Fetch,
   base: string,
   account: Account,
-  onAccount: (next: Account) => void,
+  onAccount: (next: Account) => unknown,
   signal?: AbortSignal,
+  { onExpired }: { onExpired?: () => void } = {},
 ): Promise<Snapshot> {
   const first = await getSnapshot(fetchFn, base, account, signal);
   const refused = first.sources.some((s) => s.id === 'corvus' && !s.ok && s.reason === 'permission');
   if (!refused || !account.blackbaud) return first;
+  let next: Account;
   try {
     const renewed = await renewSignIn(fetchFn, base, account.teamCode, account.blackbaud.renewal);
-    const next = { ...account, blackbaud: renewed };
-    onAccount(next);
-    return await getSnapshot(fetchFn, base, next, signal);
+    next = { ...account, blackbaud: renewed };
   } catch (error) {
-    if (error instanceof AccountError && error.kind === 'expired') {
-      onAccount({ teamCode: account.teamCode });
-    }
+    if (error instanceof AccountError && error.kind === 'expired') onExpired?.();
+    return first;
+  }
+  await onAccount(next);
+  try {
+    return await getSnapshot(fetchFn, base, next, signal);
+  } catch {
+    // The new session is saved. A failed second read is only a failed read.
     return first;
   }
 }

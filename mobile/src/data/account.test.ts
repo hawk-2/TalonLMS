@@ -112,12 +112,43 @@ test('a refused session is renewed and the read repeated with the new one', asyn
   assert.equal(calls.length, 3, 'one renewal and one retry, never a loop');
 });
 
-test('when the renewal is refused too, the sign-in is dropped and the first read is returned', async () => {
-  const { fetchFn } = scripted([json(200, snap(false, 'permission')), json(401, { error: 'The Blackbaud sign-in has expired. Sign in again.' })]);
+test('when the renewal is refused too, the saved sign-in stays and the first read is returned', async () => {
+  const { fetchFn, calls } = scripted([json(200, snap(false, 'permission')), json(401, { error: 'The Blackbaud sign-in has expired. Sign in again.' })]);
+  const saved: Account[] = [];
+  let expired = 0;
+  const result = await loadSnapshot(fetchFn, BASE, account, (next) => saved.push(next), undefined, {
+    onExpired: () => (expired += 1),
+  });
+  assert.equal(result.sources[0].ok, false);
+  assert.deepEqual(saved, [], 'the account is never dropped, so the student stays in the app');
+  assert.equal(expired, 1, 'the caller is told the sign-in needs renewing by hand');
+  assert.equal(calls.length, 2, 'the refused renewal is not tried again');
+});
+
+test('the rotated sign-in is saved before it is used for the second read', async () => {
+  const renewed = { session: 'SESSION-2', renewal: 'RENEW-2', instance: 'hunterschools' };
+  const order: string[] = [];
+  const fetchFn = async (url: string) => {
+    order.push(url.split('/').at(-1) ?? '');
+    if (url.endsWith('/renew')) return json(200, renewed);
+    return json(200, order.filter((step) => step === 'snapshot').length === 1 ? snap(false, 'permission') : snap(true));
+  };
+  const result = await loadSnapshot(fetchFn, BASE, account, async () => {
+    // A slow keychain write: the second read must wait for it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    order.push('saved');
+  });
+  assert.equal(result.sources[0].ok, true);
+  assert.deepEqual(order, ['snapshot', 'renew', 'saved', 'snapshot']);
+});
+
+test('a failed second read still keeps the saved renewal and returns the first read', async () => {
+  const renewed = { session: 'SESSION-2', renewal: 'RENEW-2', instance: 'hunterschools' };
+  const { fetchFn } = scripted([json(200, snap(false, 'permission')), json(200, renewed), json(500, {}), json(500, {})]);
   const saved: Account[] = [];
   const result = await loadSnapshot(fetchFn, BASE, account, (next) => saved.push(next));
   assert.equal(result.sources[0].ok, false);
-  assert.deepEqual(saved, [{ teamCode: 'TEAM' }]);
+  assert.deepEqual(saved, [{ teamCode: 'TEAM', blackbaud: renewed }]);
 });
 
 test('a renewal that only fails to connect keeps the sign-in for the next try', async () => {

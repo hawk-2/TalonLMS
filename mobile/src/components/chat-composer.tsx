@@ -1,18 +1,16 @@
 import * as DocumentPicker from 'expo-document-picker';
-import {
-  ArrowUp,
-  Check,
-  ChevronUp,
-  FileText,
-  Layers,
-  Megaphone,
-  Paperclip,
-  Plus,
-  Square,
-  StickyNote,
-  X,
-  type LucideIcon,
-} from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import ArrowUp from 'lucide-react-native/icons/arrow-up';
+import Check from 'lucide-react-native/icons/check';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import FileText from 'lucide-react-native/icons/file-text';
+import Layers from 'lucide-react-native/icons/layers';
+import Megaphone from 'lucide-react-native/icons/megaphone';
+import Paperclip from 'lucide-react-native/icons/paperclip';
+import Plus from 'lucide-react-native/icons/plus';
+import Square from 'lucide-react-native/icons/square';
+import StickyNote from 'lucide-react-native/icons/sticky-note';
+import X from 'lucide-react-native/icons/x';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,

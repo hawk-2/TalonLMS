@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, useColorScheme, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppUpdates } from '@/components/app-updates';
 import { ConnectionCheck } from '@/components/connection-check';
@@ -14,9 +14,11 @@ import { useStore } from '@/data/store';
 import { space } from '@/theme/tokens';
 
 export default function SettingsScreen() {
-  const scheme = useColorScheme();
   const store = useStore();
-  const { sources, account, lastUsername } = store;
+  const { sources, lastUsername } = store;
+  // The store says so once a silent re-sign-in couldn't fix it. Until that lands, fall back to the saved sign-in.
+  const signInNeeded = (store as { signInNeeded?: boolean }).signInNeeded ?? !store.account.blackbaud;
+  const refreshFailed = sources.some((source) => !source.ok);
   const classes = courses(store.assignments);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -27,21 +29,22 @@ export default function SettingsScreen() {
       </Text>
       <Card title="Blackbaud account">
         <Text variant="item">{lastUsername ? `Signed in as ${lastUsername}` : 'Signed in'}</Text>
-        <Text variant="meta" color={account.blackbaud ? 'textMuted' : 'error'}>
-          {account.blackbaud
-            ? 'Talon renews the sign-in when it expires.'
-            : 'The sign-in has expired. Sign in again.'}
-        </Text>
+        {signInNeeded ? (
+          <Text variant="meta" color="error" accessibilityRole="alert">
+            Blackbaud needs you to sign in again.
+          </Text>
+        ) : null}
         <View style={styles.row}>
-          <Button
-            label="Sign in again"
-            outline
-            onPress={() =>
-              lastUsername
-                ? router.push({ pathname: '/sign-in', params: { username: lastUsername } })
-                : router.push('/connect')
-            }
-          />
+          {signInNeeded ? (
+            <Button
+              label="Sign in again"
+              onPress={() =>
+                lastUsername
+                  ? router.push({ pathname: '/sign-in', params: { username: lastUsername } })
+                  : router.push('/connect')
+              }
+            />
+          ) : null}
           <Button
             label="Sign out"
             outline
@@ -59,6 +62,8 @@ export default function SettingsScreen() {
           }}
         />
       ) : null}
+
+      <ConnectionCheck />
 
       <Card title="Your classes">
         {classes.length ? (
@@ -79,11 +84,6 @@ export default function SettingsScreen() {
       <Text variant="heading" accessibilityRole="header">
         Connected sources
       </Text>
-      <Text variant="subtitle" color="textMuted">
-        {store.hosted
-          ? "Read through your team's Talon service."
-          : 'Read through the Talon gateway on this computer.'}
-      </Text>
       <Card>
         {sources.length ? (
           sources.map((s, index) => (
@@ -102,20 +102,16 @@ export default function SettingsScreen() {
         ) : (
           <Text color="textMuted">Nothing has been read yet.</Text>
         )}
-        <Text variant="meta" color="textMuted">
-          A failed refresh does not mean schoolwork is completed or missing.
-        </Text>
+        {refreshFailed ? (
+          <Text variant="meta" color="textMuted">
+            A failed refresh does not mean schoolwork is completed or missing.
+          </Text>
+        ) : null}
         <Button label="Refresh" outline onPress={store.refresh} />
       </Card>
 
       <FocusSettings />
 
-      <Card title="Appearance">
-        <Text color="textMuted">
-          Follows your device: {scheme === 'dark' ? 'dark' : 'light'} theme.
-        </Text>
-      </Card>
-      <ConnectionCheck />
       <AppUpdates />
       <Button label="Back to overview" outline onPress={() => router.navigate('/')} />
     </Screen>
