@@ -21,6 +21,14 @@ The first prototype release, for the December 16 test run.
 - Intelligence service with authentication, isolated LMSpec reads and pluggable model providers.
 - LMSpec descriptors built with Buf from the LMSpec submodule, and per-request LMSpec credentials on every client.
 - Bazel builds with Bun, CI for web, mobile, server, browser and desktop tests, and tag-triggered GitHub releases.
+- Focus sessions on mobile: start from the Now card, pause for real breaks (2 per session, up to 30 minutes each), and tap Take 5, 10 or 15 for honor-system unlocks, capped at 30 minutes a day. A locked or switched-off phone counts as focused.
+- Daily leaderboard on a Board tab. Each session is scored from its predicted time, difficulty against your own average, unlocks and pace, and a day's rating is 1000 times total score over total predicted time.
+- AI difficulty ratings from complexity and volume (D = 0.6C + 0.4V), predicted minutes from 5·D^1.4 blended with each student's own fitted curve, and calibration toward real times once 3 students finish an assignment.
+- Day planner that works from 3 pm, splits assignments into 2 to 4 parts, turns requests like "going to dinner" into schedule changes, and learns which hours you focus best to put your hardest work there. A best-focus-hours chart on the Board tab shows it.
+- Tutor chat that knows the assignment's unit, its materials, your released grade, the teacher's feedback and your last handed-in work, on mobile and web, and gives hints instead of answers on graded work. Blackbaud assignments are matched to their unit with one cached AI call per class.
+- Chrome extension that blocks distracting sites during a session and reports laptop unlocks to it.
+- In-app survey for the test run, and a script that summarizes the answers.
+- Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
 [Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.1.0
