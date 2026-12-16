@@ -7,8 +7,10 @@ import {
 import { citedFrom, workspaceFor } from "../../mobile/src/data/chat-workspace";
 import { chatTitle, loadChatHistory, type Conversation, type Turn } from "./chat-history";
 import { chatReply } from "./chat-widgets";
+import { progressLabels, type Progress } from "./blackbaud-assignment";
 import type { BlackbaudSignIn } from "./blackbaud-sign-in";
 
+type Proposal = { id: string; title: string; course: string; next: Progress; current?: Progress };
 type Panel = "" | "classes" | "add" | "assignment" | "announcement" | "note";
 const deviceId = globalThis.crypto?.randomUUID?.() ?? String(Date.now());
 const today = () => new Intl.DateTimeFormat("sv-SE").format(new Date());
@@ -20,6 +22,9 @@ class LiveChat extends LitElement {
   static properties = {
     records: { attribute: false },
     connection: { attribute: false },
+    canUpdateProgress: { attribute: false },
+    proposal: { state: true },
+    savingProgress: { state: true },
     historyKey: { attribute: false },
     history: { state: true },
     historyOpen: { state: true },
@@ -35,6 +40,10 @@ class LiveChat extends LitElement {
 
   records?: Records;
   connection?: BlackbaudSignIn;
+  canUpdateProgress = false;
+  private proposal?: Proposal;
+  private savingProgress = false;
+  private progressRequest?: AbortController;
   historyKey?: string;
   private history: Conversation[] = [];
   private activeChat?: string;
@@ -55,6 +64,7 @@ class LiveChat extends LitElement {
 
   disconnectedCallback() {
     this.request?.abort();
+    this.progressRequest?.abort();
     super.disconnectedCallback();
   }
 
@@ -82,6 +92,10 @@ class LiveChat extends LitElement {
   }
 
   private openChat(chat?: Conversation) {
+    this.progressRequest?.abort();
+    this.progressRequest = undefined;
+    this.savingProgress = false;
+    this.proposal = undefined;
     this.activeChat = chat?.id;
     this.turns = chat?.turns ?? [];
     this.context = { all: false, courses: [], ...chat?.context, pins: [] };
@@ -118,7 +132,7 @@ class LiveChat extends LitElement {
   }
 
   protected updated(changes: PropertyValues) {
-    if (!changes.has("turns")) return;
+    if (!changes.has("turns") && !changes.has("proposal")) return;
     const transcript = this.querySelector(".study-transcript");
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }
@@ -154,7 +168,7 @@ class LiveChat extends LitElement {
   private submit(event: SubmitEvent) {
     event.preventDefault();
     const question = this.draft.trim();
-    if (this.pending || !question || !this.connection) return;
+    if (this.pending || this.savingProgress || !question || !this.connection) return;
     const turn = { question };
     this.draft = "";
     this.turns = [...this.turns, turn];
@@ -162,7 +176,8 @@ class LiveChat extends LitElement {
   }
 
   private async send(turn: Turn) {
-    if (this.pending || !this.connection) return;
+    if (this.pending || this.savingProgress || !this.connection) return;
+    this.proposal = undefined;
     const { assignments = [], announcements = [] } = this.records ?? {};
     const { workspace, refs } = workspaceFor(this.context, this.courses, assignments, announcements, today());
     const index = this.turns.indexOf(turn);
@@ -182,8 +197,22 @@ class LiveChat extends LitElement {
     try {
       const result = await this.connection.ask(deviceId, messages, workspace, request.signal);
       if (request.signal.aborted) return;
+      const actions = (result.blocks ?? []).filter((block): block is Record<string, unknown> =>
+        block !== null && typeof block === "object" && "type" in block && block.type === "progress-change");
+      if (actions.length === 1 && this.canUpdateProgress) {
+        const { id, progress } = actions[0];
+        const item = typeof id === "string" && workspace.items.some((item) => item.id === id && item.kind === "assignment")
+          ? this.records?.assignments.find((assignment) => assignment.id === refs[id]?.ref && assignment.id.startsWith("corvus:"))
+          : undefined;
+        if (item && typeof progress === "string" && Object.hasOwn(progressLabels, progress)) {
+          this.proposal = { id: item.id, title: item.title, course: item.course, next: progress as Progress };
+        }
+      }
       this.turns = this.turns.map((item, i) => i === index
-        ? { question: turn.question, answer: result.reply, blocks: result.blocks, sources: citedFrom(result.sources, refs) } : item);
+        ? { question: turn.question, answer: actions.length && !this.proposal
+            ? "No progress change is available for review. Choose a supported Blackbaud assignment in your chat context."
+            : result.reply,
+          blocks: result.blocks?.filter((block) => !actions.some((action) => action === block)), sources: citedFrom(result.sources, refs) } : item);
     } catch (error) {
       if (!request.signal.aborted) {
         this.turns = this.turns.map((item, i) => i === index
@@ -194,6 +223,50 @@ class LiveChat extends LitElement {
         this.pending = false;
         if (!request.signal.aborted) this.saveChat();
       }
+    }
+  }
+
+  private async reviewProgress() {
+    const proposal = this.proposal;
+    if (!proposal || !this.connection || !this.canUpdateProgress || this.savingProgress) return;
+    const request = new AbortController();
+    this.progressRequest = request;
+    this.savingProgress = true;
+    this.notice = "";
+    try {
+      const current = await this.connection.assignment(proposal.id, undefined, request.signal);
+      if (request.signal.aborted) return;
+      if (!current.hasStudentAssignment || !current.progress) throw new Error("Blackbaud did not report the current progress.");
+      if (current.progress === proposal.next) {
+        this.proposal = undefined;
+        this.notice = "The assignment already has that progress.";
+      } else {
+        this.proposal = { ...proposal, current: current.progress };
+      }
+    } catch (error) {
+      if (!request.signal.aborted) this.notice = error instanceof Error ? error.message : "Could not review assignment progress.";
+    } finally {
+      if (this.progressRequest === request) this.savingProgress = false;
+    }
+  }
+
+  private async confirmProgress() {
+    const proposal = this.proposal;
+    if (!proposal?.current || !this.connection || !this.canUpdateProgress || this.savingProgress) return;
+    const request = new AbortController();
+    this.progressRequest = request;
+    this.savingProgress = true;
+    this.proposal = undefined;
+    try {
+      const result = await this.connection.assignment(proposal.id, proposal.next, request.signal, proposal.current);
+      if (request.signal.aborted) return;
+      if (result.progress !== proposal.next) throw new Error("Blackbaud did not confirm the requested status.");
+      this.dispatchEvent(new CustomEvent("assignment-progress", { detail: { id: proposal.id, progress: result.progress } }));
+      this.notice = `${proposal.title} updated to ${progressLabels[proposal.next]}.`;
+    } catch (error) {
+      if (!request.signal.aborted) this.notice = error instanceof Error ? error.message : "Could not confirm the update. Check Classroom.";
+    } finally {
+      if (this.progressRequest === request) this.savingProgress = false;
     }
   }
 
@@ -259,9 +332,9 @@ class LiveChat extends LitElement {
         <span>${context === "No classes" ? "General study help" : `Context: ${context}`}</span>
         <div class="study-history-actions">
           <al-badge>Read-only</al-badge>
-          <al-button density="compact" variant="outline" ?disabled=${this.pending}
+          <al-button density="compact" variant="outline" ?disabled=${this.pending || this.savingProgress}
             @click=${() => (this.historyOpen = true)}>Past chats</al-button>
-          <al-button density="compact" variant="outline" ?disabled=${this.pending}
+          <al-button density="compact" variant="outline" ?disabled=${this.pending || this.savingProgress}
             @click=${() => this.openChat()}>New chat</al-button>
         </div>
       </div>
@@ -292,6 +365,15 @@ class LiveChat extends LitElement {
                 <al-button variant="outline" ?disabled=${this.pending} @click=${() => this.send(turn)}>Try again</al-button>
               </al-alert>` : html`<p role="status">Thinking…</p>`}
           </article>`) : html`<al-card><p>Ask about an assignment, or what to work on first. Choose which classes Smart Chat can read under the message box.</p></al-card>`}
+        ${this.proposal && this.canUpdateProgress ? html`<al-card>
+          <h3>Review progress change</h3>
+          <p>${this.proposal.title} · ${this.proposal.course}</p>
+          <p>${this.proposal.current ? `${progressLabels[this.proposal.current]} → ` : "Requested: "}${progressLabels[this.proposal.next]}</p>
+          ${this.proposal.current ? html`<al-button ?disabled=${this.savingProgress}
+            @click=${this.confirmProgress}>Confirm progress change</al-button>`
+            : html`<al-button ?disabled=${this.savingProgress} @click=${this.reviewProgress}>Review current progress</al-button>`}
+          <al-button variant="outline" ?disabled=${this.savingProgress} @click=${() => (this.proposal = undefined)}>Cancel</al-button>
+        </al-card>` : ""}
       </div>
       ${this.classContext()}
       <form class="study-composer" @submit=${this.submit}>
@@ -304,7 +386,7 @@ class LiveChat extends LitElement {
           <al-text-field name="question" label="Ask a study question" placeholder="Ask a study question…"
             .value=${this.draft} ?disabled=${this.pending}
             @input=${(event: Event) => (this.draft = (event.target as HTMLInputElement).value.slice(0, 500))}></al-text-field>
-          <al-icon-button aria-label="Send" type="submit" ?disabled=${this.pending || !this.draft.trim()}>
+          <al-icon-button aria-label="Send" type="submit" ?disabled=${this.pending || this.savingProgress || !this.draft.trim()}>
             ${icon(svg`<path d="M12 19V5m-5 5 5-5 5 5"/>`)}
           </al-icon-button>
         </div>
