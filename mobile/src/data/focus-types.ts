@@ -2,10 +2,17 @@ import type { Due } from './types.ts';
 
 /** Daily budget of soft-unlock minutes. */
 export const DAILY_ALLOWANCE_MINUTES = 30;
+/** A session allows this many pauses. */
+export const MAX_PAUSES = 2;
+/** A pause ends by itself after this many minutes. */
+export const MAX_PAUSE_MINUTES = 30;
+/** An assignment can be split into this many equal parts, at least and at most. */
+export const MIN_PARTS = 2;
+export const MAX_PARTS = 4;
 /** Minutes of T̂ a student needs in a day to rank. */
 export const MIN_RANKED_T0 = 30;
 
-export type UnlockSource = 'talon' | 'screen-time';
+export type UnlockSource = 'talon' | 'screen-time' | 'extension';
 
 /** A few minutes of a distracting app taken during a session ("Take 10 min"). */
 export type SoftUnlock = {
@@ -16,6 +23,17 @@ export type SoftUnlock = {
   source: UnlockSource;
   label?: string;
 };
+
+/** A laptop unlock the Chrome extension reported through the gateway. */
+export type ExtensionUnlock = {
+  id: string;
+  minutes: number;
+  /** Epoch milliseconds. */
+  startedAt: number;
+};
+
+/** One slice of an assignment the student split into equal parts. Index counts from 1. */
+export type SessionPart = { index: number; count: number };
 
 /** A clean offline break. The timer stops for it; it isn't an unlock and doesn't count as distraction. */
 export type Pause = {
@@ -40,7 +58,9 @@ export type FocusSession = {
   endReason?: EndReason;
   unlocks: SoftUnlock[];
   pauses: Pause[];
-  /** T̂ in whole minutes, fixed when the session ends. It is what the server ranks on. */
+  /** Set when the student split the assignment into equal parts and this session is one of them. */
+  part?: SessionPart;
+  /** The t0 posted for scoring, in whole minutes, fixed when the session ends. It is what the server ranks on. */
   plannedMinutes?: number;
 };
 
@@ -52,7 +72,7 @@ export type SessionSummary = {
   /** Local calendar date the session started on, YYYY-MM-DD. */
   date: string;
   difficulty: number;
-  /** T̂ in whole minutes: the expected time for this assignment. Used for ranking and the rating. */
+  /** The scoring t0 in whole minutes (scoringMinutes, divided by the part count for a part). Used for ranking and the rating. */
   t0: number;
   /** T_task in whole minutes: active time minus soft-unlock time. */
   focusedMinutes: number;
@@ -117,11 +137,17 @@ export type PlanTask = {
   course: string;
   due?: Due;
   remainingMinutes: number;
+  /** D, 1 to 10. Decides which work goes into the best focus hours. */
+  difficulty?: number;
+  /** Set when this task is one slice of an assignment the student split. */
+  part?: SessionPart;
 };
 
 export type PlannedBlock = {
   id: string;
   assignmentId?: string;
+  /** Set on work for one part of a split assignment. */
+  part?: SessionPart;
   title: string;
   date: string;
   start: string;
@@ -130,6 +156,8 @@ export type PlannedBlock = {
 };
 
 export type PlanSettings = {
+  /** Local HH:MM. Nothing is planned before it. */
+  workStart: string;
   /** Local HH:MM. Nothing is planned after it. */
   bedtime: string;
   dailyCapMinutes: number;

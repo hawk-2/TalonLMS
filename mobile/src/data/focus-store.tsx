@@ -13,6 +13,7 @@ import { AppState } from 'react-native';
 
 import {
   estimateDifficulty,
+  fetchExtensionUnlocks,
   getLeaderboard,
   parsePlanEvent,
   postSession,
@@ -32,6 +33,7 @@ import {
   addUnlock,
   allowanceUsed,
   endSession,
+  mergeExtensionUnlocks,
   pauseSession,
   resumeSession,
   startSession,
@@ -39,16 +41,20 @@ import {
 } from './focus-session';
 import {
   DAILY_ALLOWANCE_MINUTES,
+  MAX_PARTS,
+  MIN_PARTS,
   type DayPlan,
   type DifficultyEstimate,
   type EndReason,
   type FocusSession,
   type Leaderboard,
   type PlannerState,
+  type SessionPart,
   type SessionSummary,
 } from './focus-types';
 import { sortByDue } from './logic';
-import { applyPlanEvent, initialPlannerState, planDay } from './plan-engine';
+import { hourProfile, hourQualityFor } from './focus-hours';
+import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine';
 import { GATEWAY, useStore } from './store';
 import type { Assignment, StudyBlock } from './types';
 
@@ -77,6 +83,8 @@ type Saved = {
   difficulty: Record<string, DifficultyEstimate>;
   /** Finished sessions the gateway hasn't accepted yet. */
   pending: PendingPost[];
+  /** Number of equal parts (2 to 4) an assignment is split into, by assignment ID. */
+  splits: Record<string, number>;
 };
 
 type Focus = {
@@ -104,12 +112,24 @@ type Focus = {
   resultFor: (session: FocusSession) => SessionResult | null;
   /** Today's rating from the sessions on this phone, or null with none. */
   ratingToday: number | null;
-  /** Starts a session. Returns false when it couldn't start; `error` says why. */
-  startFocus: (assignment: Assignment) => boolean;
+  /** Parts an assignment is split into, by assignment ID. Assignments that aren't split are absent. */
+  splits: Record<string, number>;
+  /** Whether the assignment can be split now: it is open, not split, and has no session yet. */
+  canSplit: (assignmentId: string) => boolean;
+  /** Whether a split can still be undone: no part has been started. */
+  canUnsplit: (assignmentId: string) => boolean;
+  /** Splits an assignment into 2 to 4 equal parts. Returns false when it can't. */
+  splitAssignment: (assignmentId: string, count: number) => boolean;
+  /** Puts a split assignment back together. Returns false once a part has been started. */
+  unsplitAssignment: (assignmentId: string) => boolean;
+  /** Starts a session, or one part of a split assignment. Returns false when it couldn't start; `error` says why. */
+  startFocus: (assignment: Assignment, part?: SessionPart) => boolean;
   takeUnlock: (minutes: number) => boolean;
   /** Stops the timer for an offline break. Returns false when there is nothing to pause. */
   pauseFocus: () => boolean;
   resumeFocus: () => boolean;
+  /** Pulls laptop unlocks from the gateway into the running session. Never throws. */
+  syncExtensionUnlocks: () => Promise<void>;
   /** Ends the running session. Returns true when it ended. */
   finishFocus: (reason: EndReason) => Promise<boolean>;
   /** Turns a request like "dinner for an hour" into a plan change. Resolves with the explanation. */
@@ -162,6 +182,7 @@ function freshSaved(): Saved {
     planner: initialPlannerState,
     difficulty: {},
     pending: [],
+    splits: {},
   };
 }
 
@@ -182,10 +203,29 @@ function restore(text: string | null): Saved {
     group: typeof old.group === 'string' && old.group ? old.group : base.group,
     sessions: sessions.map((s) => ({ ...s, pauses: Array.isArray(s.pauses) ? s.pauses : [] })),
     currentId,
-    planner: old.planner && typeof old.planner === 'object' ? old.planner : base.planner,
+    planner:
+      old.planner && typeof old.planner === 'object'
+        ? { ...old.planner, settings: { ...DEFAULT_PLAN_SETTINGS, ...old.planner.settings } }
+        : base.planner,
     difficulty: old.difficulty && typeof old.difficulty === 'object' ? old.difficulty : {},
     pending: Array.isArray(old.pending) ? old.pending : [],
+    splits: validSplits(old.splits),
   };
+}
+
+function validSplits(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (value && typeof value === 'object') {
+    for (const [id, count] of Object.entries(value)) {
+      if (Number.isInteger(count) && count >= MIN_PARTS && count <= MAX_PARTS) out[id] = count;
+    }
+  }
+  return out;
+}
+
+/** True once a session has been started on a part of the assignment. */
+function partStarted(sessions: FocusSession[], assignmentId: string) {
+  return sessions.some((s) => s.assignmentId === assignmentId && s.part !== undefined);
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -220,27 +260,34 @@ type PlanInputs = {
   sessions: FocusSession[];
   planner: PlannerState;
   difficulty: Record<string, DifficultyEstimate>;
+  splits: Record<string, number>;
   now: number;
 };
 
-function buildPlan({ assignments, blocks, sessions, planner, difficulty, now }: PlanInputs) {
+function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now }: PlanInputs) {
   try {
     const date = localDate(now);
     const history = completedPoints(sessions, completedChecker(sessions, assignments));
     const tasks = assignments
       .filter((a) => a.status === 'open')
-      .map((a) => {
-        const logged = sessions
-          .filter((s) => s.assignmentId === a.id)
-          .reduce((sum, s) => sum + sessionMinutes(s, now), 0);
+      .flatMap((a) => {
+        const own = sessions.filter((s) => s.assignmentId === a.id);
+        const logged = own.reduce((sum, s) => sum + sessionMinutes(s, now), 0);
         const level = difficulty[a.id]?.difficulty ?? DEFAULT_DIFFICULTY;
-        return {
-          assignmentId: a.id,
-          title: a.title,
-          course: a.course,
-          due: a.due,
-          remainingMinutes: Math.max(0, Math.round(expectedMinutes(level, history) - logged)),
-        };
+        const expected = expectedMinutes(level, history);
+        const base = { assignmentId: a.id, title: a.title, course: a.course, due: a.due, difficulty: level };
+        const count = splits[a.id];
+        if (count) {
+          // Each part is T̂/count. A part marked done is finished; the rest show what is left.
+          return splitTask(base, expected, count, (index) => {
+            const mine = own.filter((s) => s.part?.index === index);
+            return {
+              logged: mine.reduce((sum, s) => sum + sessionMinutes(s, now), 0),
+              done: mine.some((s) => s.endReason === 'done'),
+            };
+          });
+        }
+        return [{ ...base, remainingMinutes: Math.max(0, Math.round(expected - logged)) }];
       });
     const workedMinutesToday = Math.round(
       sessions.filter((s) => localDate(s.startedAt) === date).reduce((sum, s) => sum + sessionMinutes(s, now), 0),
@@ -252,6 +299,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, now }: 
       pinned: blocks.filter((b) => b.date === date),
       state: planner,
       workedMinutesToday,
+      hourQuality: hourQualityFor(hourProfile(sessions)),
     });
     return { plan, error: null };
   } catch (caught) {
@@ -439,14 +487,18 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const finishFocus = useCallback(
     async (reason: EndReason) => {
+      const now = Date.now();
+      // Laptop unlocks join the session before it is summarized. A slow or failed fetch is ignored.
+      const api = configRef.current;
+      const runningId = savedRef.current?.currentId;
+      const laptop = api && runningId ? await fetchExtensionUnlocks(api, runningId) : [];
       const snapshot = savedRef.current;
       const running = snapshot?.sessions.find((s) => s.id === snapshot.currentId && s.endedAt === undefined);
       if (!snapshot || !running) return false;
-      const now = Date.now();
       let ended: FocusSession;
       let summary: SessionSummary;
       try {
-        ended = endSession(running, now, reason);
+        ended = endSession(mergeExtensionUnlocks(running, laptop), now, reason);
         const history: CompletedPoint[] = completedPoints(
           snapshot.sessions.filter((s) => s.id !== running.id),
           completedChecker(snapshot.sessions, assignmentsRef.current),
@@ -486,7 +538,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   }, [submitted, finishFocus]);
 
   const startFocus = useCallback(
-    (assignment: Assignment) => {
+    (assignment: Assignment, part?: SessionPart) => {
       const snapshot = savedRef.current;
       if (!snapshot) return false;
       if (snapshot.currentId) {
@@ -503,6 +555,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             title: assignment.title,
             course: assignment.course,
             difficulty: known?.difficulty ?? DEFAULT_DIFFICULTY,
+            part,
           },
           Date.now(),
           newId('focus'),
@@ -520,6 +573,44 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [commit, pushCurrent, rate],
+  );
+
+  const canSplit = useCallback(
+    (assignmentId: string) => {
+      const snapshot = savedRef.current;
+      if (!snapshot || snapshot.splits[assignmentId]) return false;
+      return !snapshot.sessions.some((s) => s.assignmentId === assignmentId);
+    },
+    [],
+  );
+
+  const canUnsplit = useCallback((assignmentId: string) => {
+    const snapshot = savedRef.current;
+    return Boolean(snapshot?.splits[assignmentId]) && !partStarted(snapshot?.sessions ?? [], assignmentId);
+  }, []);
+
+  const splitAssignment = useCallback(
+    (assignmentId: string, count: number) => {
+      const snapshot = savedRef.current;
+      if (!snapshot || !Number.isInteger(count) || count < MIN_PARTS || count > MAX_PARTS) return false;
+      if (snapshot.sessions.some((s) => s.assignmentId === assignmentId)) return false;
+      commit((state) => ({ splits: { ...state.splits, [assignmentId]: count } }));
+      return true;
+    },
+    [commit],
+  );
+
+  const unsplitAssignment = useCallback(
+    (assignmentId: string) => {
+      const snapshot = savedRef.current;
+      if (!snapshot?.splits[assignmentId] || partStarted(snapshot.sessions, assignmentId)) return false;
+      commit((state) => {
+        const { [assignmentId]: _removed, ...rest } = state.splits;
+        return { splits: rest };
+      });
+      return true;
+    },
+    [commit],
   );
 
   const takeUnlock = useCallback(
@@ -582,6 +673,17 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return true;
   }, [commit, pushCurrent]);
 
+  const syncExtensionUnlocks = useCallback(async () => {
+    const api = configRef.current;
+    const runningId = savedRef.current?.currentId;
+    if (!api || !runningId) return;
+    const laptop = await fetchExtensionUnlocks(api, runningId);
+    if (laptop.length === 0) return;
+    commit((state) => ({
+      sessions: state.sessions.map((s) => (s.id === runningId && s.endedAt === undefined ? mergeExtensionUnlocks(s, laptop) : s)),
+    }));
+  }, [commit]);
+
   const applyChange = useCallback(
     async (text: string) => {
       const api = configRef.current;
@@ -628,6 +730,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             sessions: saved.sessions,
             planner: saved.planner,
             difficulty: saved.difficulty,
+            splits: saved.splits,
             now: clock,
           })
         : { plan: null, error: null },
@@ -662,10 +765,16 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     leaderboardError,
     resultFor,
     ratingToday,
+    splits: saved.splits,
+    canSplit,
+    canUnsplit,
+    splitAssignment,
+    unsplitAssignment,
     startFocus,
     takeUnlock,
     pauseFocus,
     resumeFocus,
+    syncExtensionUnlocks,
     finishFocus,
     applyChange,
     refreshLeaderboard,

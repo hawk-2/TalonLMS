@@ -12,6 +12,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { BadRequest, keyedLimiter } from './ai.mjs';
+import { defaultMinutes, MINUTES_EXPONENT, MINUTES_SCALE } from './focus-ai.mjs';
 import { FOCUS_ROUTES } from './handler.mjs';
 
 // The deployed gateway ships only server/gateway, so these repeat mobile/src/data. Keep them equal.
@@ -49,6 +50,21 @@ const L = {
   resource: 80,
   unlocks: 200,
 };
+
+// Calibration: the model's D counts as this many students' times.
+export const CALIBRATION_MIN_STUDENTS = 3;
+export const CALIBRATION_AI_WEIGHT = 3;
+export const MAX_EXTENSION_UNLOCKS = 50;
+export const MAX_EXTENSION_UNLOCK_MINUTES = 60;
+// Plausibility limits for a posted summary.
+export const FUTURE_SLACK_MS = 5 * 60_000;
+export const MAX_SESSION_MS = 8 * 3_600_000;
+export const MAX_DAY_CLOCK_MS = 16 * 3_600_000;
+export const CLOCK_SLACK_MINUTES = 2;
+export const T0_MIN_FACTOR = 0.25;
+export const T0_MAX_FACTOR = 2;
+/** A session can be one part of an assignment, so T0 may fall this much below the lower bound. */
+export const T0_PART_DIVISOR = 4;
 
 const NO_CONTENT = { status: 204 };
 const NOT_ALLOWED = { status: 405, body: { error: 'method not allowed' } };
@@ -290,6 +306,47 @@ export function leaderboard(data, { group, date, student: me, minRankedT0 = MIN_
   };
 }
 
+/**
+ * Refuses a summary no honest phone would send. `dayClockMs` is the clock time of the student's
+ * other sessions on the summary's date. Old-shape summaries (null T0 or minutes) skip those checks.
+ */
+export function checkPlausible(summary, { now, dayClockMs = 0 }) {
+  const clockMs = summary.endedAt - summary.startedAt;
+  if (summary.endedAt > now + FUTURE_SLACK_MS) throw new BadRequest('That session ends in the future.');
+  if (clockMs > MAX_SESSION_MS) throw new BadRequest('A session can be at most 8 hours long.');
+  if (hasTimes(summary) && summary.focusedMinutes + summary.wastedMinutes > clockMs / 60_000 + CLOCK_SLACK_MINUTES) {
+    throw new BadRequest('The focused and distracted minutes are longer than the session.');
+  }
+  if (typeof summary.t0 === 'number') {
+    const base = defaultMinutes(summary.difficulty);
+    if (summary.t0 > T0_MAX_FACTOR * base || summary.t0 < (T0_MIN_FACTOR * base) / T0_PART_DIVISOR) {
+      throw new BadRequest("The planned time doesn't fit this difficulty.");
+    }
+  }
+  if (dayClockMs + clockMs > MAX_DAY_CLOCK_MS) throw new BadRequest('That is more than 16 hours of sessions in one day.');
+}
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/**
+ * Nudges the model's D toward what students took. `totals` is each student's focused minutes on
+ * the assignment, for students with a submitted session. With fewer than three students the
+ * estimate is returned as it was. Otherwise D = (3·D_ai + m·median(implied D)) / (3 + m), to one
+ * decimal, where implied D = clamp((T/5)^(1/1.4), 1, 10), and minutes follow from the new D.
+ */
+export function calibrate(estimate, totals) {
+  const m = totals.length;
+  if (m < CALIBRATION_MIN_STUDENTS) return estimate;
+  const implied = totals.map((minutes) => clamp((minutes / MINUTES_SCALE) ** (1 / MINUTES_EXPONENT), 1, 10));
+  const difficulty =
+    Math.round(((CALIBRATION_AI_WEIGHT * estimate.difficulty + m * median(implied)) / (CALIBRATION_AI_WEIGHT + m)) * 10) / 10;
+  return { ...estimate, difficulty, minutes: Math.round(defaultMinutes(difficulty)), calibrated: true, students: m };
+}
+
 const VERSION = 1;
 const empty = () => ({ version: VERSION, students: {}, difficulty: {} });
 // The file can't grow without bound: the oldest posts and ratings go first.
@@ -369,15 +426,54 @@ export function openFocusStore(path) {
       await save();
     },
 
+    // The phone doesn't send extensionUnlocks, so a PUT for the same session keeps them.
     async setCurrent(id, session) {
       await load();
-      student(id).current = session;
+      const who = student(id);
+      const kept = session && who.current?.id === session.id ? who.current.extensionUnlocks : undefined;
+      who.current = session && kept?.length ? { ...session, extensionUnlocks: kept } : session;
       await save();
     },
 
     async current(id) {
       await load();
-      return own(data.students, id)?.current ?? null;
+      const current = own(data.students, id)?.current;
+      return current ? { ...current, extensionUnlocks: current.extensionUnlocks ?? [] } : null;
+    },
+
+    /** 'none' with no current session, 'mismatch' for another session, else 'added', 'known' or 'full'. */
+    async addExtensionUnlock(id, sessionId, unlock) {
+      await load();
+      const current = own(data.students, id)?.current;
+      if (!current) return 'none';
+      if (current.id !== sessionId) return 'mismatch';
+      const list = current.extensionUnlocks ?? [];
+      if (list.some((earlier) => earlier.id === unlock.id)) return 'known';
+      if (list.length >= MAX_EXTENSION_UNLOCKS) return 'full';
+      current.extensionUnlocks = [...list, unlock];
+      await save();
+      return 'added';
+    },
+
+    /** Clock time in ms of the student's stored sessions on `date`, leaving out the summary `exceptId`. */
+    async dayClockMs(id, date, exceptId) {
+      await load();
+      return (own(data.students, id)?.posts ?? [])
+        .filter((post) => post.summary.date === date && post.summary.id !== exceptId)
+        .reduce((sum, post) => sum + Math.max(0, post.summary.endedAt - post.summary.startedAt), 0);
+    },
+
+    /** Focused minutes per student on an assignment, for students with a submitted session there. */
+    async assignmentTotals(assignmentId) {
+      await load();
+      const totals = [];
+      for (const who of Object.values(data.students)) {
+        const posts = who.posts.filter((post) => post.summary.assignmentId === assignmentId);
+        if (!posts.some((post) => post.summary.endReason === 'submitted')) continue;
+        const timed = posts.filter((post) => typeof post.summary.focusedMinutes === 'number');
+        if (timed.length) totals.push(timed.reduce((sum, post) => sum + post.summary.focusedMinutes, 0));
+      }
+      return totals;
     },
 
     async difficulty(assignmentId) {
@@ -405,7 +501,7 @@ export function openFocusStore(path) {
  * gateway to send. Bad input answers 400. A store that can't be read or written throws, and the
  * gateway answers 500.
  */
-export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300, windowMs: 10 * 60_000 }) }) {
+export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300, windowMs: 10 * 60_000 }), clock = Date.now }) {
   // One model call per assignment while it's being rated.
   const rating = new Map();
 
@@ -424,6 +520,7 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
       const posted = parseSummary(summary);
       const name = clean(displayName, L.name);
       if (!name) throw new BadRequest('Send a display name.');
+      checkPlausible(posted, { now: clock(), dayClockMs: await store.dayClockMs(student, posted.date, posted.id) });
       await store.putSummary(student, { summary: posted, group: groupOf(group), displayName: name });
       return NO_CONTENT;
     }
@@ -434,6 +531,26 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
         throw new BadRequest('Send { "session": ... } with the running session, or { "session": null }.');
       }
       await store.setCurrent(student, input.session === null ? null : parseSession(input.session));
+      return NO_CONTENT;
+    }
+
+    if (route === '/v1/focus/current/unlocks') {
+      const input = object(body);
+      const { minutes, startedAt } = input;
+      if (typeof input.sessionId !== 'string' || !input.sessionId.trim() || typeof input.id !== 'string' || !input.id.trim()) {
+        throw new BadRequest('Send the sessionId and an id for the unlock.');
+      }
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_EXTENSION_UNLOCK_MINUTES || !isTime(startedAt)) {
+        throw new BadRequest('Send whole minutes from 1 to 60 and a startedAt time.');
+      }
+      const result = await store.addExtensionUnlock(student, input.sessionId.trim(), {
+        id: clean(input.id, L.id),
+        minutes,
+        startedAt,
+      });
+      if (result === 'none') return { status: 404, body: { error: 'No session is running.' } };
+      if (result === 'mismatch') return { status: 409, body: { error: 'That is not the running session.' } };
+      if (result === 'full') throw new BadRequest('This session has too many unlocks.');
       return NO_CONTENT;
     }
 
@@ -448,8 +565,13 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
 
     if (route === '/v1/difficulty') {
       const assignment = parseAssignment(object(body));
+      // Only the answer is calibrated; the stored rating stays as the model gave it.
+      const calibrated = async (result) =>
+        result.status === 200 && !result.body.fallback
+          ? { ...result, body: calibrate(result.body, await store.assignmentTotals(assignment.id)) }
+          : result;
       const cached = await store.difficulty(assignment.id);
-      if (cached) return { status: 200, body: cached };
+      if (cached) return calibrated({ status: 200, body: cached });
       // Two students asking about the same assignment share one call. A fallback isn't kept, so
       // the next request asks the model again.
       let pending = rating.get(assignment.id);
@@ -463,7 +585,7 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
           .finally(() => rating.delete(assignment.id));
         rating.set(assignment.id, pending);
       }
-      return pending;
+      return calibrated(await pending);
     }
 
     // POST /v1/plan/event

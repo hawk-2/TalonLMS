@@ -4,9 +4,9 @@ import { StyleSheet, View } from 'react-native';
 
 import { TextField } from '@/components/fields';
 import { Text } from '@/components/text';
-import { Button, Card, Divider } from '@/components/ui';
+import { Button, Card, Divider, TextLink } from '@/components/ui';
 import { useFocus } from '@/data/focus-store';
-import type { DayPlan } from '@/data/focus-types';
+import { MAX_PARTS, MIN_PARTS, type DayPlan, type SessionPart } from '@/data/focus-types';
 import { minutesBetween, timeRange } from '@/data/logic';
 import { useStore } from '@/data/store';
 import type { Assignment, StudyBlock } from '@/data/types';
@@ -21,6 +21,8 @@ type Item = {
   end: string;
   kind: 'work' | 'break' | 'protected';
   assignmentId?: string;
+  /** Set on work for one part of a split assignment. */
+  part?: SessionPart;
   /** Placed by the student, not by the planner. */
   pinned: boolean;
 };
@@ -38,6 +40,7 @@ function dayItems(plan: DayPlan, pinned: StudyBlock[], assignments: Assignment[]
     end: b.end,
     kind: b.kind,
     assignmentId: b.assignmentId,
+    part: b.part,
     pinned: false,
   }));
   const own: Item[] = pinned.map((b) => ({
@@ -51,6 +54,11 @@ function dayItems(plan: DayPlan, pinned: StudyBlock[], assignments: Assignment[]
   }));
   return [...planned, ...own].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
+
+const partOf = (part: SessionPart) => `Part ${part.index} of ${part.count}`;
+
+/** The title with its part, as in "Essay, part 2 of 3". */
+const titled = (item: Item) => (item.part ? `${item.title}, ${partOf(item.part).toLowerCase()}` : item.title);
 
 function hhmm(ms: number) {
   const d = new Date(ms);
@@ -86,10 +94,13 @@ function NowNext() {
 
   const begin = (item: Item) => {
     const assignment = assignments.find((a) => a.id === item.assignmentId);
-    if (assignment && startFocus(assignment)) router.push('/focus');
+    if (assignment && startFocus(assignment, item.part)) router.push('/focus');
   };
   const startable = (item: Item) =>
     item.kind === 'work' && assignments.some((a) => a.id === item.assignmentId && a.status === 'open');
+  // The student's own study blocks stay as they placed them.
+  const splittable = (item: Item): item is Item & { assignmentId: string } =>
+    startable(item) && !item.pinned && item.assignmentId !== undefined;
 
   return (
     <Card title="Now and next">
@@ -119,12 +130,13 @@ function NowNext() {
           </Text>
           {now ? (
             <>
-              <Text variant="heading">{now.title}</Text>
+              <Text variant="heading">{titled(now)}</Text>
               <Text variant="subtitle" color="textMuted">
                 {timeRange(now.start, now.end)} · {minutesBetween(now.start, now.end)} min
                 {now.kind === 'break' ? ' break' : now.pinned ? ' · scheduled by you' : ''}
               </Text>
               {!current && startable(now) ? <Button label="Start" onPress={() => begin(now)} /> : null}
+              {splittable(now) ? <SplitControl assignmentId={now.assignmentId} /> : null}
             </>
           ) : (
             <Text color="textMuted">Nothing is planned for right now.</Text>
@@ -135,7 +147,12 @@ function NowNext() {
             Next
           </Text>
           {next ? (
-            <Row item={next} />
+            <>
+              <Row item={next} />
+              {splittable(next) && next.assignmentId !== now?.assignmentId ? (
+                <SplitControl assignmentId={next.assignmentId} />
+              ) : null}
+            </>
           ) : (
             <Text color="textMuted">Nothing else is planned for today.</Text>
           )}
@@ -163,8 +180,39 @@ function Row({ item }: { item: Item }) {
         {timeRange(item.start, item.end)}
       </Text>
       <Text variant="label" style={styles.rowTitle}>
-        {item.title}
+        {titled(item)}
       </Text>
+    </View>
+  );
+}
+
+/** Splits an assignment into 2 to 4 equal parts, and puts it back together before a part is started. */
+function SplitControl({ assignmentId }: { assignmentId: string }) {
+  const { splits, canSplit, canUnsplit, splitAssignment, unsplitAssignment } = useFocus();
+  const count = splits[assignmentId];
+  const choices = Array.from({ length: MAX_PARTS - MIN_PARTS + 1 }, (_, i) => MIN_PARTS + i);
+
+  if (count) {
+    return (
+      <View style={styles.split}>
+        <Text variant="meta" color="textMuted">
+          Split into {count} equal parts.
+        </Text>
+        {canUnsplit(assignmentId) ? (
+          <TextLink label="Undo split" onPress={() => unsplitAssignment(assignmentId)} />
+        ) : null}
+      </View>
+    );
+  }
+  if (!canSplit(assignmentId)) return null;
+  return (
+    <View style={styles.split} accessibilityLabel="Split this assignment into equal parts">
+      <Text variant="meta" color="textMuted">
+        Split into
+      </Text>
+      {choices.map((n) => (
+        <TextLink key={n} label={`${n} parts`} onPress={() => splitAssignment(assignmentId, n)} />
+      ))}
     </View>
   );
 }
@@ -240,4 +288,5 @@ const styles = StyleSheet.create({
   time: { width: 112, fontFamily: fonts.medium },
   rowTitle: { flex: 1 },
   dim: { opacity: 0.55, gap: space.xs },
+  split: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
 });

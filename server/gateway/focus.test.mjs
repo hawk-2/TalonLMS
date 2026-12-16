@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+  calibrate,
   compareRows,
   createFocus,
   DIFFICULTY_BONUS,
@@ -69,7 +70,7 @@ const session = (overrides = {}) => ({
 });
 
 /** A gateway on a temp directory, with a stand-in for the model. */
-async function setup({ ai, store, webOrigins = [ORIGIN], log, allowStudent } = {}) {
+async function setup({ ai, store, webOrigins = [ORIGIN], log, allowStudent, clock = () => Date.parse('2026-12-20T00:00:00Z') } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
   const file = join(dir, 'focus-data.json');
   const calls = { difficulty: [], planEvent: [] };
@@ -83,7 +84,7 @@ async function setup({ ai, store, webOrigins = [ORIGIN], log, allowStudent } = {
       return { status: 200, body: { event: { type: 'break', minutes: 60 }, explanation: 'Break for an hour.' } };
     },
   };
-  const focus = createFocus({ store: store ?? openFocusStore(file), ai: fakeAi, ...(allowStudent ? { allowStudent } : {}) });
+  const focus = createFocus({ store: store ?? openFocusStore(file), ai: fakeAi, clock, ...(allowStudent ? { allowStudent } : {}) });
   const server = createServer(createHandler({ teamToken: TOKEN, webOrigins, snapshot: async () => ({}), signIn: async () => ({}), focus, log }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -297,12 +298,12 @@ test('PUT and GET /v1/focus/current keep one session per student, and null clear
     const put = await api('PUT', '/v1/focus/current', { body: { session: session() } });
     assert.equal(put.status, 204);
     assert.equal(put.text, '');
-    assert.deepEqual((await api('GET', '/v1/focus/current')).json, { session: session() });
+    assert.deepEqual((await api('GET', '/v1/focus/current')).json, { session: { ...session(), extensionUnlocks: [] } });
     assert.deepEqual((await api('GET', '/v1/focus/current', { student: OTHER })).json, { session: null });
 
     const changed = session({ title: 'Lab report, part 2', endedAt: at('2026-12-15') + 30 * MIN, endReason: 'done' });
     await api('PUT', '/v1/focus/current', { body: { session: changed } });
-    assert.deepEqual((await api('GET', '/v1/focus/current')).json, { session: changed });
+    assert.deepEqual((await api('GET', '/v1/focus/current')).json, { session: { ...changed, extensionUnlocks: [] } });
 
     assert.equal((await api('PUT', '/v1/focus/current', { body: { session: null } })).status, 204);
     assert.deepEqual((await api('GET', '/v1/focus/current')).json, { session: null });
@@ -584,19 +585,19 @@ test('focusPercent is null when no focused or wasted minutes were logged, and th
 
 test('the leaderboard rates each student from their posts, with D_avg over every group and day they posted', async () => {
   await withServer({}, async ({ post, board }) => {
-    const times = { t0: 60, focusedMinutes: 60, wastedMinutes: 0 };
-    // Today's session is D 2. Their other posts, on another day and in another group, are D 8 and D 2.
-    await post('a', '2026-12-15', { ...times, difficulty: 2 }, { student: ME, displayName: 'Mia' });
-    await post('b', '2026-12-14', { ...times, difficulty: 8 }, { student: ME, displayName: 'Mia' });
-    await post('c', '2026-12-15', { ...times, difficulty: 2 }, { student: ME, displayName: 'Mia', group: 'other' });
-    // D_avg = (2 + 8 + 2) / 3 = 4, so today's score factor is 1 + 0.25 · 2/4 = 1.125.
+    const times = { t0: 40, focusedMinutes: 40, wastedMinutes: 0 };
+    // Today's session is D 3. Their other posts, on another day and in another group, are D 7 and D 3.
+    await post('a', '2026-12-15', { ...times, difficulty: 3 }, { student: ME, displayName: 'Mia' });
+    await post('b', '2026-12-14', { ...times, difficulty: 7 }, { student: ME, displayName: 'Mia' });
+    await post('c', '2026-12-15', { ...times, difficulty: 3 }, { student: ME, displayName: 'Mia', group: 'other' });
+    // D_avg = (3 + 7 + 3) / 3 = 13/3, so today's score factor is 1 + 0.25 · 3/(13/3), about 1.173.
     // Noah posts an old app's summary, which has no times, and a short qualifying one is unrated.
     await post('d', '2026-12-15', { t0: 60, focusedMinutes: null, wastedMinutes: null, difficulty: 5 }, { student: OTHER, displayName: 'Noah' });
     await post('e', '2026-12-15', { t0: 20, focusedMinutes: 20, wastedMinutes: 0, difficulty: 5 }, { student: THIRD, displayName: 'Lee' });
     const { json } = await board('2026-12-15');
     assert.equal(json.formulasPending, false);
     const byName = Object.fromEntries(json.rows.map((r) => [r.name, r]));
-    assert.equal(byName.Mia.rating, 1125);
+    assert.equal(byName.Mia.rating, 1173);
     assert.equal(byName.Mia.focusPercent, 100);
     assert.equal(byName.Noah.rating, null);
     assert.equal(byName.Noah.focusPercent, null);
@@ -692,7 +693,7 @@ test('data survives a restart and is written through a temp file', async () => {
     const second = await setup({ store: openFocusStore(file) });
     try {
       assert.equal((await second.board()).json.rows[0].minutesWorked, 33);
-      assert.deepEqual((await second.api('GET', '/v1/focus/current')).json, { session: session() });
+      assert.deepEqual((await second.api('GET', '/v1/focus/current')).json, { session: { ...session(), extensionUnlocks: [] } });
     } finally {
       await second.close();
     }
@@ -1018,5 +1019,253 @@ test('hosted: configured browsers can preflight the focus routes, and replies ca
     assert.equal(unauthorized.headers.get('access-control-allow-origin'), ORIGIN);
     const stranger = await api('GET', '/v1/focus/current', { headers: { origin: 'https://other.example' } });
     assert.equal(stranger.headers.get('access-control-allow-origin'), null);
+  });
+});
+
+const unlock = (overrides = {}) => ({ sessionId: 'session-1', id: 'ext-1', minutes: 10, startedAt: at('2026-12-15') + 5 * MIN, ...overrides });
+
+test('POST /v1/focus/current/unlocks adds a laptop unlock to the running session, once per id', async () => {
+  await withServer({}, async ({ api }) => {
+    await api('PUT', '/v1/focus/current', { body: { session: session() } });
+    const first = await api('POST', '/v1/focus/current/unlocks', { body: unlock() });
+    assert.equal(first.status, 204);
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock() })).status, 204);
+    await api('POST', '/v1/focus/current/unlocks', { body: unlock({ id: 'ext-2', minutes: 5 }) });
+    const { json } = await api('GET', '/v1/focus/current');
+    assert.deepEqual(json.session.extensionUnlocks, [
+      { id: 'ext-1', minutes: 10, startedAt: at('2026-12-15') + 5 * MIN },
+      { id: 'ext-2', minutes: 5, startedAt: at('2026-12-15') + 5 * MIN },
+    ]);
+    // Another student's session is untouched.
+    assert.deepEqual((await api('GET', '/v1/focus/current', { student: OTHER })).json, { session: null });
+  });
+});
+
+test('the laptop unlock route answers 404 with no session and 409 for another session', async () => {
+  await withServer({}, async ({ api }) => {
+    const none = await api('POST', '/v1/focus/current/unlocks', { body: unlock() });
+    assert.equal(none.status, 404);
+    assert.equal(typeof none.json.error, 'string');
+    await api('PUT', '/v1/focus/current', { body: { session: session() } });
+    const other = await api('POST', '/v1/focus/current/unlocks', { body: unlock({ sessionId: 'session-2' }) });
+    assert.equal(other.status, 409);
+    assert.equal(typeof other.json.error, 'string');
+    assert.deepEqual((await api('GET', '/v1/focus/current')).json.session.extensionUnlocks, []);
+  });
+});
+
+test('the laptop unlock route refuses bad bodies, needs the team code and the student header, and takes POST only', async () => {
+  await withServer({}, async ({ api }) => {
+    await api('PUT', '/v1/focus/current', { body: { session: session() } });
+    const bad = [
+      {},
+      unlock({ sessionId: 5 }),
+      unlock({ id: '' }),
+      unlock({ minutes: 0 }),
+      unlock({ minutes: 61 }),
+      unlock({ minutes: 2.5 }),
+      unlock({ minutes: '10' }),
+      unlock({ startedAt: 'now' }),
+    ];
+    for (const body of bad) {
+      const response = await api('POST', '/v1/focus/current/unlocks', { body });
+      assert.equal(response.status, 400, JSON.stringify(body));
+      assert.equal(typeof response.json.error, 'string');
+    }
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: '[]' })).status, 400);
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock(), token: null })).status, 401);
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock(), student: null })).status, 400);
+    assert.equal((await api('GET', '/v1/focus/current/unlocks')).status, 405);
+    assert.equal(routeName('/v1/focus/current/unlocks'), '/v1/focus/current/unlocks');
+    // 60 minutes is the most.
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock({ minutes: 60 }) })).status, 204);
+  });
+});
+
+test('a session keeps at most 50 laptop unlocks', async () => {
+  await withServer({}, async ({ api }) => {
+    await api('PUT', '/v1/focus/current', { body: { session: session() } });
+    for (let i = 0; i < 50; i += 1) {
+      assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock({ id: `e${i}` }) })).status, 204);
+    }
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock({ id: 'e49' }) })).status, 204);
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock({ id: 'e50' }) })).status, 400);
+    assert.equal((await api('GET', '/v1/focus/current')).json.session.extensionUnlocks.length, 50);
+  });
+});
+
+test('a PUT for the same session keeps its laptop unlocks, and a new session drops them', async () => {
+  await withServer({}, async ({ api }) => {
+    await api('PUT', '/v1/focus/current', { body: { session: session() } });
+    await api('POST', '/v1/focus/current/unlocks', { body: unlock() });
+    const changed = session({ title: 'Renamed', endedAt: at('2026-12-15') + 30 * MIN, endReason: 'done' });
+    await api('PUT', '/v1/focus/current', { body: { session: changed } });
+    assert.deepEqual((await api('GET', '/v1/focus/current')).json.session.extensionUnlocks.map((u) => u.id), ['ext-1']);
+    await api('PUT', '/v1/focus/current', { body: { session: session({ id: 'session-2' }) } });
+    assert.deepEqual((await api('GET', '/v1/focus/current')).json.session.extensionUnlocks, []);
+    await api('PUT', '/v1/focus/current', { body: { session: null } });
+    assert.equal((await api('POST', '/v1/focus/current/unlocks', { body: unlock({ sessionId: 'session-2' }) })).status, 404);
+  });
+});
+
+test('laptop unlocks survive a restart and are rate-limited like other writes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
+  const file = join(dir, 'focus-data.json');
+  try {
+    const first = await setup({ store: openFocusStore(file) });
+    await first.api('PUT', '/v1/focus/current', { body: { session: session() } });
+    await first.api('POST', '/v1/focus/current/unlocks', { body: unlock() });
+    await first.close();
+    const second = await setup({ store: openFocusStore(file), allowStudent: () => false });
+    try {
+      assert.equal((await second.api('GET', '/v1/focus/current')).status, 429);
+      assert.equal((await second.api('POST', '/v1/focus/current/unlocks', { body: unlock({ id: 'x' }) })).status, 429);
+    } finally {
+      await second.close();
+    }
+    const third = await setup({ store: openFocusStore(file) });
+    try {
+      assert.deepEqual((await third.api('GET', '/v1/focus/current')).json.session.extensionUnlocks.map((u) => u.id), ['ext-1']);
+    } finally {
+      await third.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** A student's submitted session on one assignment that took `focused` minutes. */
+const submit = (api, student, assignmentId, focused, extra = {}) =>
+  api('POST', '/v1/focus/sessions', {
+    student,
+    body: {
+      displayName: `S-${student.slice(0, 2)}`,
+      group: 'mock',
+      summary: summary(`${student}-${assignmentId}-${focused}`, '2026-12-15', {
+        minutes: focused + 10,
+        t0: 48,
+        focusedMinutes: focused,
+        wastedMinutes: 0,
+        assignmentId,
+        endReason: 'submitted',
+        ...extra,
+      }),
+    },
+  });
+const rate = (api, id = 'A1', student = ME) => api('POST', '/v1/difficulty', { student, body: { assignment: { id, title: 'Essay', course: 'English' } } });
+
+test('difficulty stays the model rating until three students have submitted the assignment', async () => {
+  await withServer({}, async ({ api, calls }) => {
+    await submit(api, ME, 'A1', 100);
+    await submit(api, OTHER, 'A1', 100);
+    // A third post that is not submitted does not count either.
+    await submit(api, THIRD, 'A1', 100, { endReason: 'done' });
+    const { json } = await rate(api);
+    assert.equal(json.difficulty, 7);
+    assert.equal(json.minutes, 45);
+    assert.equal(json.calibrated, undefined);
+    assert.equal(json.students, undefined);
+    assert.equal(calls.difficulty.length, 1);
+  });
+});
+
+test('three submitted students pull D toward the median implied D, and the cached rating is unchanged', async () => {
+  await withServer({}, async ({ api, calls, file }) => {
+    // 48 minutes is D 5 (5 · 5^1.4 = 47.6). Totals sum a student's sessions on the assignment.
+    await submit(api, ME, 'A1', 48);
+    await submit(api, OTHER, 'A1', 48);
+    await submit(api, THIRD, 'A1', 30);
+    await submit(api, THIRD, 'A1', 18, { endReason: 'done' });
+    const { json } = await rate(api);
+    const implied = (48 / 5) ** (1 / 1.4);
+    const expected = Math.round(((3 * 7 + 3 * implied) / 6) * 10) / 10;
+    assert.equal(json.difficulty, expected);
+    assert.equal(json.minutes, Math.round(5 * expected ** 1.4));
+    assert.equal(json.calibrated, true);
+    assert.equal(json.students, 3);
+    assert.equal(json.assignmentId, 'A1');
+    assert.equal(calls.difficulty.length, 1);
+    // A repeat is served from the cache and calibrated again; the stored estimate is the model's.
+    assert.equal((await rate(api)).json.difficulty, expected);
+    assert.equal(calls.difficulty.length, 1);
+    const stored = JSON.parse(await readFile(file, 'utf8')).difficulty.A1;
+    assert.equal(stored.difficulty, 7);
+    assert.equal(stored.calibrated, undefined);
+  });
+});
+
+test('calibration weights the model as three students, clamps implied D to 1..10 and uses the median', () => {
+  const estimate = { assignmentId: 'A', difficulty: 4, minutes: 31, fallback: false };
+  assert.equal(calibrate(estimate, [10, 10]), estimate);
+  // Tiny times imply D 1, huge ones D 10; the median of 1, 1, 10 is 1: (3·4 + 3·1)/6 = 2.5.
+  assert.equal(calibrate(estimate, [1, 2, 5000]).difficulty, 2.5);
+  // Four students: the median is the mean of the middle two. D = (12 + 4·5.5)/7 rounds to 4.9.
+  const four = calibrate(estimate, [1, 5, 5000, 5000]);
+  assert.equal(four.students, 4);
+  assert.equal(four.calibrated, true);
+  assert.equal(four.difficulty, Math.round(((12 + 4 * 5.5) / 7) * 10) / 10);
+  assert.equal(four.minutes, Math.round(5 * four.difficulty ** 1.4));
+});
+
+test('old sessions without focused minutes, and an assignment fallback, are not calibrated', async () => {
+  await withServer({}, async ({ api }) => {
+    for (const student of [ME, OTHER, THIRD]) await submit(api, student, 'A1', 30, { focusedMinutes: null, wastedMinutes: null });
+    assert.equal((await rate(api)).json.calibrated, undefined);
+  });
+  const ai = { difficulty: async (a) => ({ status: 200, body: { assignmentId: a.id, difficulty: 5, minutes: 48, reason: 'x', fallback: true } }), planEvent: async () => ({ status: 200, body: {} }) };
+  await withServer({ ai }, async ({ api }) => {
+    for (const student of [ME, OTHER, THIRD]) await submit(api, student, 'A1', 30);
+    assert.equal((await rate(api)).json.calibrated, undefined);
+  });
+});
+
+test('summaries that could not have happened are refused with a short message', async () => {
+  await withServer({}, async ({ api, post }) => {
+    const refused = async (options, expected) => {
+      const response = await post(`r${Math.random()}`, '2026-12-15', options);
+      assert.equal(response.status, 400, JSON.stringify(options));
+      assert.match(response.json.error, expected);
+      assert.ok(response.json.error.length < 80);
+    };
+    const now = Date.parse('2026-12-20T00:00:00Z');
+    // Ends more than 5 minutes after the gateway's clock.
+    await refused({ startedAt: now - 30 * MIN, endedAt: now + 6 * MIN }, /future/);
+    // Over 8 hours of clock time.
+    await refused({ minutes: 8 * 60 + 1, focusedMinutes: null, wastedMinutes: null }, /8 hours/);
+    // More focused and wasted minutes than the clock plus 2.
+    await refused({ minutes: 40, focusedMinutes: 38, wastedMinutes: 5 }, /longer than the session/);
+    // T0 outside 0.25x to 2x of 5 · D^1.4 (47.6 for D 5), less a quarter of the low end for parts.
+    await refused({ t0: 96 }, /planned time/);
+    await refused({ t0: 2 }, /planned time/);
+    assert.equal((await api('GET', '/v1/leaderboard?group=mock&date=2026-12-15')).json.rows.length, 0);
+
+    // Edges that pass: 5 minutes ahead, exactly 8 hours, the clock plus 2 minutes, T0 at 2x and at the low bound.
+    assert.equal((await post('e1', '2026-12-15', { startedAt: now - 30 * MIN, endedAt: now + 5 * MIN })).status, 204);
+    assert.equal((await post('e2', '2026-12-14', { minutes: 8 * 60, focusedMinutes: null, wastedMinutes: null })).status, 204);
+    assert.equal((await post('e3', '2026-12-13', { minutes: 40, focusedMinutes: 37, wastedMinutes: 5 })).status, 204);
+    assert.equal((await post('e4', '2026-12-12', { t0: 95 })).status, 204);
+    assert.equal((await post('e5', '2026-12-11', { t0: 4 })).status, 204);
+  });
+});
+
+test('a student cannot log more than 16 hours of sessions in one day, and a repost replaces its own time', async () => {
+  await withServer({}, async ({ post }) => {
+    const long = { minutes: 8 * 60, focusedMinutes: null, wastedMinutes: null };
+    assert.equal((await post('a', '2026-12-15', long)).status, 204);
+    assert.equal((await post('b', '2026-12-15', long)).status, 204);
+    const third = await post('c', '2026-12-15', { ...long, minutes: 10 });
+    assert.equal(third.status, 400);
+    assert.match(third.json.error, /16 hours/);
+    // Reposting 'b' counts it once, not twice.
+    assert.equal((await post('b', '2026-12-15', long)).status, 204);
+    // Another day and another student have their own total.
+    assert.equal((await post('d', '2026-12-14', long)).status, 204);
+    assert.equal((await post('e', '2026-12-15', long, { student: OTHER })).status, 204);
+  });
+});
+
+test('old-shape summaries with null t0 and times still pass the checks', async () => {
+  await withServer({}, async ({ post }) => {
+    assert.equal((await post('old', '2026-12-15', { t0: null, focusedMinutes: null, wastedMinutes: null })).status, 204);
   });
 });

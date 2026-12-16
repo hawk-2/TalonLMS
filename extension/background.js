@@ -1,5 +1,6 @@
 import { DEFAULT_DOMAINS, buildRules } from './lib/domains.js';
 import { allowanceLeft } from './lib/allowance.js';
+import { makeUnlock, enqueue, flushQueue, postUnlock } from './lib/unlocks.js';
 
 const POLL = 'poll';
 const RESUME = 'resume';
@@ -53,19 +54,33 @@ async function poll() {
   } catch (error) {
     await chrome.storage.local.set({ connected: false });
     await reconcile(state, Date.now());
+    return;
   }
+  await flushUnlocks();
+}
+// Report queued laptop unlocks to the gateway. Runs after each successful poll,
+// so a failed post is retried on the next alarm until it is 24 h old.
+async function flushUnlocks() {
+  const state = await chrome.storage.local.get(['gateway', 'teamCode', 'studentId', 'unlockQueue', 'session']);
+  if (!state.unlockQueue?.length || !state.gateway || !state.teamCode || !state.studentId) return;
+  const known = [state.session?.extensionUnlocks, state.session?.unlocks].flatMap(list => Array.isArray(list) ? list.map(x => x?.id) : []);
+  const remaining = await flushQueue(state.unlockQueue, entry => postUnlock(fetch, state, entry), Date.now(), known);
+  await chrome.storage.local.set({ unlockQueue: remaining });
 }
 async function unlock(minutes) {
   if (![5, 10, 15].includes(minutes)) throw new Error('Invalid unlock length.');
-  const state = await chrome.storage.local.get(['session', 'lastSuccess', 'unlockUntil', 'unlocks', 'domains']);
+  const state = await chrome.storage.local.get(['session', 'lastSuccess', 'unlockUntil', 'unlocks', 'unlockQueue', 'domains']);
   const now = Date.now();
   if (!state.session || state.session.endedAt || !state.lastSuccess || now - state.lastSuccess > STALE_MS) throw new Error('No active focus session.');
   if (state.unlockUntil > now) throw new Error('A break is already active.');
-  if (allowanceLeft(state.unlocks, now) < minutes) throw new Error('Not enough allowance left.');
-  const unlocks = [...(state.unlocks ?? []), { startedAt: now, minutes, sessionId: state.session.id }];
+  if (allowanceLeft(state.unlocks, now, state.session) < minutes) throw new Error('Not enough allowance left.');
+  const entry = makeUnlock(state.session.id, minutes, now);
+  const unlocks = [...(state.unlocks ?? []), entry];
+  const unlockQueue = enqueue(state.unlockQueue, entry);
   const unlockUntil = now + minutes * 60000;
-  await chrome.storage.local.set({ unlocks, unlockUntil });
+  await chrome.storage.local.set({ unlocks, unlockQueue, unlockUntil });
   await reconcile({ ...state, unlockUntil }, now);
+  void serial(flushUnlocks);
 }
 async function initialize() {
   await chrome.alarms.create(POLL, { periodInMinutes: 0.5 });
@@ -84,7 +99,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!['refresh', 'unlock', 'settingsChanged'].includes(message?.type)) return;
   serial(async () => {
     if (message.type === 'settingsChanged') {
-      await chrome.storage.local.set({ connected: false, session: null, lastSuccess: null, unlockUntil: null });
+      await chrome.storage.local.set({ connected: false, session: null, lastSuccess: null, unlockUntil: null, unlockQueue: [] });
       await setRules(false, []);
     }
     if (message.type === 'unlock') await unlock(message.minutes);

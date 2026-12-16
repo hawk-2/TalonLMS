@@ -3,7 +3,7 @@
 //
 // Every coefficient is subject to change, so each one is a named constant here.
 
-import type { FocusSession } from './focus-types.ts';
+import { MAX_PAUSE_MINUTES, type FocusSession, type SessionPart } from './focus-types.ts';
 
 /** Kept for callers that still check it. The formulas are final. */
 export const FORMULAS_PENDING = false;
@@ -31,10 +31,17 @@ export const UNLOCK_SCALE_STEP = 0.1;
 export const MIN_FOCUS_SCALE = 0.4;
 /** Minutes added to T_leaderboard for each soft unlock. */
 export const UNLOCK_PENALTY_MINUTES = 2;
+// Anti-sandbagging: the t0 posted for scoring is T_default(D) until the student has
+// SCORING_WARMUP completed assignments. After that it is T̂ clamped to
+// [SCORING_MIN_RATIO, SCORING_MAX_RATIO] × T_default(D). The scheduler keeps the unclamped T̂.
+export const SCORING_WARMUP = 5;
+export const SCORING_MIN_RATIO = 0.67;
+export const SCORING_MAX_RATIO = 1.5;
 /** Rating = RATING_SCALE·ΣScore/ΣT̂. */
 export const RATING_SCALE = 1000;
 
 const MS_PER_MINUTE = 60_000;
+const MAX_PAUSE_MS = MAX_PAUSE_MINUTES * MS_PER_MINUTE;
 const MIN_DIFFICULTY = 1;
 const MAX_DIFFICULTY = 10;
 
@@ -106,9 +113,32 @@ export function expectedMinutes(difficulty: number, points: CompletedPoint[]): n
   const fit = fitPersonal(points);
   const fallback = defaultMinutes(difficulty);
   if (!fit) return fallback;
-  const n = points.filter((p) => p.difficulty > 0 && p.taskMinutes > 0 && Number.isFinite(p.taskMinutes)).length;
+  const n = completedCount(points);
   const personal = fit.base * Math.pow(difficulty, fit.scaling);
   return (n / (n + PRIOR_WEIGHT)) * personal + (PRIOR_WEIGHT / (n + PRIOR_WEIGHT)) * fallback;
+}
+
+const isUsable = (p: CompletedPoint) => p.difficulty > 0 && p.taskMinutes > 0 && Number.isFinite(p.taskMinutes);
+
+/** Number of completed assignments that carry a usable point. Each assignment is one point however many parts it had. */
+export function completedCount(points: CompletedPoint[]): number {
+  return points.filter(isUsable).length;
+}
+
+/**
+ * The t0 for scoring a whole assignment. T_default(D) while the student has fewer
+ * than SCORING_WARMUP completed assignments, then T̂ clamped to 0.67 to 1.5 times T_default(D).
+ */
+export function scoringMinutes(difficulty: number, points: CompletedPoint[]): number {
+  const fallback = defaultMinutes(difficulty);
+  if (completedCount(points) < SCORING_WARMUP) return fallback;
+  return clamp(expectedMinutes(difficulty, points), SCORING_MIN_RATIO * fallback, SCORING_MAX_RATIO * fallback);
+}
+
+/** A part's share of the assignment's scoring minutes, in whole minutes and at least 1. */
+export function partMinutes(minutes: number, part?: SessionPart): number {
+  const count = part && part.count >= 1 ? part.count : 1;
+  return Math.max(1, Math.round(minutes / count));
 }
 
 export type SessionTimes = {
@@ -127,10 +157,13 @@ type Interval = [number, number];
 
 const overlap = (a: Interval, b: Interval) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
 
-/** Pauses clipped to the session, with an open pause running to `end`. */
+/** Pauses clipped to the session. A pause never lasts past MAX_PAUSE_MINUTES, and an open one runs to `end` at most. */
 function pausedIntervals(session: FocusSession, end: number): Interval[] {
   return (session.pauses ?? [])
-    .map((p): Interval => [Math.max(p.startedAt, session.startedAt), Math.min(p.endedAt ?? end, end)])
+    .map((p): Interval => [
+      Math.max(p.startedAt, session.startedAt),
+      Math.min(p.endedAt ?? end, p.startedAt + MAX_PAUSE_MS, end),
+    ])
     .filter(([from, to]) => to > from);
 }
 
@@ -145,12 +178,23 @@ export function sessionTimes(session: FocusSession, now: number): SessionTimes {
   const paused = pauses.reduce((sum, [from, to]) => sum + (to - from), 0);
   const activeMs = Math.max(0, wall - paused);
 
-  // An unlock cut short by the end of the session counts only up to the end,
-  // and a pause inside an unlock isn't counted twice.
+  // An unlock cut short by the end of the session counts only up to the end.
+  // Overlapping unlocks (phone and laptop) count once, and a pause inside an unlock isn't counted twice.
+  const spans = session.unlocks
+    .map((unlock): Interval => [
+      Math.max(unlock.startedAt, session.startedAt),
+      Math.min(unlock.startedAt + unlock.minutes * MS_PER_MINUTE, end),
+    ])
+    .filter(([from, to]) => to > from)
+    .sort((a, b) => a[0] - b[0]);
+  const merged: Interval[] = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+    else merged.push([span[0], span[1]]);
+  }
   let distractedMs = 0;
-  for (const unlock of session.unlocks) {
-    const span: Interval = [Math.max(unlock.startedAt, session.startedAt), Math.min(unlock.startedAt + unlock.minutes * MS_PER_MINUTE, end)];
-    if (span[1] <= span[0]) continue;
+  for (const span of merged) {
     distractedMs += span[1] - span[0] - pauses.reduce((sum, p) => sum + overlap(span, p), 0);
   }
   distractedMs = clamp(distractedMs, 0, activeMs);
@@ -208,11 +252,14 @@ export function dailyRating(sessions: { score: number; expectedMinutes: number }
 /** Whole-minute figures the phone posts for an ended session. */
 export type SessionFigures = { t0: number; focusedMinutes: number; wastedMinutes: number };
 
-/** T̂, T_task and T_distracted in whole minutes. `history` holds the student's other finished assignments. */
+/**
+ * The scoring t0, T_task and T_distracted in whole minutes. `history` holds the student's other
+ * finished assignments. A part posts its share of the assignment's scoring minutes.
+ */
 export function sessionFigures(session: FocusSession, history: CompletedPoint[], now = Date.now()): SessionFigures {
   const times = sessionTimes(session, now);
   return {
-    t0: Math.max(1, Math.round(expectedMinutes(session.difficulty, history))),
+    t0: partMinutes(scoringMinutes(session.difficulty, history), session.part),
     focusedMinutes: Math.round(times.taskMinutes),
     wastedMinutes: Math.round(times.distractedMinutes),
   };

@@ -149,7 +149,50 @@ function pageUrl(record, source) {
   return `https://${school}.myschoolapp.com${BLACKBAUD_CENTER}`;
 }
 
-export function toSnapshot(raw, source, timezone) {
+/** The topic titles of each class, in the order the provider listed them, without repeats. */
+function topicsByClass(raw) {
+  const byClass = new Map();
+  for (const t of raw.topics ?? []) {
+    if (!t.title) continue;
+    const id = idOf(t.section);
+    byClass.set(id, [...new Set([...(byClass.get(id) ?? []), t.title])]);
+  }
+  return byClass;
+}
+
+/**
+ * Open assignments with no topic of their own, grouped by class, for classes with at least two
+ * topics. A class with one topic needs no matching (toSnapshot gives it that topic), and a class
+ * with none has nothing to match to. Only titles and topic titles are listed: that is all a
+ * matcher needs to see.
+ */
+export function topicGaps(raw) {
+  const byClass = topicsByClass(raw);
+  const listed = new Set((raw.topics ?? []).filter((t) => t.title).map((t) => `${idOf(t.section)}/${idOf(t.metadata?.ref)}`));
+  const done = new Set(raw.studentAssignments.filter((s) => s.progress === 'PROGRESS_STATUS_COMPLETED').map((s) => idOf(s.assignment)));
+  const returned = new Set(raw.submissions.filter((s) => s.status === 'SUBMISSION_STATUS_RETURNED').map((s) => idOf(s.assignment)));
+  const groups = new Map();
+  for (const a of raw.assignments) {
+    const classId = idOf(a.section);
+    const topics = byClass.get(classId);
+    const id = idOf(a.metadata.ref);
+    if (!topics || topics.length < 2 || !a.title || !id) continue;
+    if (done.has(id) || returned.has(id)) continue;
+    if (a.topic && listed.has(`${classId}/${idOf(a.topic)}`)) continue;
+    const group = groups.get(classId) ?? { classId, topics, assignments: [] };
+    group.assignments.push({ id, title: a.title });
+    groups.set(classId, group);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * `matched(classId, assignmentId)` may give a topic title found by title matching: a string,
+ * null for "no topic fits", or undefined when nothing is known yet. An assignment's own topic
+ * comes first, then the class's only topic, then a match. A match counts only when it is one of
+ * the class's topics.
+ */
+export function toSnapshot(raw, source, timezone, matched) {
   // Ids are prefixed so two providers can't collide.
   const scoped = (id) => `${source.id}:${id}`;
   const courses = new Map(raw.sections.map((s) => [idOf(s.metadata.ref), s.title || 'Class']));
@@ -163,6 +206,13 @@ export function toSnapshot(raw, source, timezone) {
   // A topic id is only unique within its class, so the class is part of the key.
   const inClass = (section, ref) => `${idOf(section)}/${idOf(ref)}`;
   const topics = new Map((raw.topics ?? []).filter((t) => t.title).map((t) => [inClass(t.section, t.metadata?.ref), t.title]));
+  const classTopics = topicsByClass(raw);
+  const guessed = (a, id) => {
+    const own = classTopics.get(idOf(a.section));
+    if (own?.length === 1) return own[0];
+    const title = matched?.(idOf(a.section), id);
+    return typeof title === 'string' && own?.includes(title) ? title : undefined;
+  };
   // Grades and handed-in work go only to the student they belong to. When the provider didn't say
   // who is signed in, none are sent: a fixture or a misbehaving adapter could hold other students' rows.
   const mine = (ref) => Boolean(raw.student) && idOf(ref) === raw.student;
@@ -180,7 +230,7 @@ export function toSnapshot(raw, source, timezone) {
   const assignments = raw.assignments.map((a) => {
     const id = idOf(a.metadata.ref);
     const studentAssignment = studentAssignments.get(id);
-    const topic = a.topic ? topics.get(inClass(a.section, a.topic)) : undefined;
+    const topic = (a.topic ? topics.get(inClass(a.section, a.topic)) : undefined) ?? guessed(a, id);
     const grade = grades.get(id)?.grade;
     const work = submitted.get(id);
     const status = returned.has(id)

@@ -17,7 +17,8 @@ import { createGrpcProxy, LMSPEC_PATH } from './grpc-proxy.mjs';
 import { createHandler } from './handler.mjs';
 import { createGatewayServer } from './http-server.mjs';
 import { assignmentCapabilities, assignmentOperation } from './assignment-operations.mjs';
-import { optional, toSnapshot } from './map.mjs';
+import { optional, topicGaps, toSnapshot } from './map.mjs';
+import { cachePath, createTopicMatcher } from './topic-match.mjs';
 
 // One team code, or several separated by commas while a new code replaces an old one.
 const TEAM_TOKENS = (process.env.TALON_TEAM_TOKEN ?? '')
@@ -152,12 +153,12 @@ async function fetchSource(source, context) {
       // A failure here only means grades and handed-in work are left out, never a failed refresh.
       call(academic, 'GetCurrentUser', {}, auth).catch(() => undefined),
     ]);
+    const raw = { sections, assignments, studentAssignments, submissions, announcements: news, topics, materials, grades, student: me?.user?.metadata?.ref?.resource_id };
+    // Corvus never files assignments under a topic. Matches already made are used now; new ones
+    // are worked out in the background and show up on a later refresh.
+    topicMatcher.schedule(source.id, topicGaps(raw));
     return {
-      ...toSnapshot(
-        { sections, assignments, studentAssignments, submissions, announcements: news, topics, materials, grades, student: me?.user?.metadata?.ref?.resource_id },
-        source,
-        TIMEZONE,
-      ),
+      ...toSnapshot(raw, source, TIMEZONE, (classId, assignmentId) => topicMatcher.lookup(source.id, classId, assignmentId)),
       capabilities,
     };
   } finally {
@@ -258,6 +259,8 @@ const model = {
   denyDataCollection: process.env.TALON_AI_ALLOW_DATA_COLLECTION !== 'true',
 };
 const ai = createAi(model);
+// Matches unfiled assignments to their class's topics: a few cheap calls, remembered on disk.
+const topicMatcher = createTopicMatcher({ ...model, path: cachePath() });
 // Sessions and ratings in one JSON file, so they last as long as the machine does.
 const focus = createFocus({
   store: openFocusStore(process.env.TALON_FOCUS_DATA ?? 'focus-data.json'),

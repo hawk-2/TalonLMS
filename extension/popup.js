@@ -4,7 +4,7 @@ async function render() {
   document.querySelector('#connection').textContent = state.connected ? 'Connected' : 'Not connected';
   const running = state.session && state.lastSuccess && Date.now() - state.lastSuccess <= 300000;
   document.querySelector('#session').textContent = running ? `Session running: ${state.session.title}${state.unlockUntil > Date.now() ? ' (break active)' : ''}` : 'No active session';
-  document.querySelector('#allowance').textContent = `${allowanceLeft(state.unlocks)} minutes left today`;
+  document.querySelector('#allowance').textContent = `${allowanceLeft(state.unlocks, Date.now(), state.session)} minutes left today`;
 }
 document.querySelector('#options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 chrome.storage.onChanged.addListener(render);

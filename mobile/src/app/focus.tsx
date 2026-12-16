@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -6,14 +7,16 @@ import { clockText, useNow } from '@/components/focus/use-now';
 import { Text } from '@/components/text';
 import { Button, Card, Screen, TextLink } from '@/components/ui';
 import { formatDifficulty, sessionTimes } from '@/data/focus-formulas';
-import { isPaused } from '@/data/focus-session';
+import { isPaused, pauseEndsAt, pausesLeft } from '@/data/focus-session';
 import { useFocus } from '@/data/focus-store';
-import { DAILY_ALLOWANCE_MINUTES } from '@/data/focus-types';
+import { DAILY_ALLOWANCE_MINUTES, MAX_PAUSE_MINUTES, MAX_PAUSES } from '@/data/focus-types';
 import { plural } from '@/data/logic';
 import { fonts, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
 const UNLOCK_CHOICES = [5, 10, 15];
+/** How often laptop unlocks are pulled in while this screen is open. */
+const EXTENSION_SYNC_MS = 60_000;
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -21,9 +24,15 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 export default function FocusScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { current, sessions, allowanceLeft, error, takeUnlock, pauseFocus, resumeFocus, finishFocus, resultFor } =
+  const { current, sessions, allowanceLeft, error, takeUnlock, pauseFocus, resumeFocus, syncExtensionUnlocks, finishFocus, resultFor } =
     useFocus();
   const now = useNow(1000);
+
+  useEffect(() => {
+    void syncExtensionUnlocks();
+    const timer = setInterval(() => void syncExtensionUnlocks(), EXTENSION_SYNC_MS);
+    return () => clearInterval(timer);
+  }, [syncExtensionUnlocks]);
 
   const done = async () => {
     if (await finishFocus('done')) leave();
@@ -45,7 +54,9 @@ export default function FocusScreen() {
             course={current.course}
             difficulty={current.difficulty}
             elapsed={sessionTimes(current, now).activeMinutes * 60_000}
-            paused={isPaused(current)}
+            paused={isPaused(current, now)}
+            pausesLeft={pausesLeft(current)}
+            pauseEndsAt={pauseEndsAt(current)}
             unlocks={current.unlocks}
             now={now}
             allowanceLeft={allowanceLeft}
@@ -100,6 +111,8 @@ function Running({
   difficulty,
   elapsed,
   paused,
+  pausesLeft: pausesRemaining,
+  pauseEndsAt: pauseEnds,
   unlocks,
   now,
   allowanceLeft,
@@ -115,6 +128,8 @@ function Running({
   difficulty: number;
   elapsed: number;
   paused: boolean;
+  pausesLeft: number;
+  pauseEndsAt: number | null;
   unlocks: { startedAt: number; minutes: number }[];
   now: number;
   allowanceLeft: number;
@@ -148,9 +163,20 @@ function Running({
         {paused ? (
           <Text variant="item" color="primary" accessibilityLiveRegion="polite">
             Paused. The timer is stopped and this isn&apos;t counted as a distraction.
+            {pauseEnds !== null ? ` It resumes on its own in ${clockText(Math.max(0, pauseEnds - now))}.` : ''}
           </Text>
         ) : null}
-        <Button label={paused ? 'Resume' : 'Pause'} outline onPress={() => (paused ? onResume() : onPause())} />
+        <Button
+          label={paused ? 'Resume' : `Pause (${pausesRemaining} left)`}
+          outline
+          disabled={!paused && pausesRemaining <= 0}
+          onPress={() => (paused ? onResume() : onPause())}
+        />
+        {!paused && pausesRemaining <= 0 ? (
+          <Text variant="meta" color="textMuted">
+            Both pauses are used. A session gets {MAX_PAUSES}, up to {MAX_PAUSE_MINUTES} min each.
+          </Text>
+        ) : null}
         <Text color="textMuted">
           {unlocks.length} {plural(unlocks.length, 'unlock')} taken ({taken} min). {allowanceLeft} of{' '}
           {DAILY_ALLOWANCE_MINUTES} min of today&apos;s allowance left.
@@ -178,7 +204,13 @@ function Running({
             />
           ))}
         </View>
-        {allowanceLeft <= 0 ? <Text color="textMuted">No allowance is left today.</Text> : null}
+        {allowanceLeft <= 0 ? (
+          <Text color="textMuted">No allowance is left today.</Text>
+        ) : allowanceLeft < Math.max(...UNLOCK_CHOICES) ? (
+          <Text color="textMuted">
+            {allowanceLeft} min of allowance left today, so longer unlocks are off. Laptop unlocks count too.
+          </Text>
+        ) : null}
         {error ? (
           <Text color="error" accessibilityRole="alert">
             {error}

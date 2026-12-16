@@ -4,9 +4,12 @@ primary_region = 'iad'
 
 [env]
   TALON_GATEWAY_HTTP2 = 'true'
-  # The image runs as the bun user, which can't write to /app. No volume yet, so the
-  # leaderboard resets when the machine restarts.
-  TALON_FOCUS_DATA = '/tmp/talon/focus-data.json'
+  # On the talon_data volume, so the leaderboard and topic cache survive restarts and deploys.
+  TALON_FOCUS_DATA = '/data/talon/focus-data.json'
+
+[mounts]
+  source = 'talon_data'
+  destination = '/data'
 
 [http_service]
   internal_port = 8787

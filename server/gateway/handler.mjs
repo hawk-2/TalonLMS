@@ -76,6 +76,7 @@ const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIG
 export const FOCUS_ROUTES = new Map([
   ['/v1/focus/sessions', ['POST']],
   ['/v1/focus/current', ['GET', 'PUT']],
+  ['/v1/focus/current/unlocks', ['POST']],
   ['/v1/leaderboard', ['GET']],
   ['/v1/difficulty', ['POST']],
   ['/v1/plan/event', ['POST']],

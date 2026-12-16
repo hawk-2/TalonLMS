@@ -3,6 +3,8 @@ import { mock, test } from 'node:test';
 
 import {
   estimateDifficulty,
+  fetchExtensionUnlocks,
+  getCurrentSession,
   getLeaderboard,
   parsePlanEvent,
   postSession,
@@ -288,4 +290,51 @@ test('the timeout is cleared once a call finishes', async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test('getCurrentSession reads the running session and its laptop unlocks', async () => {
+  const { config, calls } = setup(
+    json(200, {
+      session: {
+        ...session,
+        extensionUnlocks: [
+          { id: 'x1', minutes: 10, startedAt: 2000 },
+          { id: '', minutes: 5, startedAt: 3000 },
+          { id: 'x2', minutes: 0, startedAt: 3000 },
+          { minutes: 5 },
+        ],
+      },
+    }),
+  );
+  const current = await getCurrentSession(config);
+  assert.equal(calls[0].url, 'https://talon.example/v1/focus/current');
+  assert.equal(calls[0].init.method, 'GET');
+  assert.deepEqual(current, { id: 's1', extensionUnlocks: [{ id: 'x1', minutes: 10, startedAt: 2000 }] });
+});
+
+test('getCurrentSession handles no session, a missing list and a bad body', async () => {
+  assert.equal(await getCurrentSession(setup(json(200, { session: null })).config), null);
+  assert.deepEqual(await getCurrentSession(setup(json(200, { session })).config), { id: 's1', extensionUnlocks: [] });
+  await assert.rejects(getCurrentSession(setup(json(200, { nope: 1 })).config), /unexpected/);
+  await assert.rejects(getCurrentSession(setup(json(200, { session: { id: 's1', extensionUnlocks: 'x' } })).config), /unexpected/);
+});
+
+test('fetchExtensionUnlocks only returns unlocks for the matching session and ignores failures', async () => {
+  const body = { session: { ...session, extensionUnlocks: [{ id: 'x1', minutes: 10, startedAt: 2000 }] } };
+  assert.equal((await fetchExtensionUnlocks(setup(json(200, body)).config, 's1')).length, 1);
+  assert.deepEqual(await fetchExtensionUnlocks(setup(json(200, body)).config, 'other'), []);
+  assert.deepEqual(await fetchExtensionUnlocks(setup(json(200, { session: null })).config, 's1'), []);
+  assert.deepEqual(await fetchExtensionUnlocks(setup(json(500, { error: 'down' })).config, 's1'), []);
+  assert.deepEqual(await fetchExtensionUnlocks(setup(new Error('offline')).config, 's1'), []);
+});
+
+test('fetchExtensionUnlocks gives up after a short timeout', async () => {
+  const hang = (call: Call) =>
+    new Promise<Response>((_, reject) => {
+      (call.init.signal as AbortSignal).addEventListener('abort', () => reject(new Error('aborted')));
+    });
+  const { config } = setup(hang);
+  const started = Date.now();
+  assert.deepEqual(await fetchExtensionUnlocks(config, 's1'), []);
+  assert.ok(Date.now() - started < 5000);
 });

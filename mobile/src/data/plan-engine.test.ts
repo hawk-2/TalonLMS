@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay } from './plan-engine.ts';
+import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine.ts';
 import type { PlanInput } from './plan-engine.ts';
 import type { PlanTask, PlannedBlock, PlannerState } from './focus-types.ts';
 
@@ -317,4 +317,114 @@ test('does not mutate its inputs', () => {
   const initialSnapshot = structuredClone(initialPlannerState);
   applyPlanEvent(initialPlannerState, { type: 'skip', assignmentId: 'q' }, { date: DATE, now: '16:00' });
   assert.deepEqual(initialPlannerState, initialSnapshot);
+});
+
+// workStart, parts and best hours
+
+const hours = (blocks: PlannedBlock[]) => work(blocks).map((b) => b.start.slice(0, 2));
+
+test('defaults to an afternoon window and never plans before it', () => {
+  assert.equal(DEFAULT_PLAN_SETTINGS.workStart, '15:00');
+  const plan = planDay(input({ now: '09:00', tasks: [task('a', 60)] }));
+  assert.equal(work(plan.blocks)[0].start, '15:00');
+  assert.equal(plan.next?.start, '15:00');
+});
+
+test('plans from now when now is later than workStart', () => {
+  const plan = planDay(input({ now: '17:20', tasks: [task('a', 60)] }));
+  assert.equal(work(plan.blocks)[0].start, '17:20');
+});
+
+test('a custom workStart moves the window', () => {
+  const plan = planDay(input({ now: '08:00', tasks: [task('a', 30)], state: stateWith({ workStart: '16:30' }) }));
+  assert.equal(work(plan.blocks)[0].start, '16:30');
+});
+
+test('splitTask makes equal parts with the same difficulty, and drops done ones', () => {
+  const base = { assignmentId: 'essay', title: 'Essay', course: 'ENG', difficulty: 7 };
+  const parts = splitTask(base, 120, 3, (i) => (i === 1 ? { logged: 0, done: true } : i === 2 ? { logged: 15, done: false } : { logged: 0, done: false }));
+  assert.deepEqual(parts.map((p) => p.part), [{ index: 1, count: 3 }, { index: 2, count: 3 }, { index: 3, count: 3 }]);
+  assert.deepEqual(parts.map((p) => p.remainingMinutes), [0, 25, 40]);
+  assert.ok(parts.every((p) => p.difficulty === 7));
+});
+
+test('schedules each part as its own task, in order, with split minutes', () => {
+  const base = { assignmentId: 'essay', title: 'Essay', course: 'ENG', difficulty: 6 };
+  const parts = splitTask(base, 120, 3, () => ({ logged: 0, done: false }));
+  const plan = planDay(
+    input({ tasks: [task('other', 30, { date: '2026-12-17' }), ...parts.reverse()], state: stateWith({ dailyCapMinutes: 600 }) }),
+  );
+  const essay = work(plan.blocks, 'essay');
+  assert.equal(workTotal(plan.blocks, 'essay'), 120);
+  for (const index of [1, 2, 3]) {
+    const mine = essay.filter((b) => b.part?.index === index);
+    assert.equal(mine.reduce((sum, b) => sum + length(b), 0), 40);
+    assert.ok(mine.every((b) => b.part?.count === 3));
+  }
+  const order = essay.map((b) => b.part?.index);
+  assert.deepEqual(order, [...order].sort());
+  assertNoOverlap(plan.blocks);
+});
+
+const evening = (quality: Record<number, number>) => quality;
+const hardEasy = [
+  { ...task('easy', 50, { date: '2026-12-16' }), difficulty: 2 },
+  { ...task('hard', 50, { date: '2026-12-16' }), difficulty: 9 },
+];
+
+test('puts the hardest work into the best hour of the planned stretch', () => {
+  const plan = planDay(
+    input({ tasks: hardEasy, hourQuality: evening({ 15: 1, 16: 2, 17: 1, 18: 1, 19: 1, 20: 1, 21: 1, 22: 1 }) }),
+  );
+  const hard = work(plan.blocks, 'hard')[0];
+  const easy = work(plan.blocks, 'easy')[0];
+  assert.ok(easy.start < hard.start, 'easy work fills the weaker hour first');
+  assert.equal(hard.start >= '15:30' && hard.start < '17:00', true);
+  assert.equal(workTotal(plan.blocks, 'hard'), 50);
+  assert.equal(workTotal(plan.blocks, 'easy'), 50);
+  assertNoOverlap(plan.blocks);
+});
+
+test('keeps parts in order when they chase the best hours', () => {
+  const parts = splitTask({ assignmentId: 'essay', title: 'Essay', course: 'ENG', difficulty: 8 }, 100, 2, () => ({ logged: 0, done: false }));
+  const plan = planDay(
+    input({
+      tasks: [...parts],
+      state: stateWith({ dailyCapMinutes: 600 }),
+      hourQuality: evening({ 15: 1, 16: 1, 17: 1, 18: 1, 19: 1, 20: 1, 21: 2, 22: 1 }),
+    }),
+  );
+  const [first, second] = [1, 2].map((i) => work(plan.blocks).filter((b) => b.part?.index === i));
+  assert.ok(first.at(-1)!.end <= second[0].start);
+  assert.equal(workTotal(plan.blocks), 100);
+});
+
+test('best hours never leave the student idle now', () => {
+  const plan = planDay(
+    input({ tasks: [{ ...task('only', 50), difficulty: 9 }], hourQuality: evening({ 15: 1, 16: 1, 17: 1, 18: 1, 19: 3, 20: 1, 21: 1, 22: 1 }) }),
+  );
+  const first = work(plan.blocks)[0];
+  assert.equal(first.start, '15:00');
+});
+
+test('best hours never push a task past its due time', () => {
+  const plan = planDay(
+    input({
+      tasks: [{ ...task('due', 50, { date: DATE, time: '17:00' }), difficulty: 9 }],
+      hourQuality: evening({ 15: 1, 16: 1, 17: 1, 18: 1, 19: 3, 20: 1, 21: 1, 22: 1 }),
+    }),
+  );
+  assert.ok(work(plan.blocks).every((b) => b.end <= '17:00'));
+  assert.deepEqual(plan.atRisk, []);
+});
+
+test('with no hour data the plan equals today\'s', () => {
+  const tasks = [
+    { ...task('a', 90, { date: '2026-12-16' }), difficulty: 3 },
+    { ...task('b', 60, { date: '2026-12-17' }), difficulty: 9 },
+  ];
+  const plain = planDay(input({ tasks }));
+  assert.deepEqual(planDay(input({ tasks, hourQuality: {} })), plain);
+  assert.deepEqual(planDay(input({ tasks, hourQuality: { 19: 1, 20: 1 } })), plain);
+  assert.deepEqual(hours(plain.blocks)[0], '15');
 });

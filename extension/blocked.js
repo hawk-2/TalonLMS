@@ -2,7 +2,7 @@ import { allowanceLeft } from './lib/allowance.js';
 const message = document.querySelector('#message');
 async function render() {
   const state = await chrome.storage.local.get(['session', 'unlocks', 'unlockUntil']);
-  const left = allowanceLeft(state.unlocks);
+  const left = allowanceLeft(state.unlocks, Date.now(), state.session);
   document.querySelector('#assignment').textContent = state.session?.title ? `Working on: ${state.session.title}` : 'Your focus session has ended.';
   document.querySelector('#allowance').textContent = `${left} minutes left today`;
   document.querySelectorAll('[data-minutes]').forEach(button => { button.disabled = !state.session || Number(button.dataset.minutes) > left || state.unlockUntil > Date.now(); });

@@ -3,10 +3,13 @@
 All routes are on the gateway. Every request sends the existing team credential, `Authorization: Bearer <team code>`, plus `X-Talon-Student: <install id>`, a random ID each phone makes on first launch. Types are in `mobile/src/data/focus-types.ts`. Bodies and replies are JSON. Errors reply `{ "error": "<message>" }` with a 4xx or 5xx status.
 
 - `POST /v1/focus/sessions` body `{ summary: SessionSummary, displayName: string, group: string }` replies 204. Posting the same `summary.id` again replaces it.
-- `PUT /v1/focus/current` body `{ session: FocusSession | null }` replies 204. The phone sets this when a session starts, changes or ends.
-- `GET /v1/focus/current` replies `{ session: FocusSession | null }` for the calling student. The browser extension polls it.
+- `PUT /v1/focus/current` body `{ session: FocusSession | null }` replies 204. The phone sets this when a session starts, changes or ends. A PUT for the session id already stored keeps that session's `extensionUnlocks`, since the phone doesn't send them; a different id starts with none.
+- `GET /v1/focus/current` replies `{ session: FocusSession | null }` for the calling student. The browser extension polls it. A session carries `extensionUnlocks`, `{ id, minutes, startedAt }[]`, empty until the laptop adds some.
+- `POST /v1/focus/current/unlocks` body `{ sessionId: string, id: string, minutes: number, startedAt: number }` replies 204. The laptop reports an unlock it granted: `minutes` is a whole number from 1 to 60 and `startedAt` is a millisecond timestamp. It appends `{ id, minutes, startedAt }` to the student's current session's `extensionUnlocks`. Sending the same `id` again changes nothing (still 204). A session keeps at most 50; a 51st new id is a 400. 404 when the student has no current session, 409 when `sessionId` isn't the current session's id. Same auth and rate limit as the other focus writes.
 - `GET /v1/leaderboard?group=<group>&date=<YYYY-MM-DD>` replies `Leaderboard`. Rows are ranked by rating (nulls last, then minutes worked). `formulasPending` is false now that the formulas are final. Students below `MIN_RANKED_T0` minutes of T̂ in the day have `qualifies: false` and no rating. See "Scoring" below.
 - `POST /v1/difficulty` body `{ assignment: { id, title, course, instructions?, resources? } }` replies `DifficultyEstimate`: `{ assignmentId, difficulty, complexity, volume, minutes, reason, fallback }`. The model rates complexity C (mental demand from the task's verbs and instructions) and volume V (workload size in subject units, such as words or pages, or problems and sub-parts), each a whole number from 1 to 10. The gateway computes `difficulty` D = 0.6·C + 0.4·V, rounded to one decimal, and `minutes` = round(5·D^1.4), so D = 2 is about 13 minutes, D = 5 about 48 and D = 8 about 92. Cached by assignment ID; a rating cached before C and V existed has no `complexity` or `volume` and is served as it was. If the model is unavailable, C = 5, V = 5, D = 5, `minutes` is 48 and `fallback` is true (not cached).
+
+  Calibration: once at least 3 different students have a session with `endReason` `submitted` on the assignment ID, the reply's D moves toward what they actually took, with no extra model call. For each such student T is their total `focusedMinutes` on that assignment (all their sessions on it; students whose sessions have no `focusedMinutes` are left out). Their implied D = clamp((T/5)^(1/1.4), 1, 10). With m students, D = (3·D_ai + m·median(implied D)) / (3 + m), rounded to one decimal, and `minutes` is recomputed from it. The reply then also has `calibrated: true` and `students: m`. The cached model rating is stored unchanged and the calibration is redone on each request, so the numbers follow new sessions. Fallback ratings are never calibrated.
 - `POST /v1/plan/event` body `{ text: string, date: string, now: string }` replies `PlanEventReply`. The model's output is validated against the `PlanEvent` union; anything invalid becomes `{ event: null, explanation }`.
 
 ## Session fields
@@ -18,6 +21,16 @@ A posted `SessionSummary` carries these, all numbers:
 - `focusedMinutes`: T_task, minutes spent on the task. Null from older app versions.
 - `wastedMinutes`: T_distracted, minutes lost to distraction. Null from older app versions.
 - `unlockCount`: the number of unlocks.
+
+`POST /v1/focus/sessions` refuses a summary that couldn't have happened, with a 400 and a short `error`:
+
+- `endedAt` is more than 5 minutes after the gateway's clock.
+- `endedAt − startedAt` is over 8 hours.
+- `focusedMinutes + wastedMinutes` is more than the session's clock minutes plus 2.
+- `t0` is above 2 × 5·D^1.4, or below 0.25 × 5·D^1.4 / 4. The extra divisor lets a session cover one part of an assignment.
+- The student's sessions on that `date` (any group, this one included, a repost counted once) add up to more than 16 hours of clock time.
+
+Summaries with a null `t0`, `focusedMinutes` or `wastedMinutes` skip the checks that need them.
 
 The gateway derives T_leaderboard = `focusedMinutes` + `wastedMinutes` + 2·`unlockCount`.
 

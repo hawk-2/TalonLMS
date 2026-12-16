@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { allowedRequest, localDue, optional, toSnapshot } from './map.mjs';
+import { allowedRequest, localDue, optional, topicGaps, toSnapshot } from './map.mjs';
 
 const ref = (id) => ({ resource_id: id });
 const meta = (id) => ({ ref: ref(id) });
@@ -122,12 +122,46 @@ const unit = {
 test('an assignment carries the title of its topic, and a missing topic adds nothing', () => {
   const snap = toSnapshot(unit, corvus, 'UTC');
   assert.equal(snap.assignments[0].topic, 'Motion');
-  assert.ok(!('topic' in snap.assignments[1]), 'a topic the provider never listed is left out');
-  assert.ok(!('topic' in snap.assignments[2]));
+  // Motion is the only topic of its class, so assignments the provider left unfiled go under it.
+  assert.equal(snap.assignments[1].topic, 'Motion');
+  assert.equal(snap.assignments[2].topic, 'Motion');
   // A topic id only means something inside its own class.
   const other = (topic) => toSnapshot({ ...unit, assignments: [{ ...unit.assignments[0], section: ref('s2'), topic: ref(topic) }] }, corvus, 'UTC');
   assert.equal(other('t2').assignments[0].topic, 'Elsewhere');
-  assert.ok(!('topic' in other('t1').assignments[0]));
+  // t1 belongs to s1, so s2 ignores it and falls back to its only topic.
+  assert.equal(other('t1').assignments[0].topic, 'Elsewhere');
+});
+
+const twoTopics = {
+  ...unit,
+  topics: [...unit.topics, { metadata: meta('t3'), section: ref('s1'), title: 'Energy' }],
+};
+
+test('with several topics, an unfiled assignment takes a remembered match that names one of them', () => {
+  const asked = [];
+  const matched = (classId, id) => (asked.push([classId, id]), { a1: 'Energy', a2: 'Nowhere', a3: null }[id]);
+  const { assignments } = toSnapshot(twoTopics, corvus, 'UTC', matched);
+  // a1 has its own topic, so it is never looked up and the match is not used.
+  assert.equal(assignments[0].topic, 'Motion');
+  assert.ok(!asked.some(([, id]) => id === 'a1'));
+  // A title that is not one of the class's topics, or no match, adds nothing.
+  assert.ok(!('topic' in assignments[1]));
+  assert.ok(!('topic' in assignments[2]));
+  const found = toSnapshot({ ...twoTopics, assignments: [raw.assignments[2]] }, corvus, 'UTC', () => 'Energy');
+  assert.equal(found.assignments[0].topic, 'Energy');
+  assert.ok(!('topic' in toSnapshot(twoTopics, corvus, 'UTC').assignments[2]), 'no matcher, no topic');
+});
+
+test('topicGaps lists open, unfiled assignments of classes with two or more topics', () => {
+  const open = { metadata: meta('a4'), section: ref('s1'), title: 'Quiz' };
+  const gaps = topicGaps({ ...twoTopics, assignments: [...twoTopics.assignments, open] });
+  // a1 is filed, a2 is handed in, a3 is returned, so only a4 is left.
+  assert.deepEqual(gaps, [{ classId: 's1', topics: ['Motion', 'Energy'], assignments: [{ id: 'a4', title: 'Quiz' }] }]);
+  assert.deepEqual(topicGaps({ ...unit, assignments: [open] }), [], 'one topic needs no matching');
+  assert.deepEqual(topicGaps({ ...raw, topics: [], assignments: [open] }), [], 'no topics, nothing to match');
+  // An unlisted topic reference counts as unfiled.
+  const stale = { ...open, topic: ref('t9') };
+  assert.equal(topicGaps({ ...twoTopics, assignments: [stale] })[0].assignments.length, 1);
 });
 
 test('materials become plain text records with their topic', () => {

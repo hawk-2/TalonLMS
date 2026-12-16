@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { EmptyState } from '@/components/data-states';
+import { BestHours } from '@/components/focus/best-hours';
 import { Text } from '@/components/text';
 import { Button, Card, Divider } from '@/components/ui';
 import { useFocus } from '@/data/focus-store';
@@ -91,6 +92,8 @@ export default function LeaderboardScreen() {
           ))}
         </Card>
       ) : null}
+
+      <BestHours />
     </ScrollView>
   );
 }

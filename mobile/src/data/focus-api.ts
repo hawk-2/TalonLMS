@@ -3,6 +3,7 @@
 import type { Assignment } from './types.ts';
 import type {
   DifficultyEstimate,
+  ExtensionUnlock,
   FocusSession,
   Leaderboard,
   LeaderboardRow,
@@ -45,6 +46,7 @@ async function call(
   path: string,
   body?: unknown,
   expectBody = true,
+  timeoutMs = TIMEOUT_MS,
 ): Promise<unknown> {
   const fetchFn = config.fetch ?? globalThis.fetch;
   const controller = new AbortController();
@@ -52,7 +54,7 @@ async function call(
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, TIMEOUT_MS);
+  }, timeoutMs);
 
   try {
     let response: Response;
@@ -104,6 +106,43 @@ export async function postSession(
 
 export async function setCurrentSession(config: FocusApiConfig, session: FocusSession | null): Promise<void> {
   await call(config, 'PUT', '/v1/focus/current', { session }, false);
+}
+
+/** The running session as the gateway holds it, with the laptop unlocks the extension logged. */
+export type CurrentSession = { id: string; extensionUnlocks: ExtensionUnlock[] };
+
+/** Laptop unlocks are asked for with a short timeout so ending a session never waits long. */
+const CURRENT_TIMEOUT_MS = 3_000;
+
+function readExtensionUnlock(value: unknown): ExtensionUnlock | null {
+  if (!isObject(value) || !isString(value.id) || !value.id || !isNumber(value.minutes) || !isNumber(value.startedAt)) {
+    return null;
+  }
+  if (value.minutes <= 0) return null;
+  return { id: value.id, minutes: value.minutes, startedAt: value.startedAt };
+}
+
+/** GET /v1/focus/current. Null when no session is running. */
+export async function getCurrentSession(config: FocusApiConfig, timeoutMs = CURRENT_TIMEOUT_MS): Promise<CurrentSession | null> {
+  const data = await call(config, 'GET', '/v1/focus/current', undefined, true, timeoutMs);
+  if (!isObject(data) || !('session' in data)) return unexpected('current session');
+  if (data.session === null) return null;
+  const session = data.session;
+  if (!isObject(session) || !isString(session.id)) return unexpected('current session');
+  const list = session.extensionUnlocks;
+  if (list !== undefined && !Array.isArray(list)) return unexpected('current session');
+  const extensionUnlocks = (list ?? []).map(readExtensionUnlock).filter((u): u is ExtensionUnlock => u !== null);
+  return { id: session.id, extensionUnlocks };
+}
+
+/** Laptop unlocks logged for `sessionId`, or an empty list when the gateway can't say. Never throws. */
+export async function fetchExtensionUnlocks(config: FocusApiConfig, sessionId: string): Promise<ExtensionUnlock[]> {
+  try {
+    const current = await getCurrentSession(config);
+    return current && current.id === sessionId ? current.extensionUnlocks : [];
+  } catch {
+    return [];
+  }
 }
 
 function readRow(value: unknown): LeaderboardRow {

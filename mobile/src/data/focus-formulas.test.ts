@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
@@ -7,6 +8,10 @@ import {
   MAX_SCALING,
   MIN_SCALING,
   averageDifficulty,
+  SCORING_MAX_RATIO,
+  SCORING_MIN_RATIO,
+  SCORING_WARMUP,
+  completedCount,
   completedPoints,
   dailyRating,
   defaultMinutes,
@@ -14,8 +19,11 @@ import {
   expectedMinutes,
   fitPersonal,
   formatDifficulty,
+  partMinutes,
   personalMinutes,
   scaleFocus,
+  scoringMinutes,
+  sessionFigures,
   sessionResult,
   sessionScore,
   sessionTimes,
@@ -148,7 +156,8 @@ test('a running session counts to now, and an open pause stops the clock', () =>
   let s = startSession(target, start, 's1');
   s = pauseSession(s, start + 10 * MIN);
   near(sessionTimes(s, start + 30 * MIN).activeMinutes, 10);
-  near(sessionTimes(s, start + 90 * MIN).activeMinutes, 10);
+  // An open pause ends by itself after 30 minutes (+40 here), so the clock runs again.
+  near(sessionTimes(s, start + 90 * MIN).activeMinutes, 60);
 });
 
 test('time away from the app is not distraction', () => {
@@ -235,4 +244,74 @@ test('completedPoints gives one point per completed assignment with T_task summe
     { difficulty: 7, taskMinutes: 90 },
   ]);
   assert.deepEqual(completedPoints(sessions, (id) => done.has(id), 'b'), [{ difficulty: 4, taskMinutes: 50 }]);
+});
+
+const pointsAt = (n: number, factor: number, difficulty = 6) =>
+  Array.from({ length: n }, () => ({ difficulty, taskMinutes: factor * defaultMinutes(difficulty) }));
+
+test('scoring minutes are T_default until the student has 5 completed assignments', () => {
+  assert.equal(SCORING_WARMUP, 5);
+  for (const n of [0, 1, 4]) near(scoringMinutes(6, pointsAt(n, 0.1)), defaultMinutes(6));
+  // The fifth assignment ends the warmup. T̂ = 5/10 personal + 5/10 default = 0.55 T_default, clamped up to 0.67.
+  near(scoringMinutes(6, pointsAt(5, 0.1)), SCORING_MIN_RATIO * defaultMinutes(6));
+});
+
+test('after the warmup scoring minutes are T̂ clamped to 0.67 to 1.5 times T_default', () => {
+  const d = defaultMinutes(6);
+  assert.equal(SCORING_MIN_RATIO, 0.67);
+  assert.equal(SCORING_MAX_RATIO, 1.5);
+  near(scoringMinutes(6, pointsAt(40, 0.01)), 0.67 * d);
+  near(scoringMinutes(6, pointsAt(40, 10)), 1.5 * d);
+  // Inside the band the value is T̂ itself.
+  const mild = pointsAt(10, 1.2);
+  const t = expectedMinutes(6, mild);
+  assert.ok(t > 0.67 * d && t < 1.5 * d);
+  near(scoringMinutes(6, mild), t);
+});
+
+test('the scheduler estimate stays unclamped', () => {
+  const sandbag = pointsAt(40, 10);
+  assert.ok(expectedMinutes(6, sandbag) > 1.5 * defaultMinutes(6));
+  assert.ok(scoringMinutes(6, sandbag) < expectedMinutes(6, sandbag));
+});
+
+test('a part scores its share of the scoring minutes, rounded and at least 1', () => {
+  assert.equal(partMinutes(61, undefined), 61);
+  assert.equal(partMinutes(60, { index: 1, count: 3 }), 20);
+  assert.equal(partMinutes(61, { index: 2, count: 4 }), 15);
+  assert.equal(partMinutes(2, { index: 1, count: 4 }), 1);
+  const part = { ...startSession({ ...target, part: { index: 2, count: 3 } }, 0, 'p2') };
+  const ended = endSession(part, 20 * MIN, 'done');
+  const figures = sessionFigures(ended, [], ended.endedAt);
+  assert.equal(figures.t0, Math.round(defaultMinutes(6) / 3));
+  assert.equal(figures.focusedMinutes, 20);
+  // The parts' t0 add up to about the whole assignment.
+  const whole = sessionFigures(endSession(startSession(target, 0, 'w'), 20 * MIN, 'done'), [], 20 * MIN);
+  assert.ok(Math.abs(3 * figures.t0 - whole.t0) <= 2);
+});
+
+test('an assignment split into parts is one completed assignment with the parts summed', () => {
+  const parts = [1, 2, 3].map((index) =>
+    endSession(startSession({ ...target, part: { index, count: 3 } }, index * 100 * MIN, `p${index}`), index * 100 * MIN + 20 * MIN, 'done'),
+  );
+  const other = endSession(startSession({ ...target, assignmentId: 'a2', difficulty: 3 }, 0, 'o'), 30 * MIN, 'done');
+  const points = completedPoints([...parts, other], () => true);
+  assert.equal(points.length, 2);
+  assert.equal(completedCount(points), 2);
+  const a1 = points.find((p) => p.difficulty === 6);
+  near(a1?.taskMinutes ?? 0, 60);
+  // Splitting five assignments into parts doesn't reach the warmup of 5.
+  const splitFive = Array.from({ length: 4 }, (_, i) =>
+    [1, 2, 3].map((index) =>
+      endSession(startSession({ ...target, assignmentId: `x${i}`, part: { index, count: 3 } }, index * 100 * MIN, `x${i}-${index}`), index * 100 * MIN + 20 * MIN, 'done'),
+    ),
+  ).flat();
+  const history = completedPoints(splitFive, () => true);
+  assert.equal(history.length, 4);
+  near(scoringMinutes(6, history), defaultMinutes(6));
+});
+
+test('scoring never references the daily allowance', () => {
+  const source = readFileSync(new URL('./focus-formulas.ts', import.meta.url), 'utf8');
+  assert.equal(/DAILY_ALLOWANCE/.test(source), false);
 });
