@@ -71,6 +71,7 @@ type Store = {
   today: string;
   status: LoadStatus;
   sources: SourceStatus[];
+  capabilities: AssignmentCapabilities;
   assignments: Assignment[];
   announcements: Announcement[];
   refresh: () => Promise<void>;
@@ -244,6 +245,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     today,
     status,
     sources: data.sources,
+    capabilities: data.sources.find((s) => s.id === 'corvus')?.capabilities ?? {},
     assignments,
     announcements: data.announcements,
     refresh: async () => {
