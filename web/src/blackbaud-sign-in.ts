@@ -11,12 +11,12 @@ import {
 import type { Workspace } from "../../mobile/src/data/chat-workspace";
 import type { Records } from "../../mobile/lmspec/direct.mjs";
 import type { AssignmentCapabilities, AssignmentDetail, Progress } from "./blackbaud-assignment";
-import { classRecords } from "./class-records";
 
 const configuredGateway = (import.meta.env.VITE_TALON_GATEWAY ?? "https://talon-hawk2.fly.dev").replace(/\/+$/, "");
 const gateway = import.meta.env.DEV ? "" : configuredGateway;
 const storageKey = `talon.blackbaud.v1:${configuredGateway || location.origin}`;
-const signinProxy = (import.meta.env.VITE_TALON_SIGNIN_PROXY ?? "").replace(/\/+$/, "");
+const configuredProxy = (import.meta.env.VITE_TALON_SIGNIN_PROXY ?? "/signin-proxy/").trim();
+const signinProxy = configuredProxy === "off" ? "" : configuredProxy.replace(/\/+$/, "");
 const gatewayFetch = (url: RequestInfo | URL, init?: RequestInit) => {
   const timeout = AbortSignal.timeout(120_000);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
@@ -189,14 +189,16 @@ export class BlackbaudSignIn extends LitElement {
     void this.finishWith(attempt, callback);
   }
 
-  private openAttempt(attempt: { url: string; attempt: string; teamCode: string }) {
+  private openAttempt(attempt: SignInAttempt) {
     if (signinProxy) {
       const url = new URL(signinProxy);
       url.searchParams.set("url", attempt.url);
       url.searchParams.set("attempt", attempt.attempt);
-      const popup = window.open(url.toString(), "talon-signin", "noopener,noreferrer");
+      const popup = window.open(url.toString(), "talon-signin");
       if (popup) {
+        const proxyOrigin = url.origin;
         const onMessage = (event: MessageEvent) => {
+          if (event.origin !== proxyOrigin) return;
           const data = event.data as { type?: string; url?: string; attempt?: string } | null;
           if (data?.type !== "talon:blackbaud-callback" || typeof data.url !== "string") return;
           if (data.attempt && data.attempt !== attempt.attempt) return;
@@ -302,7 +304,6 @@ export class BlackbaudSignIn extends LitElement {
             <p>Signed in to Blackbaud.</p>
             <al-button ?disabled=${this.pending} @click=${this.refresh}>Refresh classes</al-button>
             <al-button variant="outline" ?disabled=${this.pending} @click=${this.clear}>Sign out</al-button>
-            ${this.records ? classRecords(this.records) : ""}
           `
         : attempt
           ? html`<form autocomplete="off" @submit=${this.finish}>

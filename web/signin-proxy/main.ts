@@ -1,14 +1,15 @@
+/// <reference types="vite/client" />
 import { Controller } from "@mercuryworkshop/scramjet-controller";
 import EpoxyClient from "@mercuryworkshop/epoxy-transport";
 
-const status = document.getElementById("status");
-const frame = document.getElementById("frame");
-const fallback = document.getElementById("fallback");
-const cbEl = document.getElementById("cb");
-const copy = document.getElementById("copy");
+const status = document.getElementById("status")!;
+const frame = document.getElementById("frame") as HTMLIFrameElement;
+const fallback = document.getElementById("fallback")!;
+const cbEl = document.getElementById("cb")!;
+const copy = document.getElementById("copy") as HTMLButtonElement;
 
 const CALLBACK = /^https:\/\/sts\.sky\.blackbaud\.com\/azureadb2c\/v2\/callback\/bbid\/?\?([^#]*)/i;
-const isCallback = (url) => {
+const isCallback = (url: string) => {
   const match = CALLBACK.exec(String(url || "").trim());
   if (!match) return false;
   const keys = match[1].split("&").map((pair) => pair.split("=")[0]);
@@ -30,7 +31,7 @@ function targetUrl() {
   }
 }
 
-function report(callbackUrl) {
+function report(callbackUrl: string) {
   status.textContent = "Sign-in captured. Returning to Talon…";
   cbEl.textContent = callbackUrl;
   fallback.classList.add("show");
@@ -55,31 +56,31 @@ async function main() {
   }
 
   status.textContent = "Starting secure sign-in proxy…";
-  const config = await fetch("/config.json", { cache: "no-store" }).then((r) => r.json());
-  const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  const config = await fetch("/signin-proxy/config.json", { cache: "no-store" }).then((r) => r.json());
+  const registration = await navigator.serviceWorker.register("/signin-proxy/sw.js", { scope: "/signin-proxy/" });
   await navigator.serviceWorker.ready;
   const sw = navigator.serviceWorker.controller || registration.active;
   if (!sw) throw new Error("Service worker did not start");
 
   const controller = new Controller({
     serviceworker: sw,
-    transport: new EpoxyClient({ wisp: config.wisp }),
+    transport: new EpoxyClient({ wisp: config.wisp }) as any,
     config: {
-      prefix: "/~/sj/",
-      scramjetPath: "/scramjet/scramjet.js",
-      injectPath: "/controller/controller.inject.js",
-      wasmPath: "/scramjet/scramjet.wasm",
+      prefix: "/signin-proxy/~/",
+      scramjetPath: "/signin-proxy/scramjet/scramjet.js",
+      injectPath: "/signin-proxy/controller/controller.inject.js",
+      wasmPath: "/signin-proxy/scramjet/scramjet.wasm",
       virtualWasmPath: "scramjet.wasm.js",
       codec: {
-        encode: (url) => (url ? encodeURIComponent(url) : url),
-        decode: (url) => (url ? decodeURIComponent(url) : url),
+        encode: (url: string) => (url ? encodeURIComponent(url) : url),
+        decode: (url: string) => (url ? decodeURIComponent(url) : url),
       },
     },
-  });
+  } as any);
   await controller.wait();
   const ctlFrame = controller.createFrame(frame);
 
-  ctlFrame.hooks.fetch.before.tap("talon-callback", (ctx) => {
+  ctlFrame.hooks.fetch.before.tap("talon-callback", (ctx: any) => {
     const raw = ctx.rawUrl || ctx.url?.href || String(ctx.url || "");
     if (isCallback(raw)) {
       report(raw);
@@ -98,5 +99,5 @@ main().catch((err) => {
   console.error(err);
   status.textContent = "Could not start the sign-in proxy.";
   fallback.classList.add("show");
-  cbEl.textContent = String(err?.message || err);
+  cbEl.textContent = String((err as Error)?.message || err);
 });

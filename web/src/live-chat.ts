@@ -68,7 +68,10 @@ class LiveChat extends LitElement {
   }
 
   private readHistory() {
-    if (!this.historyKey) return;
+    if (!this.historyKey) {
+      this.history = [];
+      return;
+    }
     try {
       this.history = loadChatHistory(this.historyKey);
       this.storageNotice = "";
