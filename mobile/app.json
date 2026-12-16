@@ -2,7 +2,7 @@
   "expo": {
     "name": "Talon",
     "slug": "talon",
-    "version": "1.0.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "talon",
@@ -40,9 +40,7 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0",
     "updates": {
       "requestHeaders": {
         "expo-channel-name": "production"

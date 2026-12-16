@@ -4,6 +4,16 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- Blackbaud assignment progress on the mobile assignment screen, saved only if nobody changed it since the screen loaded.
+- Work summary on mobile Home: due this week, and submitted or returned.
+- Remove a study block from the mobile schedule.
+- Saved chat history on mobile: past chats, new chat, reopen and delete. Signing out clears it.
+- Release versions for mobile: Settings shows the version, every over-the-air update is a tagged release, and its update group goes in the GitHub release.
+
 ## [0.1.0] - 2026-12-16
 
 The first prototype release, for the December 16 test run.
@@ -30,5 +40,6 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.0
 [0.1.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.1.0

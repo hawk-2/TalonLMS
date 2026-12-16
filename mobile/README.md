@@ -46,12 +46,12 @@ The demo estimates and sample replies are examples. Live study blocks use a fixe
 
 ## Publishing an update
 
-Installed builds get JavaScript changes over the air from the `production` channel of the EAS project `@higher111/talon`. Run
+Installed builds get JavaScript changes over the air from the `production` channel of the EAS project `@higher111/talon`. Each update is a tagged release (see [Releases](../README.md#releases)). Once the release's tag is checked out, run
 
 ```sh
-mobile/scripts/publish-update.sh "v0.1.0: what changed"
+mobile/scripts/publish-update.sh "what changed"
 ```
 
-from anywhere in the repository. It loads `mobile/.env.local` into the shell, publishes with `--clear-cache`, then checks that the iOS and Android bundles contain the service address and team code and not the `127.0.0.1:8787` fallback. If the check fails, fix `.env.local` and publish again at once, because phones on that update can't reach the service. It ends with a line that gives the runtime and update group for the release notes. Run `mobile/scripts/publish-update.sh --check-only` first to bundle and check without publishing.
+from anywhere in the repository. It refuses to publish unless HEAD is the tag `v<version>` for the `version` in `app.json` and the tracked files are clean. It loads `mobile/.env.local` into the shell, publishes with `--clear-cache` as `vX.Y.Z: what changed`, then checks that the iOS and Android bundles contain the service address and team code and not the `127.0.0.1:8787` fallback. If the check fails, fix `.env.local` and publish again at once, because phones on that update can't reach the service. Finally it adds the runtime and update group to the tag's GitHub release. Run `mobile/scripts/publish-update.sh --check-only` first to bundle and check without publishing.
 
-`runtimeVersion` follows the `appVersion` policy, so the `version` in `app.json` is the runtime. An update reaches only builds with the same runtime. Leave `version` alone for releases that only change JavaScript; changing it cuts every installed build off from later updates. Change it only when you make a new native build, which you need after adding or upgrading a package with native code. The repository's release tags don't have to match it. Change it with the event build's first native build too, so prototype builds on testers' phones and event builds never load each other's updates.
+`version` in `app.json` is the release version, and Settings shows it. `runtimeVersion` is a separate fixed string, so releases that only change JavaScript keep reaching every installed build. An update reaches only builds with the same runtime. Change `runtimeVersion` only when you make a new native build, which you need after adding or upgrading a package with native code; that cuts older builds off from later updates. Change it with the event build's first native build too, so prototype builds on testers' phones and event builds never load each other's updates.

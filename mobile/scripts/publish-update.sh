@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Publishes an over-the-air update to the production channel with the settings
 # from mobile/.env.local, then checks that the bundle carries them.
+# Every published update is a tagged release: HEAD must be the tag v<version>
+# for the version in app.json (see tools/bump-version.sh and tools/release.sh).
 # Usage, from anywhere in the repo:
-#   mobile/scripts/publish-update.sh "v0.1.0: what changed"
+#   mobile/scripts/publish-update.sh "what changed"   # published as "vX.Y.Z: what changed"
 #   mobile/scripts/publish-update.sh --check-only     # bundle and check, publish nothing
 set -euo pipefail
 
@@ -15,7 +17,7 @@ if [[ ${1:-} == --check-only ]]; then
 fi
 message=${1:-}
 if ! $check_only && [[ -z $message ]]; then
-    echo 'usage: mobile/scripts/publish-update.sh "vX.Y.Z: what changed"' >&2
+    echo 'usage: mobile/scripts/publish-update.sh "what changed"' >&2
     exit 1
 fi
 
@@ -30,7 +32,26 @@ set +a
 : "${EXPO_PUBLIC_TALON_GATEWAY:?missing from mobile/.env.local}"
 : "${EXPO_PUBLIC_TALON_TEAM_CODE:?missing from mobile/.env.local}"
 
-runtime=$(node -p "require('./app.json').expo.version")
+version=$(node -p "require('./app.json').expo.version")
+runtime=$(node -p "const r = require('./app.json').expo.runtimeVersion; typeof r === 'string' ? r : ''")
+if [[ -z $runtime ]]; then
+    echo "error: app.json needs runtimeVersion as a plain string, like \"1.0.0\"" >&2
+    exit 1
+fi
+tag="v$version"
+message="$tag: ${message#"$tag: "}"
+
+if ! $check_only; then
+    if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+        echo "error: commit or discard your changes first; phones must get exactly what $tag holds" >&2
+        exit 1
+    fi
+    if [[ $(git rev-parse HEAD) != $(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true) ]]; then
+        echo "error: HEAD isn't $tag. Start a release with tools/bump-version.sh, tag it with tools/release.sh," >&2
+        echo "       or check out $tag to publish it again." >&2
+        exit 1
+    fi
+fi
 
 # Counts each setting in every Hermes bundle under $1 and fails if one is
 # missing or the localhost fallback slipped in.
@@ -82,6 +103,17 @@ if ! check_bundle dist; then
     exit 1
 fi
 
+line="- Mobile: $tag, runtime $runtime, channel production, update group ${group:-(see the eas output above)}"
 echo
 echo "For the release notes:"
-echo "- Mobile: runtime $runtime, channel production, update group ${group:-(see the eas output above)}"
+echo "$line"
+
+# Add the update to the tag's GitHub release, if it has been published.
+if [[ -n $group ]] && command -v gh >/dev/null && notes=$(gh release view "$tag" --json body --jq .body 2>/dev/null); then
+    if [[ $notes != *"$group"* ]]; then
+        printf '%s\n\n%s\n' "$notes" "$line" | gh release edit "$tag" --notes-file - >/dev/null &&
+            echo "Added the update group to the $tag release."
+    fi
+else
+    echo "No GitHub release for $tag yet. Push the tag, then add the line above to its notes."
+fi

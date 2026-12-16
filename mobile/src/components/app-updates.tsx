@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useState } from 'react';
 
@@ -33,12 +34,16 @@ export function AppUpdates() {
 
   return (
     <Card title="App updates">
-      <Text color="textMuted">
-        Version {Updates.runtimeVersion ?? 'unknown'}.{' '}
-        {Updates.updateId ? `Update ${Updates.updateId.slice(0, 8)}.` : 'No update installed yet.'}
+      <Text>Talon {releaseLabel(Constants.expoConfig?.version)}</Text>
+      <Text variant="meta" color="textMuted">
+        {Updates.updateId ? `Update ${Updates.updateId.slice(0, 8)}` : 'No update installed yet'}, runtime{' '}
+        {Updates.runtimeVersion ?? 'unknown'}.
       </Text>
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       <Button label={busy ? 'Checking' : 'Check for updates'} outline onPress={check} disabled={busy} />
     </Card>
   );
 }
+
+/** The release this update came from, as tagged in the repository. */
+const releaseLabel = (version?: string) => (version ? `v${version}` : 'version unknown');

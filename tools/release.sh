@@ -22,6 +22,11 @@ if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
     echo "error: commit or discard your changes first; the tag must match what was committed" >&2
     exit 1
 fi
+app_version=$(node -p "require('./mobile/app.json').expo.version")
+if [[ $app_version != "$version" ]]; then
+    echo "error: mobile/app.json says $app_version; run tools/bump-version.sh $version and commit first" >&2
+    exit 1
+fi
 if ! grep -qE "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
     echo "error: CHANGELOG.md needs a heading '## [$version] - YYYY-MM-DD' with the release's entries" >&2
     exit 1
@@ -50,3 +55,4 @@ read -r -p "Create the tag? [y/N] " answer
 git tag -a "$tag" -m "Talon $tag"
 echo "Created $tag. Publish the release with:"
 echo "  git push origin $tag"
+echo "Then ship it to phones with mobile/scripts/publish-update.sh \"what changed\""
