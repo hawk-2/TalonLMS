@@ -8,9 +8,17 @@ import { test } from 'node:test';
 import {
   compareRows,
   createFocus,
+  DIFFICULTY_BONUS,
   FORMULAS_PENDING,
+  scaleFocus,
+  scoreSession,
   isDate,
   leaderboard,
+  SCALE_FOCUS_FLOOR,
+  TIME_FACTOR_MAX,
+  TIME_FACTOR_MIN,
+  UNLOCK_LEADERBOARD_MINUTES,
+  UNLOCK_PENALTY,
   MAX_POSTS_PER_STUDENT,
   openFocusStore,
   parseSession,
@@ -361,7 +369,7 @@ test('an empty group still answers with the board shape', async () => {
   await withServer({}, async ({ board }) => {
     const response = await board('2026-12-15', { group: 'nobody' });
     assert.equal(response.status, 200);
-    assert.deepEqual(response.json, { group: 'nobody', date: '2026-12-15', rows: [], formulasPending: true });
+    assert.deepEqual(response.json, { group: 'nobody', date: '2026-12-15', rows: [], formulasPending: false });
   });
 });
 
@@ -378,7 +386,7 @@ test('the leaderboard has one row per student for that group and date, and marks
     const mine = (await board('2026-12-15', { student: ME })).json;
     assert.equal(mine.group, 'mock');
     assert.equal(mine.date, '2026-12-15');
-    assert.equal(mine.formulasPending, true);
+    assert.equal(mine.formulasPending, false);
     assert.deepEqual(
       mine.rows.map((r) => [r.rank, r.name, r.minutesWorked, Boolean(r.isMe)]),
       [[1, 'Noah', 70, false], [2, 'Mia', 65, true]],
@@ -472,16 +480,132 @@ test('the streak counts consecutive days ending at the date, in that group only'
   });
 });
 
-test('rating and focusPercent are null and formulasPending is true until the formulas land', async () => {
-  assert.equal(FORMULAS_PENDING, true);
-  assert.deepEqual(rateDay([summary('a', '2026-12-15')]), { rating: null, focusPercent: null });
+/** A summary with the T_task, T_distracted and unlock numbers the formulas read. */
+const timed = (id, { t0 = 60, focused = 60, wasted = 0, unlocks = 0, difficulty = 5, date = '2026-12-15' } = {}) =>
+  summary(id, date, { t0, focusedMinutes: focused, wastedMinutes: wasted, unlockCount: unlocks, difficulty });
+
+test('the formulas are final: formulasPending is false and the constants are exported', () => {
+  assert.equal(FORMULAS_PENDING, false);
+  assert.equal(DIFFICULTY_BONUS, 0.25);
+  assert.equal(UNLOCK_PENALTY, 0.1);
+  assert.equal(SCALE_FOCUS_FLOOR, 0.4);
+  assert.equal(UNLOCK_LEADERBOARD_MINUTES, 2);
+  assert.equal(TIME_FACTOR_MIN, 0.5);
+  assert.equal(TIME_FACTOR_MAX, 1.5);
+});
+
+test('scale_focus is 1 less 0.1 per unlock, never below 0.4', () => {
+  assert.equal(scaleFocus(0), 1);
+  assert.equal(scaleFocus(3), 0.7);
+  assert.equal(scaleFocus(6), 0.4);
+  assert.equal(scaleFocus(7), 0.4);
+  assert.equal(scaleFocus(50), 0.4);
+});
+
+test('a session that hits its time exactly, at its own average difficulty, scores 1.25 times T̂', () => {
+  // D_avg = 5 = D, so the bonus is 1 + 0.25. T_leaderboard = 50 + 10 = 60 = T̂, so the time factor is 1.
+  const day = [timed('a', { t0: 60, focused: 50, wasted: 10 })];
+  assert.equal(scoreSession(day[0], 5), 75);
+  assert.deepEqual(rateDay(day), { rating: 1250, focusPercent: (100 * 50) / 60 });
+});
+
+test('the time factor is held to 1.5 when the student beats T̂ by a lot, and to 0.5 when they run far over', () => {
+  // T_leaderboard 20: 2 - 20/60 = 1.67, held to 1.5.
+  assert.equal(rateDay([timed('a', { t0: 60, focused: 20, wasted: 0 })]).rating, 1875);
+  // T_leaderboard 90: 2 - 1.5 = 0.5, right on the floor.
+  assert.equal(rateDay([timed('a', { t0: 60, focused: 90, wasted: 0 })]).rating, 625);
+  // T_leaderboard 110: 2 - 1.83 = 0.17, held to 0.5.
+  assert.equal(rateDay([timed('a', { t0: 60, focused: 50, wasted: 60 })]).rating, 625);
+  // T_leaderboard 30: 2 - 0.5 = 1.5, right on the ceiling.
+  assert.equal(rateDay([timed('a', { t0: 60, focused: 30, wasted: 0 })]).rating, 1875);
+  // In between: T_leaderboard 75 gives 2 - 1.25 = 0.75.
+  assert.equal(rateDay([timed('a', { t0: 60, focused: 75, wasted: 0 })]).rating, Math.round(1250 * 0.75));
+});
+
+test('each unlock costs 10 percent of the score and 2 minutes of T_leaderboard, and the cost stops at 60 percent', () => {
+  // 3 unlocks: scale 0.7, T_leaderboard = 54 + 6 = 60, so the time factor is 1.
+  assert.equal(rateDay([timed('a', { focused: 54, unlocks: 3 })]).rating, 875);
+  // The 2 minutes per unlock count toward T_leaderboard: 3 unlocks and 57 focused is 63, factor 0.95.
+  assert.equal(rateDay([timed('a', { focused: 57, unlocks: 3 })]).rating, Math.round(1250 * 0.7 * 0.95));
+  // 6 unlocks hit the floor of 0.4 and more do not go lower: 44 + 12 = 56 and 40 + 16 = 56.
+  assert.equal(rateDay([timed('a', { focused: 44, unlocks: 6 })]).rating, Math.round(1250 * 0.4 * (2 - 56 / 60)));
+  assert.equal(rateDay([timed('a', { focused: 40, unlocks: 8 })]).rating, Math.round(1250 * 0.4 * (2 - 56 / 60)));
+  assert.equal(rateDay([timed('a', { focused: 40, unlocks: 8 })]).rating, rateDay([timed('b', { focused: 40, unlocks: 8 })]).rating);
+});
+
+test("D_avg is the student's average difficulty over their stored sessions, so a harder day scores more", () => {
+  const easy = timed('easy', { difficulty: 2, date: '2026-12-14' });
+  const hard = timed('hard', { difficulty: 8 });
+  // D_avg = 5: the hard one gets 1 + 0.25 · 8/5 = 1.4, the easy one 1 + 0.25 · 2/5 = 1.1.
+  assert.equal(rateDay([hard], [easy, hard]).rating, 1400);
+  assert.equal(rateDay([easy], [easy, hard]).rating, 1100);
+  // With no history it is the day's own sessions, so any lone session gets 1.25.
+  assert.equal(rateDay([hard]).rating, 1250);
+  assert.equal(rateDay([hard], []).rating, 1250);
+  // Decimal difficulties work: D 6.8 against an average of 5.2 is 1 + 0.25 · 6.8/5.2.
+  const decimal = timed('d', { difficulty: 6.8 });
+  const other = timed('o', { difficulty: 3.6, date: '2026-12-10' });
+  assert.equal(rateDay([decimal], [decimal, other]).rating, Math.round(1000 * (1 + (0.25 * 6.8) / 5.2)));
+});
+
+test('a day with several sessions is weighted by T̂, and focusPercent adds up the minutes', () => {
+  // a: 60 + 0 at T̂ 40 is factor 1, score 50. b: T_leaderboard 10 at T̂ 20 is 1.5, score 20 · 1.25 · 1.5 = 37.5.
+  const a = timed('a', { t0: 40, focused: 40, wasted: 0 });
+  const b = timed('b', { t0: 20, focused: 10, wasted: 0 });
+  assert.deepEqual(rateDay([a, b]), { rating: Math.round((1000 * 87.5) / 60), focusPercent: 100 });
+  const c = timed('c', { t0: 60, focused: 30, wasted: 10 });
+  assert.equal(rateDay([a, c]).focusPercent, (100 * 70) / 80);
+});
+
+test('a session with null t0, focusedMinutes or wastedMinutes adds no score, and a day with none is unrated', () => {
+  const good = timed('good', { t0: 60, focused: 50, wasted: 10 });
+  for (const old of [
+    summary('x', '2026-12-15', { t0: null, focusedMinutes: 50, wastedMinutes: 10 }),
+    summary('y', '2026-12-15', { t0: 60, focusedMinutes: null, wastedMinutes: 10 }),
+    summary('z', '2026-12-15', { t0: 60, focusedMinutes: 50, wastedMinutes: null }),
+    summary('w', '2026-12-15', { t0: null, focusedMinutes: null, wastedMinutes: null }),
+  ]) {
+    assert.equal(rateDay([old]).rating, null);
+    // A scorable session next to it is rated on its own: the old one adds nothing to either sum.
+    assert.equal(rateDay([good, old]).rating, 1250);
+  }
+  assert.deepEqual(rateDay([summary('w', '2026-12-15', { t0: null, focusedMinutes: null, wastedMinutes: null })]), {
+    rating: null,
+    focusPercent: null,
+  });
+  assert.equal(rateDay([]).rating, null);
+  // T̂ of 0 can't be divided by, so it isn't scored either.
+  assert.equal(rateDay([timed('zero', { t0: 0, focused: 10 })]).rating, null);
+});
+
+test('focusPercent is null when no focused or wasted minutes were logged, and the rating still counts', () => {
+  assert.deepEqual(rateDay([timed('a', { t0: 60, focused: 0, wasted: 0 })]), { rating: 1875, focusPercent: null });
+});
+
+test('the leaderboard rates each student from their posts, with D_avg over every group and day they posted', async () => {
   await withServer({}, async ({ post, board }) => {
-    await post('a', '2026-12-15', { t0: 48 });
-    const { json } = await board();
-    assert.equal(json.formulasPending, true);
-    assert.equal(json.rows[0].rating, null);
-    assert.equal(json.rows[0].focusPercent, null);
-    assert.equal(json.rows[0].qualifies, true);
+    const times = { t0: 60, focusedMinutes: 60, wastedMinutes: 0 };
+    // Today's session is D 2. Their other posts, on another day and in another group, are D 8 and D 2.
+    await post('a', '2026-12-15', { ...times, difficulty: 2 }, { student: ME, displayName: 'Mia' });
+    await post('b', '2026-12-14', { ...times, difficulty: 8 }, { student: ME, displayName: 'Mia' });
+    await post('c', '2026-12-15', { ...times, difficulty: 2 }, { student: ME, displayName: 'Mia', group: 'other' });
+    // D_avg = (2 + 8 + 2) / 3 = 4, so today's score factor is 1 + 0.25 · 2/4 = 1.125.
+    // Noah posts an old app's summary, which has no times, and a short qualifying one is unrated.
+    await post('d', '2026-12-15', { t0: 60, focusedMinutes: null, wastedMinutes: null, difficulty: 5 }, { student: OTHER, displayName: 'Noah' });
+    await post('e', '2026-12-15', { t0: 20, focusedMinutes: 20, wastedMinutes: 0, difficulty: 5 }, { student: THIRD, displayName: 'Lee' });
+    const { json } = await board('2026-12-15');
+    assert.equal(json.formulasPending, false);
+    const byName = Object.fromEntries(json.rows.map((r) => [r.name, r]));
+    assert.equal(byName.Mia.rating, 1125);
+    assert.equal(byName.Mia.focusPercent, 100);
+    assert.equal(byName.Noah.rating, null);
+    assert.equal(byName.Noah.focusPercent, null);
+    assert.equal(byName.Noah.qualifies, true);
+    // 20 minutes of T̂ is under the 30 needed to rank.
+    assert.equal(byName.Lee.rating, null);
+    assert.equal(byName.Lee.qualifies, false);
+    // Both unrated, so they sort by minutes worked (equal), then name.
+    assert.deepEqual(json.rows.map((r) => r.name), ['Mia', 'Lee', 'Noah']);
   });
 });
 
@@ -530,6 +654,17 @@ test('a rating function that has the formulas ranks the board by rating, with un
   ]);
   assert.equal(rows[0].isMe, true);
   assert.equal(rows[0].focusPercent, 90);
+});
+
+test('difficulty may be a decimal from 1 to 10, in a summary and in a running session', () => {
+  for (const difficulty of [1, 1.0, 4.6, 7.2, 10]) {
+    assert.equal(parseSummary(summary('a', '2026-12-15', { difficulty })).difficulty, difficulty);
+    assert.equal(parseSession(session({ difficulty })).difficulty, difficulty);
+  }
+  for (const difficulty of [0.9, 10.1, 0, -1, NaN, Infinity, '5', null]) {
+    assert.throws(() => parseSummary(summary('a', '2026-12-15', { difficulty })), /summary/, String(difficulty));
+    assert.throws(() => parseSession(session({ difficulty })), /session/, String(difficulty));
+  }
 });
 
 test('summaries are checked on their own', () => {
@@ -653,6 +788,26 @@ test('POST /v1/difficulty rates an assignment once and answers repeats from the 
       resources: ['Rubric'],
     });
   });
+});
+
+test('POST /v1/difficulty serves a cached rating that has no complexity or volume, and a new one with both', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
+  const file = join(dir, 'focus-data.json');
+  const old = { assignmentId: 'old:1', difficulty: 6, minutes: 45, reason: 'Before C and V.', fallback: false };
+  await writeFile(file, JSON.stringify({ version: 1, students: {}, difficulty: { 'old:1': old } }));
+  const modern = { assignmentId: 'new:1', difficulty: 7.2, complexity: 8, volume: 6, minutes: 79, reason: 'r', fallback: false };
+  const ai = { difficulty: async () => ({ status: 200, body: modern }), planEvent: async () => ({ status: 200, body: {} }) };
+  const { api, close } = await setup({ ai, store: openFocusStore(file) });
+  try {
+    const cached = await api('POST', '/v1/difficulty', { body: { assignment: { id: 'old:1', title: 't', course: 'c' } } });
+    assert.deepEqual(cached.json, old);
+    const fresh = await api('POST', '/v1/difficulty', { body: { assignment: { id: 'new:1', title: 't', course: 'c' } } });
+    assert.deepEqual(fresh.json, modern);
+    assert.deepEqual((await api('POST', '/v1/difficulty', { body: { assignment: { id: 'new:1', title: 't', course: 'c' } } })).json, modern);
+  } finally {
+    await close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('a difficulty that lands in the JSON file is still cached after a restart', async () => {

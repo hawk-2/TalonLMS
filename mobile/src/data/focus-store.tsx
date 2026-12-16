@@ -19,8 +19,24 @@ import {
   setCurrentSession,
   type FocusApiConfig,
 } from './focus-api';
-import { focusedMinutes, personalMinutes, populationMinutes, type SessionHistoryItem } from './focus-formulas';
-import { addUnlock, allowanceUsed, endSession, startSession, summarize } from './focus-session';
+import {
+  completedPoints,
+  expectedMinutes,
+  sessionResult,
+  sessionTimes,
+  dailyRating,
+  type CompletedPoint,
+  type SessionResult,
+} from './focus-formulas';
+import {
+  addUnlock,
+  allowanceUsed,
+  endSession,
+  pauseSession,
+  resumeSession,
+  startSession,
+  summarize,
+} from './focus-session';
 import {
   DAILY_ALLOWANCE_MINUTES,
   type DayPlan,
@@ -84,9 +100,16 @@ type Focus = {
   leaderboard: Leaderboard | null;
   leaderboardLoading: boolean;
   leaderboardError: string | null;
+  /** The local score for an ended session, or null when it can't be worked out. */
+  resultFor: (session: FocusSession) => SessionResult | null;
+  /** Today's rating from the sessions on this phone, or null with none. */
+  ratingToday: number | null;
   /** Starts a session. Returns false when it couldn't start; `error` says why. */
   startFocus: (assignment: Assignment) => boolean;
   takeUnlock: (minutes: number) => boolean;
+  /** Stops the timer for an offline break. Returns false when there is nothing to pause. */
+  pauseFocus: () => boolean;
+  resumeFocus: () => boolean;
   /** Ends the running session. Returns true when it ended. */
   finishFocus: (reason: EndReason) => Promise<boolean>;
   /** Turns a request like "dinner for an hour" into a plan change. Resolves with the explanation. */
@@ -157,7 +180,7 @@ function restore(text: string | null): Saved {
     displayName:
       typeof old.displayName === 'string' && old.displayName.trim() ? old.displayName : base.displayName,
     group: typeof old.group === 'string' && old.group ? old.group : base.group,
-    sessions,
+    sessions: sessions.map((s) => ({ ...s, pauses: Array.isArray(s.pauses) ? s.pauses : [] })),
     currentId,
     planner: old.planner && typeof old.planner === 'object' ? old.planner : base.planner,
     difficulty: old.difficulty && typeof old.difficulty === 'object' ? old.difficulty : {},
@@ -179,24 +202,16 @@ function usedOn(sessions: FocusSession[], date: string) {
   }
 }
 
-/** Minutes of a session that count as focused so far. */
+/** Minutes of a session that count as task time so far (T_task). */
 function sessionMinutes(session: FocusSession, now: number) {
-  const end = session.endedAt ?? now;
-  const shared = focusedMinutes(session.startedAt, end, session.unlocks);
-  if (shared !== null) return shared;
-  const unlocked = session.unlocks.reduce((sum, u) => sum + u.minutes, 0);
-  return Math.max(0, (end - session.startedAt) / 60_000 - unlocked);
+  return sessionTimes(session, now).taskMinutes;
 }
 
-function historyOf(sessions: FocusSession[]): SessionHistoryItem[] {
-  const items: SessionHistoryItem[] = [];
-  for (const s of sessions) {
-    if (s.endedAt === undefined) continue;
-    const focused = focusedMinutes(s.startedAt, s.endedAt, s.unlocks);
-    if (focused === null) continue;
-    items.push({ course: s.course, t0: populationMinutes(s.difficulty), focusedMinutes: focused });
-  }
-  return items;
+/** Assignments the student has finished: submitted at the LMS, or a session ended on submission. */
+function completedChecker(sessions: FocusSession[], assignments: Assignment[]) {
+  const done = new Set(assignments.filter((a) => a.status !== 'open').map((a) => a.id));
+  for (const s of sessions) if (s.endReason === 'submitted') done.add(s.assignmentId);
+  return (assignmentId: string) => done.has(assignmentId);
 }
 
 type PlanInputs = {
@@ -211,7 +226,7 @@ type PlanInputs = {
 function buildPlan({ assignments, blocks, sessions, planner, difficulty, now }: PlanInputs) {
   try {
     const date = localDate(now);
-    const history = historyOf(sessions);
+    const history = completedPoints(sessions, completedChecker(sessions, assignments));
     const tasks = assignments
       .filter((a) => a.status === 'open')
       .map((a) => {
@@ -224,7 +239,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, now }: 
           title: a.title,
           course: a.course,
           due: a.due,
-          remainingMinutes: Math.max(0, Math.round(personalMinutes(level, history, a.course) - logged)),
+          remainingMinutes: Math.max(0, Math.round(expectedMinutes(level, history) - logged)),
         };
       });
     const workedMinutesToday = Math.round(
@@ -263,10 +278,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   );
   const configRef = useRef(config);
   const refreshRef = useRef(refresh);
+  const assignmentsRef = useRef(assignments);
   useEffect(() => {
     configRef.current = config;
     refreshRef.current = refresh;
-  }, [config, refresh]);
+    assignmentsRef.current = assignments;
+  }, [config, refresh, assignments]);
 
   const commit = useCallback((change: (current: Saved) => Partial<Saved>) => {
     const current = savedRef.current;
@@ -430,9 +447,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       let summary: SessionSummary;
       try {
         ended = endSession(running, now, reason);
-        const earlier = snapshot.sessions.filter((s) => s.id !== running.id && s.startedAt < running.startedAt);
-        const left = Math.max(0, DAILY_ALLOWANCE_MINUTES - usedOn(earlier, localDate(running.startedAt)));
-        summary = summarize(ended, left);
+        const history: CompletedPoint[] = completedPoints(
+          snapshot.sessions.filter((s) => s.id !== running.id),
+          completedChecker(snapshot.sessions, assignmentsRef.current),
+          running.assignmentId,
+        );
+        summary = summarize(ended, history);
+        // T̂ is fixed now, so the score for this session doesn't move as later work comes in.
+        ended = { ...ended, plannedMinutes: summary.t0 };
       } catch (caught) {
         setActionError(`Talon couldn't end the session (${describe(caught)}).`);
         return false;
@@ -526,6 +548,40 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [commit, pushCurrent],
   );
 
+  const pauseFocus = useCallback(() => {
+    const snapshot = savedRef.current;
+    const running = snapshot?.sessions.find((s) => s.id === snapshot.currentId && s.endedAt === undefined);
+    if (!snapshot || !running) return false;
+    let next: FocusSession;
+    try {
+      next = pauseSession(running, Date.now());
+    } catch (caught) {
+      setActionError(`Talon couldn't pause the session (${describe(caught)}).`);
+      return false;
+    }
+    setActionError(null);
+    commit((state) => ({ sessions: state.sessions.map((s) => (s.id === next.id ? next : s)) }));
+    pushCurrent(next);
+    return true;
+  }, [commit, pushCurrent]);
+
+  const resumeFocus = useCallback(() => {
+    const snapshot = savedRef.current;
+    const running = snapshot?.sessions.find((s) => s.id === snapshot.currentId && s.endedAt === undefined);
+    if (!snapshot || !running) return false;
+    let next: FocusSession;
+    try {
+      next = resumeSession(running, Date.now());
+    } catch (caught) {
+      setActionError(`Talon couldn't resume the session (${describe(caught)}).`);
+      return false;
+    }
+    setActionError(null);
+    commit((state) => ({ sessions: state.sessions.map((s) => (s.id === next.id ? next : s)) }));
+    pushCurrent(next);
+    return true;
+  }, [commit, pushCurrent]);
+
   const applyChange = useCallback(
     async (text: string) => {
       const api = configRef.current;
@@ -580,6 +636,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   if (!saved) return null;
 
+  const resultFor = (session: FocusSession) => sessionResult(session, saved.sessions);
+  const today = localDate(clock);
+  const todayResults = saved.sessions
+    .filter((s) => s.endedAt !== undefined && localDate(s.startedAt) === today)
+    .map(resultFor)
+    .filter((r): r is SessionResult => r !== null);
+  const ratingToday = dailyRating(todayResults);
+
   const value: Focus = {
     installId: saved.installId,
     displayName: saved.displayName,
@@ -596,8 +660,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     leaderboard,
     leaderboardLoading,
     leaderboardError,
+    resultFor,
+    ratingToday,
     startFocus,
     takeUnlock,
+    pauseFocus,
+    resumeFocus,
     finishFocus,
     applyChange,
     refreshLeaderboard,

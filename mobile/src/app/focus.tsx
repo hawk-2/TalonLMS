@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clockText, useNow } from '@/components/focus/use-now';
 import { Text } from '@/components/text';
 import { Button, Card, Screen, TextLink } from '@/components/ui';
+import { formatDifficulty, sessionTimes } from '@/data/focus-formulas';
+import { isPaused } from '@/data/focus-session';
 import { useFocus } from '@/data/focus-store';
 import { DAILY_ALLOWANCE_MINUTES } from '@/data/focus-types';
 import { plural } from '@/data/logic';
@@ -19,7 +21,8 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 export default function FocusScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { current, sessions, allowanceLeft, error, takeUnlock, finishFocus } = useFocus();
+  const { current, sessions, allowanceLeft, error, takeUnlock, pauseFocus, resumeFocus, finishFocus, resultFor } =
+    useFocus();
   const now = useNow(1000);
 
   const done = async () => {
@@ -27,6 +30,7 @@ export default function FocusScreen() {
   };
 
   const ended = sessions.filter((s) => s.endedAt !== undefined).at(-1);
+  const result = ended ? resultFor(ended) : null;
 
   return (
     <View
@@ -39,12 +43,16 @@ export default function FocusScreen() {
           <Running
             title={current.title}
             course={current.course}
-            elapsed={now - current.startedAt}
+            difficulty={current.difficulty}
+            elapsed={sessionTimes(current, now).activeMinutes * 60_000}
+            paused={isPaused(current)}
             unlocks={current.unlocks}
             now={now}
             allowanceLeft={allowanceLeft}
             error={error}
             onUnlock={takeUnlock}
+            onPause={pauseFocus}
+            onResume={resumeFocus}
             onDone={done}
             onHide={leave}
           />
@@ -53,6 +61,19 @@ export default function FocusScreen() {
             <Text variant="title" accessibilityRole="header">
               No session is running
             </Text>
+            {ended && result ? (
+              <Card title="Session score">
+                <Text style={styles.clock} accessibilityLabel={`Score ${Math.round(result.score)}`}>
+                  {Math.round(result.score)}
+                </Text>
+                <Text color="textMuted">
+                  {ended.title}: {result.taskMinutes} min of task time against {result.expectedMinutes} min
+                  expected. {result.unlockCount} {plural(result.unlockCount, 'unlock')} taken
+                  {result.distractedMinutes > 0 ? ` (${result.distractedMinutes} min)` : ''}. Difficulty{' '}
+                  {formatDifficulty(ended.difficulty)}.
+                </Text>
+              </Card>
+            ) : null}
             <Card>
               <Text color="textMuted">
                 {ended?.endReason === 'submitted'
@@ -76,23 +97,31 @@ export default function FocusScreen() {
 function Running({
   title,
   course,
+  difficulty,
   elapsed,
+  paused,
   unlocks,
   now,
   allowanceLeft,
   error,
   onUnlock,
+  onPause,
+  onResume,
   onDone,
   onHide,
 }: {
   title: string;
   course: string;
+  difficulty: number;
   elapsed: number;
+  paused: boolean;
   unlocks: { startedAt: number; minutes: number }[];
   now: number;
   allowanceLeft: number;
   error: string | null;
   onUnlock: (minutes: number) => boolean;
+  onPause: () => boolean;
+  onResume: () => boolean;
   onDone: () => void;
   onHide: () => void;
 }) {
@@ -107,15 +136,21 @@ function Running({
         {title}
       </Text>
       <Text variant="label" color="textMuted">
-        {course}
+        {course} · Difficulty {formatDifficulty(difficulty)}
       </Text>
 
-      <Card title="Elapsed">
+      <Card title={paused ? 'Elapsed (paused)' : 'Elapsed'}>
         <Text
           accessibilityLabel={`${Math.floor(elapsed / 60_000)} minutes elapsed`}
           style={styles.clock}>
           {clockText(elapsed)}
         </Text>
+        {paused ? (
+          <Text variant="item" color="primary" accessibilityLiveRegion="polite">
+            Paused. The timer is stopped and this isn&apos;t counted as a distraction.
+          </Text>
+        ) : null}
+        <Button label={paused ? 'Resume' : 'Pause'} outline onPress={() => (paused ? onResume() : onPause())} />
         <Text color="textMuted">
           {unlocks.length} {plural(unlocks.length, 'unlock')} taken ({taken} min). {allowanceLeft} of{' '}
           {DAILY_ALLOWANCE_MINUTES} min of today&apos;s allowance left.
@@ -138,7 +173,7 @@ function Running({
               key={minutes}
               label={`Take ${minutes} min`}
               outline
-              disabled={Boolean(open) || allowanceLeft < minutes}
+              disabled={paused || Boolean(open) || allowanceLeft < minutes}
               onPress={() => onUnlock(minutes)}
             />
           ))}
@@ -154,7 +189,8 @@ function Running({
       <Button label="Done" onPress={onDone} />
 
       <Text variant="meta" color="textMuted">
-        Locking or switching off your phone counts as focused. Talon doesn&apos;t need to stay open.
+        Pause for a clean offline break, like a meal or a walk. Paused time isn&apos;t counted. Locking or
+        switching off your phone counts as focused. Talon doesn&apos;t need to stay open.
         During this test it&apos;s the honor system: nothing is blocked, so tap Take min before you
         open a distracting app.
       </Text>

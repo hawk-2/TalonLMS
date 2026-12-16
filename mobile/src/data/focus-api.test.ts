@@ -40,9 +40,9 @@ const summary: SessionSummary = {
   course: 'Chemistry',
   date: '2026-12-15',
   difficulty: 6,
-  t0: null,
-  focusedMinutes: null,
-  wastedMinutes: null,
+  t0: 40,
+  focusedMinutes: 35,
+  wastedMinutes: 10,
   unlockCount: 1,
   unlockMinutes: 10,
   endReason: 'done',
@@ -57,6 +57,7 @@ const session: FocusSession = {
   difficulty: 6,
   startedAt: 1000,
   unlocks: [],
+  pauses: [],
 };
 const assignment: Assignment = {
   id: 'a1',
@@ -160,6 +161,21 @@ test('estimateDifficulty sends only the fields the route reads', async () => {
   });
 });
 
+test('estimateDifficulty accepts a decimal difficulty with complexity and volume', async () => {
+  const reply = { assignmentId: 'a1', difficulty: 6.4, minutes: 61, complexity: 7, volume: 5, reason: 'x', fallback: false };
+  const { config } = setup(json(200, reply));
+  assert.deepEqual(await estimateDifficulty(config, assignment), reply);
+});
+
+test('estimateDifficulty works without complexity and volume', async () => {
+  const reply = { assignmentId: 'a1', difficulty: 6.4, minutes: 61, reason: 'x', fallback: false };
+  const { config } = setup(json(200, reply));
+  const result = await estimateDifficulty(config, assignment);
+  assert.equal(result.difficulty, 6.4);
+  assert.equal('complexity' in result, false);
+  assert.equal('volume' in result, false);
+});
+
 test('estimateDifficulty leaves out instructions and resources that are absent', async () => {
   const reply = { assignmentId: 'a2', difficulty: 5, minutes: 45, reason: 'No details.', fallback: true };
   const { config, calls } = setup(json(200, reply));
@@ -170,7 +186,7 @@ test('estimateDifficulty leaves out instructions and resources that are absent',
 
 test('estimateDifficulty rejects a malformed estimate', async () => {
   const ok = { assignmentId: 'a1', difficulty: 7, minutes: 80, reason: 'x', fallback: false };
-  for (const bad of [{ ...ok, difficulty: 11 }, { ...ok, difficulty: '7' }, { ...ok, fallback: undefined }, { ...ok, reason: 3 }, {}]) {
+  for (const bad of [{ ...ok, difficulty: 11 }, { ...ok, difficulty: '7' }, { ...ok, fallback: undefined }, { ...ok, reason: 3 }, { ...ok, complexity: 0 }, { ...ok, complexity: 6.5 }, { ...ok, volume: 11 }, { ...ok, volume: '4' }, {}]) {
     const { config } = setup(json(200, bad));
     await assert.rejects(estimateDifficulty(config, assignment), /unexpected answer/, JSON.stringify(bad));
   }

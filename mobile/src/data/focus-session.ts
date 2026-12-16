@@ -1,6 +1,6 @@
 // Pure focus-session logic: no React, no network.
 
-import { FORMULAS_PENDING, focusedMinutes, populationMinutes, wastedMinutes } from './focus-formulas.ts';
+import { sessionFigures, type CompletedPoint } from './focus-formulas.ts';
 import type { EndReason, FocusSession, SessionSummary, UnlockSource } from './focus-types.ts';
 
 export type SessionTarget = { assignmentId: string; title: string; course: string; difficulty: number };
@@ -17,6 +17,7 @@ export function startSession(target: SessionTarget, now: number, id: string): Fo
     difficulty: target.difficulty,
     startedAt: now,
     unlocks: [],
+    pauses: [],
   };
 }
 
@@ -34,9 +35,30 @@ export function addUnlock(
   return { ...session, unlocks: [...session.unlocks, { id, startedAt: now, minutes, source }] };
 }
 
+/** True while the timer is stopped for a pause. */
+export function isPaused(session: FocusSession): boolean {
+  return session.pauses.some((p) => p.endedAt === undefined);
+}
+
+/** Stops the timer for a clean offline break. Pausing twice changes nothing. */
+export function pauseSession(session: FocusSession, now: number): FocusSession {
+  if (session.endedAt !== undefined) throw new Error('This session has already ended.');
+  if (isPaused(session)) return session;
+  return { ...session, pauses: [...session.pauses, { startedAt: now }] };
+}
+
+/** Restarts the timer after a pause. Resuming a running session changes nothing. */
+export function resumeSession(session: FocusSession, now: number): FocusSession {
+  if (session.endedAt !== undefined) throw new Error('This session has already ended.');
+  if (!isPaused(session)) return session;
+  return { ...session, pauses: session.pauses.map((p) => (p.endedAt === undefined ? { ...p, endedAt: now } : p)) };
+}
+
 export function endSession(session: FocusSession, now: number, reason: EndReason): FocusSession {
   if (session.endedAt !== undefined) return session;
-  return { ...session, endedAt: now, endReason: reason };
+  // A pause still open when the session ends stops there.
+  const closed = resumeSession(session, now);
+  return { ...closed, endedAt: now, endReason: reason };
 }
 
 /** The local calendar date of a timestamp, YYYY-MM-DD, in the device's time zone. */
@@ -56,21 +78,23 @@ export function allowanceUsed(sessions: FocusSession[], date: string): number {
   return total;
 }
 
-/** Builds the summary to post for an ended session. */
-export function summarize(session: FocusSession, allowanceLeftAtStart: number): SessionSummary {
+/**
+ * Builds the summary to post for an ended session. `history` holds one point per
+ * other finished assignment, which sets T̂ for this session.
+ */
+export function summarize(session: FocusSession, history: CompletedPoint[] = []): SessionSummary {
   if (session.endedAt === undefined || session.endReason === undefined) {
     throw new Error('Only an ended session can be summarized.');
   }
   const { endedAt, endReason, unlocks } = session;
+  const figures = sessionFigures(session, history, endedAt);
   return {
     id: session.id,
     assignmentId: session.assignmentId,
     course: session.course,
     date: localDate(session.startedAt),
     difficulty: session.difficulty,
-    t0: FORMULAS_PENDING ? null : populationMinutes(session.difficulty),
-    focusedMinutes: focusedMinutes(session.startedAt, endedAt, unlocks),
-    wastedMinutes: wastedMinutes(unlocks, allowanceLeftAtStart),
+    ...figures,
     unlockCount: unlocks.length,
     unlockMinutes: unlocks.reduce((sum, unlock) => sum + unlock.minutes, 0),
     endReason,

@@ -17,8 +17,19 @@ import { FOCUS_ROUTES } from './handler.mjs';
 // The deployed gateway ships only server/gateway, so these repeat mobile/src/data. Keep them equal.
 /** Minutes of T0 a student needs in a day to rank (MIN_RANKED_T0 in focus-types.ts). */
 export const MIN_RANKED_T0 = 30;
-/** True until the rating formulas are final, as FORMULAS_PENDING is in the app's focus-formulas.ts. */
-export const FORMULAS_PENDING = true;
+/** False now that the rating formulas are final, as FORMULAS_PENDING is in the app's focus-formulas.ts. */
+export const FORMULAS_PENDING = false;
+// Score = T̂ · (1 + BONUS·D/D_avg) · scale_focus · clamp(2 − T_leaderboard/T̂). They may change.
+/** How much a session's difficulty relative to the student's average adds to its score. */
+export const DIFFICULTY_BONUS = 0.25;
+/** Each unlock takes this much off scale_focus, which never goes below the floor. */
+export const UNLOCK_PENALTY = 0.1;
+export const SCALE_FOCUS_FLOOR = 0.4;
+/** Each unlock adds this many minutes to T_leaderboard. */
+export const UNLOCK_LEADERBOARD_MINUTES = 2;
+/** The time factor, 2 − T_leaderboard/T̂, is held to this range. */
+export const TIME_FACTOR_MIN = 0.5;
+export const TIME_FACTOR_MAX = 1.5;
 
 const STUDENT = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 const END_REASONS = new Set(['submitted', 'done', 'abandoned']);
@@ -49,6 +60,7 @@ const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 const isCount = (value) => isTime(value) && value >= 0;
 /** The same, or null, which the app sends while its formulas are pending. */
 const isNullableCount = (value) => value === null || isCount(value);
+// D may be a decimal, so any finite number from 1 to 10 passes.
 const isDifficulty = (value) => isTime(value) && value >= 1 && value <= 10;
 // Control characters never belong in a name, a title or a label.
 const clean = (value, limit) =>
@@ -177,20 +189,59 @@ export function streak(days, date) {
   return count;
 }
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** scale_focus = max(0.4, 1 − 0.1 · unlockCount). */
+export const scaleFocus = (unlockCount) => Math.max(SCALE_FOCUS_FLOOR, 1 - UNLOCK_PENALTY * unlockCount);
+
+const hasTimes = (s) => typeof s.focusedMinutes === 'number' && typeof s.wastedMinutes === 'number';
+
 /**
- * The day's rating and focus percentage for one student's sessions, from the design:
+ * One session's score, or null when an old app version left out T̂, T_task or T_distracted:
  *
- *   focus  = A / (A + W)             A: focused minutes, W: wasted minutes
- *   pace   = clamp(T0 / A, 0.8, 1.2)
- *   score  = T0 · focus · pace
- *   rating = 1000 · Σ score / Σ T0   focusPercent = 100 · Σ A / (Σ A + Σ W)
- *
- * TODO(rating): the formulas aren't final, so this answers null for both and FORMULAS_PENDING is
- * true. Put the math here, then set FORMULAS_PENDING to false here and in the app.
+ *   T_leaderboard = T_task + T_distracted + 2 · unlockCount
+ *   score = T̂ · (1 + 0.25 · D / D_avg) · scale_focus · clamp[0.5, 1.5](2 − T_leaderboard / T̂)
  */
-export function rateDay(sessions) {
-  void sessions;
-  return { rating: null, focusPercent: null };
+export function scoreSession(session, dAvg) {
+  if (!(typeof session.t0 === 'number' && session.t0 > 0 && hasTimes(session))) return null;
+  const t0 = session.t0;
+  const leaderboardMinutes = session.focusedMinutes + session.wastedMinutes + UNLOCK_LEADERBOARD_MINUTES * session.unlockCount;
+  const timeFactor = clamp(2 - leaderboardMinutes / t0, TIME_FACTOR_MIN, TIME_FACTOR_MAX);
+  return t0 * (1 + (DIFFICULTY_BONUS * session.difficulty) / dAvg) * scaleFocus(session.unlockCount) * timeFactor;
+}
+
+/**
+ * The day's rating and focus percentage for one student's sessions in a group:
+ *
+ *   rating = round(1000 · Σ score / Σ T̂)    over the sessions that can be scored
+ *   focusPercent = 100 · Σ T_task / Σ (T_task + T_distracted)
+ *
+ * D_avg is the student's average difficulty over `history`, every session the gateway has stored
+ * for them (any day, any group); it defaults to `sessions`. A session without T̂, T_task or
+ * T_distracted adds nothing. With none scorable the rating is null, and focusPercent is null when
+ * no focused or wasted minutes were logged.
+ */
+export function rateDay(sessions, history = sessions) {
+  const pool = history.length ? history : sessions;
+  const dAvg = pool.reduce((sum, s) => sum + s.difficulty, 0) / (pool.length || 1) || 1;
+  let score = 0;
+  let planned = 0;
+  let focused = 0;
+  let wasted = 0;
+  for (const session of sessions) {
+    if (hasTimes(session)) {
+      focused += session.focusedMinutes;
+      wasted += session.wastedMinutes;
+    }
+    const points = scoreSession(session, dAvg);
+    if (points === null) continue;
+    score += points;
+    planned += session.t0;
+  }
+  return {
+    rating: planned > 0 ? Math.round((1000 * score) / planned) : null,
+    focusPercent: focused + wasted > 0 ? (100 * focused) / (focused + wasted) : null,
+  };
 }
 
 /** Rated students first, highest rating first. Then minutes worked, most first, then name. */
@@ -217,7 +268,7 @@ export function leaderboard(data, { group, date, student: me, minRankedT0 = MIN_
     const latest = inGroup.reduce((a, b) => (b.postedAt > a.postedAt ? b : a));
     const t0 = sessions.reduce((sum, session) => sum + (session.t0 ?? 0), 0);
     const qualifies = t0 >= minRankedT0;
-    const { rating, focusPercent } = rate(sessions);
+    const { rating, focusPercent } = rate(sessions, who.posts.map((post) => post.summary));
     rows.push({
       student,
       name: latest.displayName,

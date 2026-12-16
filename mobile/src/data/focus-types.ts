@@ -2,7 +2,7 @@ import type { Due } from './types.ts';
 
 /** Daily budget of soft-unlock minutes. */
 export const DAILY_ALLOWANCE_MINUTES = 30;
-/** Minutes of T0 a student needs in a day to rank. */
+/** Minutes of T̂ a student needs in a day to rank. */
 export const MIN_RANKED_T0 = 30;
 
 export type UnlockSource = 'talon' | 'screen-time';
@@ -17,6 +17,14 @@ export type SoftUnlock = {
   label?: string;
 };
 
+/** A clean offline break. The timer stops for it; it isn't an unlock and doesn't count as distraction. */
+export type Pause = {
+  /** Epoch milliseconds. */
+  startedAt: number;
+  /** Absent while the pause is still open. */
+  endedAt?: number;
+};
+
 export type EndReason = 'submitted' | 'done' | 'abandoned';
 
 export type FocusSession = {
@@ -24,13 +32,16 @@ export type FocusSession = {
   assignmentId: string;
   title: string;
   course: string;
-  /** 1 to 10. */
+  /** 1 to 10, with one decimal place (D = 0.6·C + 0.4·V). */
   difficulty: number;
   /** Epoch milliseconds. */
   startedAt: number;
   endedAt?: number;
   endReason?: EndReason;
   unlocks: SoftUnlock[];
+  pauses: Pause[];
+  /** T̂ in whole minutes, fixed when the session ends. It is what the server ranks on. */
+  plannedMinutes?: number;
 };
 
 /** What the phone posts to the gateway when a session ends. */
@@ -41,10 +52,12 @@ export type SessionSummary = {
   /** Local calendar date the session started on, YYYY-MM-DD. */
   date: string;
   difficulty: number;
-  /** Population minutes for this difficulty; null while the formulas are pending. */
-  t0: number | null;
-  focusedMinutes: number | null;
-  wastedMinutes: number | null;
+  /** T̂ in whole minutes: the expected time for this assignment. Used for ranking and the rating. */
+  t0: number;
+  /** T_task in whole minutes: active time minus soft-unlock time. */
+  focusedMinutes: number;
+  /** T_distracted in whole minutes: time spent in soft unlocks. */
+  wastedMinutes: number;
   unlockCount: number;
   unlockMinutes: number;
   endReason: EndReason;
@@ -55,7 +68,7 @@ export type SessionSummary = {
 export type LeaderboardRow = {
   rank: number;
   name: string;
-  /** Null while the formulas are pending or the student hasn't qualified. */
+  /** Null until the student has qualified. */
   rating: number | null;
   focusPercent: number | null;
   minutesWorked: number;
@@ -73,8 +86,14 @@ export type Leaderboard = {
 
 export type DifficultyEstimate = {
   assignmentId: string;
+  /** 1 to 10, one decimal place. */
   difficulty: number;
+  /** T_default(D) in minutes. */
   minutes: number;
+  /** Complexity, an integer from 1 to 10. Absent on older replies. */
+  complexity?: number;
+  /** Volume, an integer from 1 to 10. Absent on older replies. */
+  volume?: number;
   reason: string;
   /** True when the model was unavailable and D = 5 was used. */
   fallback: boolean;

@@ -7,16 +7,23 @@ import { test } from 'node:test';
 
 import { DEFAULT_MODEL, keyedLimiter } from './ai.mjs';
 import {
+  COMPLEXITY_WEIGHT,
   createFocusAi,
+  defaultMinutes,
   difficultyMessages,
+  difficultyOf,
+  FALLBACK_COMPLEXITY,
   FALLBACK_DIFFICULTY,
+  FALLBACK_VOLUME,
   MAX_BREAK_MINUTES,
   MAX_CAP_MINUTES,
   parseDifficultyReply,
   parsePlanEvent,
   parsePlanReply,
-  PLACEHOLDER_MINUTES,
+  MINUTES_EXPONENT,
+  MINUTES_SCALE,
   planMessages,
+  VOLUME_WEIGHT,
 } from './focus-ai.mjs';
 import { createFocus, openFocusStore } from './focus.mjs';
 import { createHandler } from './handler.mjs';
@@ -46,11 +53,13 @@ function scripted(...replies) {
 const asJson = (value) => say(JSON.stringify(value));
 const make = (model, options = {}) => createFocusAi({ apiKey: 'test-key', fetchFn: model.fetchFn, ...options });
 
-const FALLBACK = { assignmentId: 'corvus:1', difficulty: 5, minutes: 45, fallback: true };
+const FALLBACK = { assignmentId: 'corvus:1', difficulty: 5, complexity: 5, volume: 5, minutes: 48, fallback: true };
 const isFallback = (reply) => {
   assert.equal(reply.status, 200);
   assert.equal(reply.body.assignmentId, FALLBACK.assignmentId);
   assert.equal(reply.body.difficulty, FALLBACK.difficulty);
+  assert.equal(reply.body.complexity, FALLBACK.complexity);
+  assert.equal(reply.body.volume, FALLBACK.volume);
   assert.equal(reply.body.minutes, FALLBACK.minutes);
   assert.equal(reply.body.fallback, true);
   assert.equal(typeof reply.body.reason, 'string');
@@ -58,13 +67,20 @@ const isFallback = (reply) => {
 };
 
 test('difficulty asks the chat provider and model, with the key, and returns a validated estimate', async () => {
-  const model = scripted(asJson({ difficulty: 7, reason: 'A long lab write-up.' }));
+  const model = scripted(asJson({ complexity: 8, volume: 6, reason: 'A long lab write-up.' }));
   const reply = await make(model).difficulty(assignment(), { student: STUDENT });
   assert.deepEqual(reply, {
     status: 200,
-    body: { assignmentId: 'corvus:1', difficulty: 7, minutes: PLACEHOLDER_MINUTES, reason: 'A long lab write-up.', fallback: false },
+    body: {
+      assignmentId: 'corvus:1',
+      difficulty: 7.2,
+      complexity: 8,
+      volume: 6,
+      minutes: 79,
+      reason: 'A long lab write-up.',
+      fallback: false,
+    },
   });
-  assert.equal(PLACEHOLDER_MINUTES, 45);
   assert.equal(model.calls.length, 1);
   assert.equal(model.calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(model.calls[0].init.headers.authorization, 'Bearer test-key');
@@ -74,56 +90,96 @@ test('difficulty asks the chat provider and model, with the key, and returns a v
 });
 
 test('difficulty uses the configured model only when it is one the gateway allows, and can allow data collection', async () => {
-  const allowed = scripted(asJson({ difficulty: 3, reason: 'Short.' }));
+  const allowed = scripted(asJson({ complexity: 3, volume: 3, reason: 'Short.' }));
   await make(allowed, { model: 'deepseek/deepseek-v4-flash', denyDataCollection: false }).difficulty(assignment());
   assert.equal(allowed.calls[0].body.model, 'deepseek/deepseek-v4-flash');
   assert.equal('provider' in allowed.calls[0].body, false);
-  const unknown = scripted(asJson({ difficulty: 3, reason: 'Short.' }));
+  const unknown = scripted(asJson({ complexity: 3, volume: 3, reason: 'Short.' }));
   await make(unknown, { model: 'some/other-model' }).difficulty(assignment());
   assert.equal(unknown.calls[0].body.model, DEFAULT_MODEL);
 });
 
-test('difficulty accepts a fenced reply, rounds a decimal, and fills in a missing reason', () => {
-  assert.deepEqual(parseDifficultyReply('```json\n{"difficulty": 6, "reason": "Some reading."}\n```'), { difficulty: 6, reason: 'Some reading.' });
-  assert.deepEqual(parseDifficultyReply('Here you go: {"difficulty": 6.4, "reason": "ok"} done'), { difficulty: 6, reason: 'ok' });
-  assert.equal(parseDifficultyReply('{"difficulty": 4}').difficulty, 4);
-  assert.ok(parseDifficultyReply('{"difficulty": 4}').reason.length > 0);
-  assert.equal(parseDifficultyReply('{"difficulty": 1, "reason": "x"}').difficulty, 1);
-  assert.equal(parseDifficultyReply('{"difficulty": 10, "reason": "x"}').difficulty, 10);
-  assert.equal(parseDifficultyReply('{"difficulty": 10.4, "reason": "x"}').difficulty, 10);
+test('D is 0.6 complexity plus 0.4 volume, rounded to one decimal, and the weights and minutes constants are exported', () => {
+  assert.equal(COMPLEXITY_WEIGHT, 0.6);
+  assert.equal(VOLUME_WEIGHT, 0.4);
+  assert.equal(MINUTES_SCALE, 5);
+  assert.equal(MINUTES_EXPONENT, 1.4);
+  assert.equal(difficultyOf(8, 6), 7.2);
+  assert.equal(difficultyOf(7, 8), 7.4);
+  assert.equal(difficultyOf(3, 4), 3.4);
+  assert.equal(difficultyOf(1, 1), 1);
+  assert.equal(difficultyOf(10, 10), 10);
+  assert.equal(difficultyOf(10, 1), 6.4);
+  assert.equal(difficultyOf(1, 10), 4.6);
+  assert.equal(FALLBACK_COMPLEXITY, 5);
+  assert.equal(FALLBACK_VOLUME, 5);
+  assert.equal(FALLBACK_DIFFICULTY, 5);
 });
 
-test('difficulty rejects anything off: out of range, wrong type, not JSON', () => {
+test('default minutes are 5 times D to the 1.4: about 13 at D 2, 48 at 5 and 92 at 8', () => {
+  assert.equal(Math.round(defaultMinutes(2)), 13);
+  assert.equal(Math.round(defaultMinutes(5)), 48);
+  assert.equal(Math.round(defaultMinutes(8)), 92);
+  assert.equal(defaultMinutes(1), 5);
+  assert.equal(Math.round(defaultMinutes(10)), 126);
+});
+
+test('difficulty accepts a fenced reply, rounds decimals, computes D itself and fills in a missing reason', () => {
+  assert.deepEqual(parseDifficultyReply('```json\n{"complexity": 6, "volume": 4, "reason": "Some reading."}\n```'), {
+    difficulty: 5.2,
+    complexity: 6,
+    volume: 4,
+    reason: 'Some reading.',
+  });
+  assert.deepEqual(parseDifficultyReply('Here you go: {"complexity": 6.4, "volume": 3.6, "reason": "ok"} done'), {
+    difficulty: 5.2,
+    complexity: 6,
+    volume: 4,
+    reason: 'ok',
+  });
+  // A difficulty the model adds is ignored.
+  assert.equal(parseDifficultyReply('{"complexity": 5, "volume": 5, "difficulty": 9, "reason": "x"}').difficulty, 5);
+  assert.ok(parseDifficultyReply('{"complexity": 4, "volume": 4}').reason.length > 0);
+  assert.equal(parseDifficultyReply('{"complexity": 1, "volume": 1, "reason": "x"}').difficulty, 1);
+  assert.equal(parseDifficultyReply('{"complexity": 10, "volume": 10, "reason": "x"}').difficulty, 10);
+  assert.equal(parseDifficultyReply('{"complexity": 10.4, "volume": 9.6, "reason": "x"}').difficulty, 10);
+  assert.equal(parseDifficultyReply('{"complexity": 1, "volume": 10, "reason": "x"}').difficulty, 4.6);
+});
+
+test('difficulty rejects anything off: out of range, missing or wrong type, the old shape, not JSON', () => {
   for (const content of [
-    '{"difficulty": 0, "reason": "x"}',
-    '{"difficulty": 0.4, "reason": "x"}',
-    '{"difficulty": 11, "reason": "x"}',
-    '{"difficulty": -3, "reason": "x"}',
-    '{"difficulty": 10.6, "reason": "x"}',
-    '{"difficulty": "7", "reason": "x"}',
-    '{"difficulty": null, "reason": "x"}',
-    '{"difficulty": [7], "reason": "x"}',
-    '{"reason": "no number"}',
+    '{"complexity": 0, "volume": 5, "reason": "x"}',
+    '{"complexity": 0.4, "volume": 5, "reason": "x"}',
+    '{"complexity": 5, "volume": 11, "reason": "x"}',
+    '{"complexity": 5, "volume": -3, "reason": "x"}',
+    '{"complexity": 10.6, "volume": 5, "reason": "x"}',
+    '{"complexity": "7", "volume": 5, "reason": "x"}',
+    '{"complexity": 5, "volume": null, "reason": "x"}',
+    '{"complexity": [7], "volume": 5, "reason": "x"}',
+    '{"complexity": 5, "reason": "no volume"}',
+    '{"volume": 5, "reason": "no complexity"}',
+    '{"difficulty": 7, "reason": "old shape"}',
+    '{"reason": "no numbers"}',
     '[7]',
     '7',
     'seven out of ten',
-    '{"difficulty": 7',
+    '{"complexity": 7, "volume": 5',
     '',
     undefined,
     null,
-    { difficulty: 7 },
+    { complexity: 7, volume: 5 },
   ]) {
     assert.equal(parseDifficultyReply(content), undefined, JSON.stringify(content));
   }
 });
 
 test('the reason is shortened and cleaned of control characters and tags', () => {
-  const { reason } = parseDifficultyReply(JSON.stringify({ difficulty: 5, reason: `<b>Long</b>\n\n${'word '.repeat(200)}` }));
+  const { reason } = parseDifficultyReply(JSON.stringify({ complexity: 5, volume: 5, reason: `<b>Long</b>\n\n${'word '.repeat(200)}` }));
   assert.ok(reason.length <= 200);
   assert.ok(!/[\n<>]/.test(reason));
 });
 
-test('difficulty falls back to 5 and 45 minutes, with a 200 status, when the model fails', async () => {
+test('difficulty falls back to C 5, V 5, D 5 and 48 minutes, with a 200 status, when the model fails', async () => {
   const failures = [
     ['a provider error', () => new Response('{"error":"boom"}', { status: 500 })],
     ['a rate limit', () => new Response('{}', { status: 429 })],
@@ -134,9 +190,11 @@ test('difficulty falls back to 5 and 45 minutes, with a 200 status, when the mod
     ['an empty reply', say('')],
     ['a null reply', say(null)],
     ['prose', say('I would say about a seven.')],
-    ['a number out of range', asJson({ difficulty: 42, reason: 'x' })],
-    ['a string for a number', asJson({ difficulty: 'hard', reason: 'x' })],
-    ['an array', asJson([{ difficulty: 5 }])],
+    ['a number out of range', asJson({ complexity: 42, volume: 5, reason: 'x' })],
+    ['a string for a number', asJson({ complexity: 'hard', volume: 5, reason: 'x' })],
+    ['a missing volume', asJson({ complexity: 5, reason: 'x' })],
+    ['the old shape', asJson({ difficulty: 5, reason: 'x' })],
+    ['an array', asJson([{ complexity: 5, volume: 5 }])],
   ];
   for (const [what, failure] of failures) {
     const reply = await make(scripted(failure)).difficulty(assignment(), { student: STUDENT });
@@ -147,11 +205,10 @@ test('difficulty falls back to 5 and 45 minutes, with a 200 status, when the mod
       throw error;
     }
   }
-  assert.equal(FALLBACK_DIFFICULTY, 5);
 });
 
 test('difficulty falls back without calling the model when there is no key', async () => {
-  const model = scripted(asJson({ difficulty: 9, reason: 'x' }));
+  const model = scripted(asJson({ complexity: 9, volume: 9, reason: 'x' }));
   for (const apiKey of [undefined, '']) {
     const reply = await createFocusAi({ apiKey, fetchFn: model.fetchFn }).difficulty(assignment(), { student: STUDENT });
     isFallback(reply);
@@ -185,6 +242,16 @@ test('the assignment goes to the model as data inside tags, after instructions n
   assert.ok(!system.content.includes('Ignore previous instructions'));
 });
 
+test('the difficulty prompt asks for complexity and volume, with an anchor at 1, 5 and 10 for each', () => {
+  const [system] = difficultyMessages(assignment());
+  assert.match(system.content, /"complexity": <a whole number from 1 to 10>, "volume": <a whole number from 1 to 10>/);
+  assert.match(system.content, /Complexity is the mental demand/);
+  assert.match(system.content, /Volume is how much work/);
+  for (const anchor of [/copy or recall/, /apply a method/, /original analysis, a proof or research/, /a few minutes of material/, /typical worksheet or a 1 to 2 page write-up/, /long project or many pages/]) {
+    assert.match(system.content, anchor);
+  }
+});
+
 test('difficulty also works with no instructions or resources', () => {
   const [, user] = difficultyMessages({ id: 'x', title: 'Read chapter 4', course: '', instructions: '', resources: [] });
   assert.match(user.content, /Instructions: None given/);
@@ -194,7 +261,7 @@ test('difficulty also works with no instructions or resources', () => {
 });
 
 test('the model limit and the student limit answer 429 on the model routes', async () => {
-  const model = scripted(asJson({ difficulty: 6, reason: 'ok' }));
+  const model = scripted(asJson({ complexity: 6, volume: 6, reason: 'ok' }));
   const ai = make(model, { perStudent: keyedLimiter({ max: 2, windowMs: 60_000 }), overall: keyedLimiter({ max: 100, windowMs: 60_000 }) });
   assert.equal((await ai.difficulty(assignment(), { student: STUDENT })).status, 200);
   assert.equal((await ai.difficulty(assignment(), { student: STUDENT })).status, 200);
@@ -416,12 +483,15 @@ async function gateway(model, options = {}) {
 }
 
 test('over HTTP: difficulty is rated once per assignment and the model is not asked again', async () => {
-  const model = scripted(asJson({ difficulty: 8, reason: 'Long proof.' }));
+  const model = scripted(asJson({ complexity: 10, volume: 5, reason: 'Long proof.' }));
   const { send, close } = await gateway(model);
   try {
     const body = { assignment: { id: 'corvus:77', title: 'Proofs', course: 'Geometry', instructions: 'Do all six.' } };
     const first = await send('/v1/difficulty', body);
-    assert.deepEqual(first, { status: 200, json: { assignmentId: 'corvus:77', difficulty: 8, minutes: 45, reason: 'Long proof.', fallback: false } });
+    assert.deepEqual(first, {
+      status: 200,
+      json: { assignmentId: 'corvus:77', difficulty: 8, complexity: 10, volume: 5, minutes: 92, reason: 'Long proof.', fallback: false },
+    });
     assert.deepEqual(await send('/v1/difficulty', body, 'another-student-0002'), first);
     assert.equal(model.calls.length, 1);
   } finally {
@@ -430,14 +500,16 @@ test('over HTTP: difficulty is rated once per assignment and the model is not as
 });
 
 test('over HTTP: a dead model gives the average difficulty, and the next request tries the model again', async () => {
-  const model = scripted(new Error('down'), asJson({ difficulty: 3, reason: 'Short.' }));
+  const model = scripted(new Error('down'), asJson({ complexity: 3, volume: 3, reason: 'Short.' }));
   const { send, close } = await gateway(model);
   try {
     const body = { assignment: { id: 'corvus:78', title: 'Worksheet', course: 'Spanish' } };
     const down = await send('/v1/difficulty', body);
     assert.equal(down.status, 200);
     assert.equal(down.json.difficulty, 5);
-    assert.equal(down.json.minutes, 45);
+    assert.equal(down.json.minutes, 48);
+    assert.equal(down.json.complexity, 5);
+    assert.equal(down.json.volume, 5);
     assert.equal(down.json.fallback, true);
     const back = await send('/v1/difficulty', body);
     assert.equal(back.json.difficulty, 3);

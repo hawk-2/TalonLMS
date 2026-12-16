@@ -30,6 +30,10 @@ const isObject = (value: unknown): value is Json => typeof value === 'object' &&
 const isString = (value: unknown): value is string => typeof value === 'string';
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
+/** Complexity and volume are optional, and when present are integers from 1 to 10. */
+const isOptionalRating = (value: unknown) =>
+  value === undefined || (isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 10);
+
 function unexpected(what: string): never {
   throw new Error(`${UNEXPECTED} (${what})`);
 }
@@ -150,7 +154,9 @@ export async function estimateDifficulty(config: FocusApiConfig, assignment: Ass
     data.difficulty > 10 ||
     !isNumber(data.minutes) ||
     !isString(data.reason) ||
-    typeof data.fallback !== 'boolean'
+    typeof data.fallback !== 'boolean' ||
+    !isOptionalRating(data.complexity) ||
+    !isOptionalRating(data.volume)
   ) {
     return unexpected('difficulty estimate');
   }
@@ -158,6 +164,8 @@ export async function estimateDifficulty(config: FocusApiConfig, assignment: Ass
     assignmentId: data.assignmentId,
     difficulty: data.difficulty,
     minutes: data.minutes,
+    ...(data.complexity === undefined ? {} : { complexity: data.complexity as number }),
+    ...(data.volume === undefined ? {} : { volume: data.volume as number }),
     reason: data.reason,
     fallback: data.fallback,
   };

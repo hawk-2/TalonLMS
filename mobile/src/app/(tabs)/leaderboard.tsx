@@ -86,7 +86,7 @@ export default function LeaderboardScreen() {
           {rows.map((row, index) => (
             <View key={`${row.rank}-${row.name}`} style={styles.entry}>
               {index > 0 ? <Divider /> : null}
-              <Entry row={row} pending={leaderboard?.formulasPending ?? false} />
+              <Entry row={row} />
             </View>
           ))}
         </Card>
@@ -95,18 +95,17 @@ export default function LeaderboardScreen() {
   );
 }
 
-function ratingText(row: LeaderboardRow, pending: boolean) {
-  if (pending) return 'Score pending';
-  if (row.rating === null) return row.qualifies ? 'Score pending' : 'Not ranked yet';
+function ratingText(row: LeaderboardRow) {
+  if (row.rating === null) return 'Not ranked yet';
   return String(Math.round(row.rating));
 }
 
-function Entry({ row, pending }: { row: LeaderboardRow; pending: boolean }) {
+function Entry({ row }: { row: LeaderboardRow }) {
   const colors = useColors();
   const me = Boolean(row.isMe);
   const ink = me ? 'onSelected' : 'text';
   const quiet = me ? 'onSelected' : 'textMuted';
-  const rating = ratingText(row, pending);
+  const rating = ratingText(row);
   const details = [
     row.focusPercent === null ? null : `Focus ${Math.round(row.focusPercent)}%`,
     `${row.minutesWorked} ${plural(row.minutesWorked, 'minute')} worked`,
@@ -150,7 +149,7 @@ const styles = StyleSheet.create({
   },
   rank: { width: 28, textAlign: 'center' },
   who: { flex: 1, gap: space.xs },
-  rating: { fontFamily: fonts.bold, textAlign: 'right', maxWidth: 96 },
+  rating: { fontFamily: fonts.bold, textAlign: 'right', minWidth: 64, maxWidth: 110 },
   skeleton: { flexDirection: 'row', gap: space.md, paddingVertical: space.sm },
   bar: { height: 8, borderRadius: 4 },
   long: { flex: 2 },
