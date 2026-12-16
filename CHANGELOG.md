@@ -4,6 +4,10 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat widgets that the model wrote as tool-call markup (`<tool_call>assignments…`) now show as widgets instead of raw text, on mobile and web.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed

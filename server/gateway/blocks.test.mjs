@@ -126,3 +126,25 @@ test('progress proposals are limited to one selected assignment and a known stat
   assert.deepEqual(blocks, [proposal('A1', 'completed')]);
   assert.deepEqual(citedIds(blocks), ['A1']);
 });
+
+test('blocks written as tool-call markup are read back as blocks, never shown as text', () => {
+  const glm = '<tool_call>assignments<arg_key>ids</arg_key><arg_value>["A1", "A2"]</arg_value><arg_key>note</arg_key><arg_value>Start with the lab.</arg_value></tool_call>';
+  const bare = 'tool_call assignments arg_key ids /arg_key arg_value ["A1", "A2"] /arg_value arg_key note /arg_key arg_value Start with the lab. /arg_value /tool_call';
+  const json = '<tool_call>{"name":"assignments","arguments":{"ids":["A1","A2"],"note":"Start with the lab."}}</tool_call>';
+  for (const content of [glm, bare, json]) {
+    const { blocks } = parseBlocks(content, workspace);
+    assert.equal(blocks.length, 1, content);
+    assert.equal(blocks[0].type, 'assignments');
+    assert.deepEqual(blocks[0].items.map((i) => i.id), ['A1', 'A2']);
+    assert.equal(blocks[0].note, 'Start with the lab.');
+    assert.doesNotMatch(JSON.stringify(blocks), /tool_call|arg_key/);
+  }
+});
+
+test('words around a written call become text, and calls to read tools are dropped', () => {
+  const content = 'Here is what is open. <tool_call>list_items<arg_key>class</arg_key><arg_value>all</arg_value></tool_call><tool_call>callout<arg_key>tone</arg_key><arg_value>tip</arg_value><arg_key>text</arg_key><arg_value>Do the lab first.</arg_value></tool_call>';
+  const { blocks } = parseBlocks(content, workspace);
+  assert.deepEqual(blocks.map((b) => b.type), ['text', 'callout']);
+  assert.equal(blocks[0].text, 'Here is what is open.');
+  assert.doesNotMatch(JSON.stringify(blocks), /tool_call|list_items/);
+});

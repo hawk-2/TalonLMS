@@ -4,7 +4,7 @@
 // class-tools.mjs) for other records. The tools run against records the phone sent; the
 // Blackbaud session never comes here, and nothing is kept between questions.
 
-import { blocksToText, citedIds, parseBlocks } from './blocks.mjs';
+import { BLOCK_TYPES, blocksToText, citedIds, parseBlocks } from './blocks.mjs';
 import { BadWorkspace, parseWorkspace, runTool, toolDefinitions, tutorContext } from './class-tools.mjs';
 
 export const MODELS = ['z-ai/glm-5.3-flash', 'deepseek/deepseek-v4-flash', 'google/gemini-2.5-flash-lite'];
@@ -52,7 +52,7 @@ Answer format: reply with one JSON object and nothing else, {"blocks":[...]}. Us
 - {"type":"diagram","kind":"flow","title":"...","nodes":[{"id":"a","label":"..."}],"edges":[{"from":"a","to":"b","label":"..."}]}: kind is "flow" for a process or "concept" for how ideas connect. Eight nodes at most, labels of a few words. Use a diagram only when a picture explains it better than words.
 - {"type":"formula","title":"...","expression":"KE = ½mv²","note":"..."}
 - {"type":"callout","tone":"tip","text":"..."}: one key point. Tone is tip, warning or note.
-Show assignments with an assignments block, not as text.`;
+Show assignments with an assignments block, not as text. Blocks are JSON inside your reply, never tool calls: don't write <tool_call> or any other markup.`;
 
 export class BadRequest extends Error {}
 
@@ -208,6 +208,21 @@ export function createAi({
         used.output += Number(data?.usage?.completion_tokens) || 0;
         const message = data?.choices?.[0]?.message;
         const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+        // A model that sends its answer blocks as tool calls has answered; it isn't asking for data.
+        if (calls.length && calls.every((c) => BLOCK_TYPES.includes(c?.function?.name))) {
+          content = JSON.stringify({
+            blocks: calls.map((c) => {
+              let args = {};
+              try {
+                args = JSON.parse(c.function.arguments || '{}');
+              } catch {
+                // Unreadable arguments become an empty block, which the parser drops.
+              }
+              return { ...(args && typeof args === 'object' ? args : {}), type: c.function.name };
+            }),
+          });
+          break;
+        }
         if (!calls.length) {
           content = typeof message?.content === 'string' ? message.content : '';
           break;

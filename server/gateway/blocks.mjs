@@ -150,7 +150,53 @@ export function blocksToText(blocks) {
  * Turns the model's final reply into blocks. A reply that isn't the expected JSON, or has no
  * usable block, becomes one text block, so an answer is never lost.
  */
+// Some models (GLM in particular) write a block as their own tool-call syntax instead of JSON:
+// <tool_call>assignments<arg_key>ids</arg_key><arg_value>["A1"]</arg_value></tool_call>,
+// or <tool_call>{"name":"assignments","arguments":{...}}</tool_call>. The brackets are sometimes
+// missing too. These are read back as blocks, and never shown to the student as text.
+const CALL = /<?tool_call>?\s*([\s\S]*?)\s*(?:<?\/tool_call>?|$)/gi;
+const ARG = /<?arg_key>?\s*([A-Za-z_][\w-]*)\s*<?\/arg_key>?\s*<?arg_value>?([\s\S]*?)<?\/arg_value>?(?=\s*(?:<?arg_key|$))/gi;
+
+const loose = (value) => {
+  const trimmed = value.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return trimmed;
+  }
+};
+
+/** The calls written as text in a reply, and the words around them. */
+export function toolCallText(content) {
+  if (!/tool_call/i.test(content)) return undefined;
+  const calls = [];
+  for (const [, body] of content.matchAll(CALL)) {
+    if (body.startsWith('{')) {
+      const json = extractJson(body);
+      const args = typeof json?.arguments === 'string' ? loose(json.arguments) : json?.arguments;
+      if (typeof json?.name === 'string') calls.push({ name: json.name, args: args && typeof args === 'object' ? args : {} });
+      continue;
+    }
+    const name = /^[A-Za-z_][\w-]*/.exec(body)?.[0];
+    if (!name) continue;
+    const args = {};
+    for (const [, key, value] of body.slice(name.length).matchAll(ARG)) args[key] = loose(value);
+    calls.push({ name, args });
+  }
+  const rest = content.replace(CALL, ' ').replace(/\s+/g, ' ').trim();
+  return { calls, rest };
+}
+
 export function parseBlocks(content, workspace) {
+  const written = toolCallText(content);
+  if (written) {
+    // Calls to the read tools can't run any more at this point; only block-shaped ones count.
+    const fromCalls = written.calls
+      .filter((c) => Object.hasOwn(BUILDERS, c.name))
+      .map((c) => ({ ...c.args, type: c.name }));
+    const lead = written.rest && !/[{}]/.test(written.rest) ? [{ type: 'text', text: written.rest }] : [];
+    content = JSON.stringify({ blocks: [...lead, ...fromCalls] });
+  }
   const parsed = extractJson(content);
   const raw = Array.isArray(parsed?.blocks) ? parsed.blocks : [];
   let hasProgressChange = false;
