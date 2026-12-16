@@ -331,10 +331,15 @@ export class BlackbaudSignIn extends LitElement {
     };
   }
 
-  async assignment(id: string, progress?: Progress, signal?: AbortSignal): Promise<AssignmentDetail> {
+  async assignment(id: string, progress?: Progress, signal?: AbortSignal, expectedProgress?: Progress): Promise<AssignmentDetail> {
     const account = this.account;
     if (!account?.blackbaud) throw new AccountError("expired", "Sign in to Blackbaud first.");
+    if (progress && (!this.capabilities?.updateProgress ||
+      !this.records?.assignments.some((item) => item.id === id && item.id.startsWith("corvus:")))) {
+      throw new Error("Blackbaud does not allow changing progress for this assignment.");
+    }
     const { readCorvusAssignment } = await import("./corvus-rpc");
+    if (this.account !== account) throw new AccountError("expired", "The sign-in changed. Reopen the assignment.");
     const result = await readCorvusAssignment({
       endpoint: gateway || location.origin,
       instance: account.blackbaud.instance,
@@ -344,7 +349,7 @@ export class BlackbaudSignIn extends LitElement {
       },
       fetch: gatewayFetch,
       capabilities: this.capabilities,
-    }, id, progress, signal);
+    }, id, progress, signal, expectedProgress);
     if (this.account !== account) throw new AccountError("expired", "The sign-in changed. Reopen the assignment.");
     return result;
   }

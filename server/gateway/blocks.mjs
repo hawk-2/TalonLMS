@@ -26,6 +26,7 @@ const L = {
 const MAX = { assignments: 6, steps: 8, checklist: 8, columns: 5, rows: 8, timeline: 8, nodes: 10, edges: 14 };
 const NODE_ID = /^[A-Za-z0-9_-]{1,12}$/;
 const TONES = new Set(['tip', 'warning', 'note']);
+const PROGRESS = new Set(['not-started', 'in-progress', 'completed']);
 const DIAGRAMS = new Set(['flow', 'concept']);
 
 // Control characters and angle brackets never belong in a label.
@@ -57,6 +58,11 @@ const BUILDERS = {
   assignments: (raw, workspace) => {
     const items = assignmentCards(raw.ids, workspace);
     return items.length ? { type: 'assignments', items, note: clean(raw.note, L.note) || undefined } : undefined;
+  },
+  'progress-change': (raw, workspace) => {
+    const assignment = assignmentCards([raw.id], workspace)[0];
+    if (!assignment || !PROGRESS.has(raw.progress)) return undefined;
+    return { type: 'progress-change', id: assignment.id, progress: raw.progress };
   },
   steps: (raw) => {
     const items = list(raw.items, MAX.steps)
@@ -127,6 +133,7 @@ export function blocksToText(blocks) {
     .map((b) => {
       if (b.type === 'text' || b.type === 'callout') return b.text;
       if (b.type === 'assignments') return b.items.map((i) => `${i.title} (${i.course})${i.due ? `, due ${i.due}` : ''}`).join('; ');
+      if (b.type === 'progress-change') return 'Assignment progress has not changed. A confirmation is required.';
       if (b.type === 'steps') return [b.title, ...b.items.map((s, n) => `${n + 1}. ${s.title}`)].filter(Boolean).join(' ');
       if (b.type === 'checklist') return [b.title, ...b.items].filter(Boolean).join('; ');
       if (b.type === 'timeline') return b.items.map((i) => `${i.when}: ${i.label}`).join('; ');
@@ -146,10 +153,15 @@ export function blocksToText(blocks) {
 export function parseBlocks(content, workspace) {
   const parsed = extractJson(content);
   const raw = Array.isArray(parsed?.blocks) ? parsed.blocks : [];
+  let hasProgressChange = false;
   const blocks = list(raw, MAX_BLOCKS * 2)
     .flatMap((b) => {
       const build = typeof b?.type === 'string' && Object.hasOwn(BUILDERS, b.type) ? BUILDERS[b.type] : undefined;
       const made = build ? build(b, workspace) : undefined;
+      if (made?.type === 'progress-change') {
+        if (hasProgressChange) return [];
+        hasProgressChange = true;
+      }
       return made ? [made] : [];
     })
     .slice(0, MAX_BLOCKS);
@@ -165,6 +177,7 @@ export function citedIds(blocks) {
   const ids = new Set();
   for (const b of blocks) {
     if (b.type === 'assignments') b.items.forEach((i) => ids.add(i.id));
+    if (b.type === 'progress-change') ids.add(b.id);
     const text = b.type === 'text' || b.type === 'callout' ? b.text : '';
     for (const m of text.matchAll(/\[([ANPS]\d{1,4})\]/g)) ids.add(m[1]);
   }

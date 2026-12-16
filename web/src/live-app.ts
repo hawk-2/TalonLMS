@@ -299,6 +299,7 @@ class TalonWeb extends LitElement {
         <section ?hidden=${this.page !== "Settings"}>${this.settings()}</section>
         ${signedIn ? html`<section ?hidden=${this.page !== "Chat"}>
           <talon-live-chat .records=${records} .connection=${this.connection} .historyKey=${this.blackbaud.historyKey}
+            .canUpdateProgress=${this.blackbaud.capabilities?.updateProgress === true} @assignment-progress=${this.updateProgress}
             @study-source=${(event: CustomEvent<string>) => {
               const assignment = records?.assignments.find(({ id }) => id === event.detail);
               if (assignment) this.goToAssignment(assignment);
