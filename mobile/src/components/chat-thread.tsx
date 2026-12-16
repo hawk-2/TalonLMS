@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +24,7 @@ import { replyFor } from '@/data/intelligence';
 import { courses } from '@/data/logic';
 import { getDeviceId } from '@/data/secure';
 import { GATEWAY, useStore } from '@/data/store';
+import { LIVE_THREAD, useChatHistory } from '@/data/use-chat-history';
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
@@ -31,7 +32,6 @@ import { useColors } from '@/theme/use-colors';
 const HEADER_HEIGHT = 57;
 /** The demo's sample replies are about this one class. */
 const DEMO_THREAD = 'Physics';
-const LIVE_THREAD = 'all';
 const progressLabels: Record<Progress, string> = {
   'not-started': 'Not started',
   'in-progress': 'In progress',
@@ -65,6 +65,19 @@ export function ChatThread() {
   const [notice, setNotice] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
   const asked = useRef(false);
+  const history = useChatHistory({ restore: true });
+  // A reply that finishes later is saved with the classes chosen by then.
+  const latestContext = useRef(chatContext);
+  useEffect(() => {
+    latestContext.current = chatContext;
+  }, [chatContext]);
+  // Another chat was opened, or this one was cleared: a proposal belonged to the old one.
+  const [shownChat, setShownChat] = useState(history.openId);
+  if (shownChat !== history.openId) {
+    setShownChat(history.openId);
+    setProposal(undefined);
+    setNotice('');
+  }
 
   const live = mode === 'live';
   const classes = courses(assignments).map((c) => c.name);
@@ -77,7 +90,7 @@ export function ChatThread() {
   const patch = (id: number, change: Partial<LiveMessage>) =>
     updateLiveChat(LIVE_THREAD, (all) => all.map((m) => (m.id === id ? { ...m, ...change } : m)));
 
-  const sendLive = async (text: string) => {
+  const sendLive = async (text: string, earlier?: LiveMessage[]) => {
     const question = text.trim();
     if (!question || waiting || savingProgress) return;
     setProposal(undefined);
@@ -94,9 +107,19 @@ export function ChatThread() {
       chatFocus(chatContext, classes, assignments, question),
       materials,
     );
-    const history = liveMessages;
+    const before = earlier ?? liveMessages;
+    const chatId = history.chatIdFor(liveMessages);
     asked.current = true;
     updateLiveChat(LIVE_THREAD, (all) => [...all, { id, question, sources: [] }]);
+    // A finished or failed turn is saved with the chat it belongs to. Nothing is saved while waiting.
+    const finish = (change: Partial<LiveMessage>) => {
+      patch(id, change);
+      void history
+        .save(chatId, [...before, { id, question, sources: [], ...change }], latestContext.current)
+        .then((saved) => {
+          if (!saved) setNotice((current) => current || 'This chat could not be saved on this phone.');
+        });
+    };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60_000);
     try {
@@ -106,7 +129,7 @@ export function ChatThread() {
         GATEWAY,
         account.teamCode,
         deviceId,
-        toRequestMessages(history, question),
+        toRequestMessages(before, question),
         prepared.workspace,
         controller.signal,
       );
@@ -129,7 +152,7 @@ export function ChatThread() {
       } else if (actions.length) {
         setNotice('No progress change is available for review. Choose a supported Blackbaud assignment in your chat context.');
       }
-      patch(id, {
+      finish({
         answer: actions.length && !nextProposal
           ? 'I can propose assignment progress changes, but I could not find a supported Blackbaud assignment to change. Choose the assignment in chat context and ask again.'
           : answer.reply,
@@ -137,7 +160,7 @@ export function ChatThread() {
         sources: citedFrom(answer.sources, prepared.refs),
       });
     } catch (caught) {
-      patch(id, {
+      finish({
         error:
           caught instanceof AccountError
             ? caught.message
@@ -149,8 +172,9 @@ export function ChatThread() {
   };
 
   const retry = (message: LiveMessage) => {
-    updateLiveChat(LIVE_THREAD, (all) => all.filter((m) => m.id !== message.id));
-    void sendLive(message.question);
+    const rest = liveMessages.filter((m) => m.id !== message.id);
+    updateLiveChat(LIVE_THREAD, () => rest);
+    void sendLive(message.question, rest);
   };
 
   const sendDemo = (text: string) => {
@@ -210,6 +234,30 @@ export function ChatThread() {
           </View>
           {!live ? <Button label="Sources (1)" outline onPress={() => setShowSources(true)} /> : null}
         </View>
+        {live ? (
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <Button
+                label={history.chats.length ? `Past chats (${history.chats.length})` : 'Past chats'}
+                outline
+                onPress={() => router.navigate('/chat/history')}
+              />
+            </View>
+            <View style={styles.flex}>
+              <Button
+                label="New chat"
+                outline
+                disabled={!history.started || waiting || savingProgress}
+                onPress={() => {
+                  setProposal(undefined);
+                  setNotice('');
+                  asked.current = false;
+                  history.startNew();
+                }}
+              />
+            </View>
+          </View>
+        ) : null}
 
         {live ? (
           <>

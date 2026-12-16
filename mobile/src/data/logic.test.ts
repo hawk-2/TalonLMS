@@ -14,6 +14,8 @@ import {
   sortByDue,
   timeRange,
   todaySummary,
+  weekBounds,
+  workSummary,
 } from './logic.ts';
 
 const today = DEMO_TODAY;
@@ -89,4 +91,32 @@ test('unseen announcements come newest first', () => {
 test('returned work is new until it has been seen', () => {
   assert.deepEqual(newReturned(assignments, []).map((a) => a.id), ['vectors']);
   assert.deepEqual(newReturned(assignments, ['vectors']), []);
+});
+
+test('the week runs Monday to Sunday', () => {
+  assert.deepEqual(weekBounds('2026-12-14'), { first: '2026-12-14', last: '2026-12-20' });
+  assert.deepEqual(weekBounds('2026-12-20'), { first: '2026-12-14', last: '2026-12-20' });
+  assert.deepEqual(weekBounds('2026-12-17'), { first: '2026-12-14', last: '2026-12-20' });
+  // Across a month and a year.
+  assert.deepEqual(weekBounds('2027-01-01'), { first: '2026-12-28', last: '2027-01-03' });
+});
+
+test('the work summary counts open work due this week and everything handed in', () => {
+  const item = (id: string, status: 'open' | 'submitted' | 'returned', date?: string) => ({
+    ...byId('lab-report'),
+    id,
+    status,
+    due: date ? { date } : undefined,
+  });
+  const list = [
+    item('mon', 'open', '2026-12-14'),
+    item('sun', 'open', '2026-12-20'),
+    item('next-mon', 'open', '2026-12-21'),
+    item('last-sun', 'open', '2026-12-13'),
+    item('undated', 'open'),
+    item('done', 'submitted', '2026-12-15'),
+    item('back', 'returned', '2026-11-02'),
+  ];
+  assert.deepEqual(workSummary(list, today), { dueThisWeek: 2, finished: 2 });
+  assert.deepEqual(workSummary([], today), { dueThisWeek: 0, finished: 0 });
 });

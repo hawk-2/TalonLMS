@@ -2,7 +2,15 @@ import { announcements, assignments } from './demo.ts';
 import { addMinutes, DEFAULT_ESTIMATE } from './intelligence.ts';
 import { minutesBetween } from './logic.ts';
 import { weekDays } from './planner.ts';
-import type { Announcement, Assignment, AssignmentGrade, Material, Proposal, StudyBlock } from './types.ts';
+import type {
+  Announcement,
+  Assignment,
+  AssignmentGrade,
+  AssignmentProgress,
+  Material,
+  Proposal,
+  StudyBlock,
+} from './types.ts';
 
 export type AssignmentCapabilities = { readAssignment?: boolean; readProgress?: boolean; updateProgress?: boolean };
 
@@ -146,12 +154,17 @@ function readGrade(value: unknown): AssignmentGrade | undefined {
   return display || feedback ? { ...(display ? { display } : {}), ...(feedback ? { feedback } : {}) } : undefined;
 }
 
+const PROGRESS: readonly unknown[] = ['not-started', 'in-progress', 'completed'];
+
 function readAssignment(value: Assignment): Assignment {
-  const { topic, grade, submittedText, ...rest } = value as Assignment & Record<string, unknown>;
+  const { topic, grade, submittedText, progress, hasStudentAssignment, ...rest } = value as Assignment &
+    Record<string, unknown>;
   const clean = {
     topic: text(topic, TOPIC_MAX),
     grade: readGrade(grade),
     submittedText: text(submittedText, TEXT_MAX),
+    progress: PROGRESS.includes(progress) ? progress : undefined,
+    hasStudentAssignment: typeof hasStudentAssignment === 'boolean' ? hasStudentAssignment : undefined,
   };
   return { ...rest, ...Object.fromEntries(Object.entries(clean).filter(([, v]) => v !== undefined)) } as Assignment;
 }
@@ -167,7 +180,23 @@ function readMaterial(value: unknown): Material[] {
 }
 
 /**
- * Takes the gateway's JSON as a snapshot. Topics, grades, submitted work and materials are optional
+ * One assignment with a new progress, and the status the gateway would derive from it: completed
+ * is submitted, anything else is open, and returned work stays returned.
+ */
+export function withProgress(list: Assignment[], id: string, progress: AssignmentProgress): Assignment[] {
+  return list.map((a) =>
+    a.id === id
+      ? {
+          ...a,
+          progress,
+          status: a.status === 'returned' ? 'returned' : progress === 'completed' ? 'submitted' : 'open',
+        }
+      : a,
+  );
+}
+
+/**
+ * Takes the gateway's JSON as a snapshot. Topics, grades, submitted work, progress and materials are optional
  * and checked here; everything else is passed through as it always was.
  */
 export function readSnapshot(value: unknown): Snapshot {

@@ -14,6 +14,7 @@ import {
   needsStudyBlock,
   newAnnouncements,
   todaySummary,
+  workSummary,
 } from '@/data/logic';
 import { agendaFor } from '@/data/planner';
 import { useStore } from '@/data/store';
@@ -35,6 +36,7 @@ function Home() {
   const unseen = newAnnouncements(announcements, seen);
   const scheduled = agendaFor(today, blocks, assignments).filter((e) => e.kind === 'block');
   const unscheduled = needsStudyBlock(assignments, blocks, today);
+  const summary = workSummary(assignments, today);
   const openAnnouncements = () =>
     router.navigate({ pathname: '/classroom', params: { view: 'announcements' } });
 
@@ -47,6 +49,13 @@ function Home() {
       <Text variant="subtitle" color="textMuted">
         {todaySummary(assignments, today)}
       </Text>
+
+      <Card>
+        <View style={styles.figures}>
+          <Figure value={summary.dueThisWeek} label="Due this week" />
+          <Figure value={summary.finished} label="Submitted or returned" />
+        </View>
+      </Card>
 
       <FocusToday />
 
@@ -109,7 +118,20 @@ function Home() {
   );
 }
 
+function Figure({ value, label }: { value: number; label: string }) {
+  return (
+    <View style={styles.figure} accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text variant="title">{value}</Text>
+      <Text variant="subtitle" color="textMuted">
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  figures: { flexDirection: 'row', gap: space.md },
+  figure: { flex: 1, gap: space.xs },
   announcement: { gap: space.xs, paddingVertical: space.sm },
   course: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

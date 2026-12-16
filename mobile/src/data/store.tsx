@@ -12,12 +12,14 @@ import { AppState } from 'react-native';
 
 import { AccountError, isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
-import { keepCached, proposeBlocks, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { keepCached, proposeBlocks, withProgress, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { withoutBlock } from './planner';
 import { openingMessages, type Message } from './chat';
+import { clearChatHistory } from './chat-history-storage';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';
 import { loadAccount, saveAccount } from './secure';
-import type { Announcement, Assignment, Material, Proposal, StudyBlock } from './types';
+import type { Announcement, Assignment, AssignmentProgress, Material, Proposal, StudyBlock } from './types';
 
 export const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
 /**
@@ -80,6 +82,8 @@ type Store = {
   /** What teachers shared with each class. Empty until the gateway sends any. */
   materials: Material[];
   refresh: () => Promise<void>;
+  /** Records a progress change Blackbaud has accepted, and the status that follows from it. */
+  setProgress: (id: string, progress: AssignmentProgress) => void;
   /** The team code and Blackbaud sign-in, kept in the phone's keychain. */
   account: Account;
   setAccount: (account: Account) => void;
@@ -109,6 +113,7 @@ type Store = {
   updateLiveChat: (course: string, change: (messages: LiveMessage[]) => LiveMessage[]) => void;
   blocks: StudyBlock[];
   addBlock: (block: Omit<StudyBlock, 'id'>) => void;
+  removeBlock: (id: string) => void;
   estimates: Estimates;
   setEstimate: (assignmentId: string, minutes: number) => void;
   proposals: Proposal[];
@@ -272,6 +277,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRefreshError('');
       await load();
     },
+    setProgress: (id, progress) =>
+      update((current) =>
+        current.cache
+          ? { cache: { ...current.cache, assignments: withProgress(current.cache.assignments, id, progress) } }
+          : {},
+      ),
     account,
     setAccount,
     hosted: !isLocalGateway(GATEWAY),
@@ -287,12 +298,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAccount({ teamCode: accountRef.current.teamCode });
       setLiveChats({});
       setChatContext(initialContext);
+      void clearChatHistory();
       update(() => ({ cache: null, liveBlocks: [], seen: [] }));
     },
     resetAll: async () => {
       setRefreshError('');
       setLiveChats({});
       setChatContext(initialContext);
+      await clearChatHistory();
       await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
       // Only a code that ships with the app survives; a typed one is dropped.
       setAccount({ teamCode: BUILT_IN_TEAM_CODE });
@@ -314,6 +327,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           { ...block, id: `block-${Date.now()}-${current.liveBlocks.length}` },
         ],
       })),
+    removeBlock: (id) =>
+      update((current) => ({ liveBlocks: withoutBlock(current.liveBlocks, id) })),
     estimates,
     setEstimate: (id, minutes) =>
       update((current) => ({ estimates: { ...current.estimates, [id]: minutes } })),

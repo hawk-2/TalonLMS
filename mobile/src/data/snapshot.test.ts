@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { assignments, initialBlocks, proposals } from './demo.ts';
-import { demoData, keepCached, proposeBlocks, readSnapshot, staleSources, type Snapshot } from './snapshot.ts';
+import { demoData, keepCached, proposeBlocks, readSnapshot, staleSources, withProgress, type Snapshot } from './snapshot.ts';
 import type { Assignment } from './types.ts';
 
 const work = (id: string, date?: string, time?: string, status: Assignment['status'] = 'open'): Assignment => ({
@@ -156,4 +156,24 @@ test('materials from a source that failed are kept like its assignments', () => 
   };
   assert.deepEqual(keepCached(before, after).materials?.map((x) => x.id), ['corvus:m2', 'merlin:m1']);
   assert.deepEqual(keepCached({ ...before, materials: undefined }, { ...after, materials: undefined }).materials, []);
+});
+
+test('progress and the student-assignment flag are read, and bad values are dropped', () => {
+  const good = readSnapshot(reply({ progress: 'in-progress', hasStudentAssignment: true })).assignments[0];
+  assert.deepEqual([good.progress, good.hasStudentAssignment], ['in-progress', true]);
+  const bad = readSnapshot(reply({ progress: 'done', hasStudentAssignment: 'yes' })).assignments[0];
+  assert.equal('progress' in bad || 'hasStudentAssignment' in bad, false);
+});
+
+test('a progress change sets the status the gateway would derive', () => {
+  const list = [work('corvus:1'), work('corvus:2', undefined, undefined, 'returned'), work('merlin:3')];
+  const done = withProgress(list, 'corvus:1', 'completed');
+  assert.deepEqual([done[0].progress, done[0].status], ['completed', 'submitted']);
+  const reopened = withProgress(done, 'corvus:1', 'in-progress');
+  assert.deepEqual([reopened[0].progress, reopened[0].status], ['in-progress', 'open']);
+  // Returned work stays returned, and other records are untouched.
+  const returned = withProgress(list, 'corvus:2', 'completed');
+  assert.deepEqual([returned[1].progress, returned[1].status], ['completed', 'returned']);
+  assert.equal(returned[0], list[0]);
+  assert.equal(returned[2], list[2]);
 });

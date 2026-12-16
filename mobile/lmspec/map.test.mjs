@@ -202,3 +202,24 @@ test('a gradebook the student cannot open is an empty list when the caller allow
   assert.deepEqual(await optional(denied, [7]), []);
   await assert.rejects(optional(denied));
 });
+
+test('Blackbaud progress comes from the student assignment, and only for Blackbaud', () => {
+  const data = {
+    ...raw,
+    studentAssignments: [
+      { metadata: meta('sa1'), assignment: ref('a1'), progress: 'PROGRESS_STATUS_IN_PROGRESS' },
+      { assignment: ref('a2'), progress: 'PROGRESS_STATUS_COMPLETED' },
+      { metadata: meta('sa3'), assignment: ref('a3'), progress: 'PROGRESS_STATUS_NOT_STARTED' },
+    ],
+  };
+  const [first, second, third] = toSnapshot(data, corvus, 'UTC').assignments;
+  assert.deepEqual([first.progress, first.hasStudentAssignment], ['in-progress', true]);
+  // A record with no ref can be read but not changed.
+  assert.deepEqual([second.progress, second.hasStudentAssignment, second.status], ['completed', false, 'submitted']);
+  assert.equal(third.progress, 'not-started');
+  const other = toSnapshot(data, { id: 'merlin', name: 'Google Classroom' }, 'UTC').assignments;
+  assert.ok(other.every((a) => !('progress' in a) && !('hasStudentAssignment' in a)));
+  // No student assignment, no progress.
+  const none = toSnapshot({ ...raw, studentAssignments: [] }, corvus, 'UTC').assignments;
+  assert.ok(none.every((a) => !('progress' in a)));
+});

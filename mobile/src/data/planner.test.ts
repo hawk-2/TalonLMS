@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { assignments, DEMO_TODAY, initialBlocks } from './demo.ts';
-import { agendaFor, blockProblem, freeStart, parseTime, weekDays, weekLabel } from './planner.ts';
+import { planDay, initialPlannerState } from './plan-engine.ts';
+import type { StudyBlock } from './types.ts';
+import { agendaFor, blockProblem, freeStart, parseTime, weekDays, weekLabel, withoutBlock } from './planner.ts';
 
 const draft = { date: DEMO_TODAY, start: '17:00', end: '17:40' };
 
@@ -74,4 +76,25 @@ test('the suggested start moves past saved blocks', () => {
   assert.equal(freeStart(initialBlocks, DEMO_TODAY, '16:00', 45), '16:45');
   const all = [{ id: 'x', title: 'Busy', date: DEMO_TODAY, start: '16:00', end: '23:00' }];
   assert.equal(freeStart(all, DEMO_TODAY, '16:00', 45), '16:00');
+});
+
+test('removing a block takes it off the agenda and frees its time for the plan', () => {
+  const left = withoutBlock(initialBlocks, 'block-lab');
+  assert.deepEqual(left.map((b) => b.id), ['block-history', 'block-outline']);
+  assert.equal(agendaFor(DEMO_TODAY, left, assignments).some((e) => e.key === 'block-lab'), false);
+  assert.equal(withoutBlock(initialBlocks, 'nothing').length, initialBlocks.length);
+
+  const held = [{ id: 'held', date: DEMO_TODAY, start: '15:00', end: '15:45', title: 'Held' }];
+  const plan = (blocks: StudyBlock[]) =>
+    planDay({
+      date: DEMO_TODAY,
+      now: '15:00',
+      tasks: [{ assignmentId: 'a', title: 'A', course: 'C', remainingMinutes: 30 }],
+      pinned: blocks,
+      state: initialPlannerState,
+      workedMinutesToday: 0,
+    });
+  // The plan works around a held block; once it is removed, that time is free again.
+  assert.notEqual(plan(held).blocks.find((b) => b.kind === 'work')?.start, '15:00');
+  assert.equal(plan(withoutBlock(held, 'held')).blocks.find((b) => b.kind === 'work')?.start, '15:00');
 });

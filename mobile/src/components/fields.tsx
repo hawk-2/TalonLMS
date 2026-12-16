@@ -20,11 +20,13 @@ export function SelectField({
   options,
   value,
   onChange,
+  disabled,
 }: {
   label: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   const colors = useColors();
   const [open, setOpen] = useState(false);
@@ -37,12 +39,13 @@ export function SelectField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${current}`}
-        accessibilityState={{ expanded: open }}
+        accessibilityState={{ expanded: open, disabled }}
+        disabled={disabled}
         onPress={() => setOpen(!open)}
-        style={[styles.box, box]}>
+        style={[styles.box, box, disabled && { opacity: 0.5 }]}>
         <Text>{current}</Text>
       </Pressable>
-      {open ? (
+      {open && !disabled ? (
         <View style={[styles.menu, box]}>
           {options.map((o) => (
             <Pressable

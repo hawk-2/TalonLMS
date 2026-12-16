@@ -91,6 +91,31 @@ export function todaySummary(list: Assignment[], today: string) {
   return `${countWord(count)} ${plural(count, 'assignment')} due tonight`;
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The Monday and Sunday, as YYYY-MM-DD, of the week that holds `date`. */
+export function weekBounds(date: string) {
+  const d = parseDate(date);
+  const monday = (offset: number) => {
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + offset);
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  };
+  return { first: monday(0), last: monday(6) };
+}
+
+/**
+ * Two figures for the top of Home: open work due in this Monday-to-Sunday week, and everything
+ * the school shows as submitted or returned.
+ */
+export function workSummary(list: Assignment[], today: string) {
+  const { first, last } = weekBounds(today);
+  return {
+    dueThisWeek: list.filter((a) => a.status === 'open' && a.due && a.due.date >= first && a.due.date <= last)
+      .length,
+    finished: list.filter((a) => a.status !== 'open').length,
+  };
+}
+
 export function needsStudyBlock(list: Assignment[], blocks: StudyBlock[], today: string) {
   return list.filter(
     (a) =>

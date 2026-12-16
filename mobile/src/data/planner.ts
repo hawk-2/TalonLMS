@@ -81,6 +81,9 @@ export function blockProblem(
   return `Overlaps ${title}, ${timeRange(clash.start, clash.end)}.`;
 }
 
+/** The blocks without the one with this id. An id nobody holds changes nothing. */
+export const withoutBlock = (blocks: StudyBlock[], id: string) => blocks.filter((b) => b.id !== id);
+
 export type AgendaEntry = {
   key: string;
   date: string;

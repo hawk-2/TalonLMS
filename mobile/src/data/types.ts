@@ -15,6 +15,9 @@ export type AssignmentGrade = {
   feedback?: string;
 };
 
+/** A student's own progress on a Blackbaud assignment. */
+export type AssignmentProgress = 'not-started' | 'in-progress' | 'completed';
+
 export type Assignment = {
   id: string;
   title: string;
@@ -32,6 +35,10 @@ export type Assignment = {
   grade?: AssignmentGrade;
   /** The student's own latest submission, as plain text. */
   submittedText?: string;
+  /** Blackbaud only: where the student says they are with the work. */
+  progress?: AssignmentProgress;
+  /** Blackbaud only: true when the student can change `progress`. */
+  hasStudentAssignment?: boolean;
 };
 
 /** A reading, handout or link the teacher shared with a class. */
