@@ -7,6 +7,7 @@ export type Block =
   | { type: 'text'; text: string }
   | { type: 'callout'; tone: 'tip' | 'warning' | 'note'; text: string }
   | { type: 'assignments'; items: Card[]; note?: string }
+  | { type: 'progress-change'; id: string; progress: 'not-started' | 'in-progress' | 'completed' }
   | { type: 'steps'; title?: string; items: { title: string; detail?: string }[] }
   | { type: 'checklist'; title?: string; items: string[] }
   | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
@@ -66,6 +67,13 @@ function read(b: Raw): Block | undefined {
     }
     case 'formula':
       return str(b.expression) ? { type: 'formula', title, expression: str(b.expression), note: opt(b.note) } : undefined;
+    case 'progress-change': {
+      const id = str(b.id);
+      const progress = str(b.progress);
+      return id && (progress === 'not-started' || progress === 'in-progress' || progress === 'completed')
+        ? { type: 'progress-change', id, progress }
+        : undefined;
+    }
     default:
       return undefined;
   }

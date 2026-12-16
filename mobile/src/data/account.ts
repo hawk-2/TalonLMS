@@ -200,6 +200,43 @@ export function isGoogleBlock(url: string) {
 
 export type ChatAnswer = { reply: string; sources: { id: string }[]; blocks?: unknown[] };
 
+export type Progress = 'not-started' | 'in-progress' | 'completed';
+
+export async function updateAssignmentProgress(
+  fetchFn: Fetch,
+  base: string,
+  account: Account,
+  id: string,
+  progress: Progress,
+  expectedProgress?: Progress,
+  signal?: AbortSignal,
+): Promise<{ progress: Progress }> {
+  let response: Response;
+  try {
+    response = await connectWithRetry(fetchFn, `${base}/api/blackbaud/assignment`, {
+      method: 'POST',
+      headers: headers(account, { 'content-type': 'application/json' }),
+      body: JSON.stringify({ id, progress, ...(expectedProgress ? { expectedProgress } : {}) }),
+      signal,
+    }, { retry: false });
+  } catch {
+    throw new AccountError('unavailable', UNREACHABLE);
+  }
+  const data = await readJson(response);
+  const message = typeof data.error === 'string' ? data.error : undefined;
+  if (response.ok) {
+    const value = data.progress;
+    if (value === 'not-started' || value === 'in-progress' || value === 'completed') return { progress: value };
+    throw new AccountError('unavailable', 'The assignment service sent an unexpected answer.');
+  }
+  if (response.status === 401 && message === 'unauthorized') throw new AccountError('bad-code', 'That team code was not accepted.');
+  if (response.status === 401) throw new AccountError('expired', message ?? 'The Blackbaud sign-in has expired. Sign in again.');
+  if (response.status === 400 || response.status === 403 || response.status === 404 || response.status === 409 || response.status === 501) {
+    throw new AccountError('bad-request', message ?? 'The assignment could not be updated.');
+  }
+  throw new AccountError('unavailable', message ?? 'The assignment service is unavailable. Try again.');
+}
+
 /**
  * One question to the study helper. Only the team code goes with it: the Blackbaud session
  * stays out of this route, and the records are the few the phone chose to send.

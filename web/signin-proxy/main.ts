@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
-import { Controller } from "@mercuryworkshop/scramjet-controller";
 import EpoxyClient from "@mercuryworkshop/epoxy-transport";
+import { Plugin } from "@mercuryworkshop/scramjet";
+
+declare const $scramjetController: any;
 
 const status = document.getElementById("status")!;
 const frame = document.getElementById("frame") as HTMLIFrameElement;
@@ -31,7 +33,10 @@ function targetUrl() {
   }
 }
 
+let reported = false;
 function report(callbackUrl: string) {
+  if (reported) return;
+  reported = true;
   status.textContent = "Sign-in captured. Returning to Talon…";
   cbEl.textContent = callbackUrl;
   fallback.classList.add("show");
@@ -42,6 +47,18 @@ function report(callbackUrl: string) {
   const message = { type: "talon:blackbaud-callback", url: callbackUrl, attempt };
   try { window.opener?.postMessage(message, window.location.origin); } catch {}
   try { window.opener?.postMessage(message, "*"); } catch {}
+  try { new BroadcastChannel("talon-signin").postMessage(message); } catch {}
+  try { localStorage.setItem("talon.signin.callback", JSON.stringify(message)); } catch {}
+
+  // Return to Talon. For a popup opened by Talon, also try closing it.
+  if (window.opener) {
+    try { window.close(); } catch {}
+  }
+  const back = new URL("/", window.location.origin);
+  back.searchParams.set("talon_signin_callback", callbackUrl);
+  back.searchParams.set("talon_signin_attempt", attempt);
+  // Small delay so postMessage/storage can land before navigation.
+  setTimeout(() => { window.location.replace(back.toString()); }, 150);
 }
 
 async function main() {
@@ -62,6 +79,7 @@ async function main() {
   const sw = navigator.serviceWorker.controller || registration.active;
   if (!sw) throw new Error("Service worker did not start");
 
+  const { Controller } = $scramjetController;
   const controller = new Controller({
     serviceworker: sw,
     transport: new EpoxyClient({ wisp: config.wisp }) as any,
@@ -80,15 +98,12 @@ async function main() {
   await controller.wait();
   const ctlFrame = controller.createFrame(frame);
 
-  ctlFrame.hooks.fetch.before.tap("talon-callback", (ctx: any) => {
-    const raw = ctx.rawUrl || ctx.url?.href || String(ctx.url || "");
-    if (isCallback(raw)) {
-      report(raw);
-      ctx.respondWith(new Response("Signed in. You can return to Talon.", {
-        status: 200,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      }));
-    }
+  const plugin = new Plugin("talon-callback");
+  plugin.tap(ctlFrame.hooks.fetch.intercept as any, (_ctx: any) => {
+    const raw = _ctx?.parsed?.url?.href || _ctx?.request?.rawUrl?.href || String(_ctx?.request?.rawUrl || "");
+    if (!isCallback(raw)) return;
+    report(raw);
+    // Don't block the navigation; the callback URL has already been captured.
   });
 
   status.textContent = "Waiting for sign-in…";

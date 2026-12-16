@@ -43,6 +43,30 @@ function signinProxyAssets() {
           res.end(JSON.stringify({ wisp }));
           return;
         }
+        if (url === "/signin-proxy" || url === "/signin-proxy/") {
+          res.statusCode = 302;
+          res.setHeader("location", "/signin-proxy/index.html" + ((req.url || "").includes("?") ? (req.url || "").slice((req.url || "").indexOf("?")) : ""));
+          res.end();
+          return;
+        }
+        // Vite serves /signin-proxy/index.html as the app index in some setups; serve the proxy page explicitly.
+        if (url === "/signin-proxy/index.html") {
+          res.setHeader("content-type", "text/html; charset=utf-8");
+          res.setHeader("cache-control", "no-store");
+          res.end(readFileSync(new URL("./signin-proxy/index.html", import.meta.url)));
+          return;
+        }
+        if (url === "/signin-proxy/main.ts" || url === "/signin-proxy/sw.js") {
+          // let Vite handle module / static file transform
+          // but sw.js is an emitted/static asset; serve it directly
+          if (url === "/signin-proxy/sw.js") {
+            res.setHeader("content-type", "text/javascript; charset=utf-8");
+            res.setHeader("service-worker-allowed", "/");
+            res.end(readFileSync(new URL("./signin-proxy/sw.js", import.meta.url)));
+            return;
+          }
+          return next();
+        }
         const file = files.get(url);
         if (!file) return next();
         res.setHeader("content-type", types[url.slice(url.lastIndexOf("."))] || "application/octet-stream");
@@ -58,7 +82,6 @@ function signinProxyAssets() {
         this.emitFile({ type: "asset", fileName: url.replace(/^\//, ""), source: readFileSync(file) });
       }
       this.emitFile({ type: "asset", fileName: "signin-proxy/sw.js", source: readFileSync(new URL("./signin-proxy/sw.js", import.meta.url)) });
-      this.emitFile({ type: "asset", fileName: "signin-proxy/index.html", source: readFileSync(new URL("./signin-proxy/index.html", import.meta.url)) });
     },
   };
 }

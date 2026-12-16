@@ -4,6 +4,8 @@ import { minutesBetween } from './logic.ts';
 import { weekDays } from './planner.ts';
 import type { Announcement, Assignment, AssignmentGrade, Material, Proposal, StudyBlock } from './types.ts';
 
+export type AssignmentCapabilities = { readAssignment?: boolean; readProgress?: boolean; updateProgress?: boolean };
+
 export type SourceStatus = {
   id: string;
   name: string;
@@ -11,6 +13,7 @@ export type SourceStatus = {
   reason?: 'permission' | 'unavailable';
   /** ISO time of the last successful read. */
   syncedAt?: string;
+  capabilities?: AssignmentCapabilities;
 };
 
 export type Snapshot = {

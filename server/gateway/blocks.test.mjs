@@ -16,7 +16,7 @@ const reply = (blocks) => JSON.stringify({ blocks });
 const one = (block) => parseBlocks(reply([block]), workspace).blocks[0];
 
 test('every block type is known', () => {
-  assert.deepEqual(BLOCK_TYPES.sort(), ['assignments', 'callout', 'checklist', 'diagram', 'formula', 'steps', 'table', 'text', 'timeline']);
+  assert.deepEqual(BLOCK_TYPES.sort(), ['assignments', 'callout', 'checklist', 'diagram', 'formula', 'progress-change', 'steps', 'table', 'text', 'timeline']);
 });
 
 test('a reply in a code fence, or with talk around it, still parses', () => {
@@ -112,4 +112,17 @@ test('citations come from cards and from [A1] marks in text, and the history tex
   assert.deepEqual(citedIds(blocks), ['A2', 'A1', 'N1']);
   assert.match(blocksToText(blocks), /Essay \(History\), due 2026-12-18/);
   assert.match(blocksToText(parseBlocks(reply([{ type: 'steps', title: 'Do it', items: ['One', 'Two'] }, { type: 'diagram', title: 'Flow', nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }]), workspace).blocks), /Do it 1\. One 2\. Two\nFlow: A → B/);
+});
+
+test('progress proposals are limited to one selected assignment and a known status', () => {
+  const proposal = (id, progress) => ({ type: 'progress-change', id, progress });
+  const { blocks } = parseBlocks(reply([
+    proposal('A9', 'completed'),
+    proposal('N1', 'completed'),
+    proposal('A1', 'submitted'),
+    proposal('A1', 'completed'),
+    proposal('A2', 'not-started'),
+  ]), workspace);
+  assert.deepEqual(blocks, [proposal('A1', 'completed')]);
+  assert.deepEqual(citedIds(blocks), ['A1']);
 });

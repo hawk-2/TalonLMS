@@ -12,7 +12,7 @@ import { AppState } from 'react-native';
 
 import { AccountError, isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
-import { keepCached, proposeBlocks, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { keepCached, proposeBlocks, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { openingMessages, type Message } from './chat';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';
@@ -74,6 +74,7 @@ type Store = {
   sources: SourceStatus[];
   /** Why the last read failed before any source answered. Empty when it worked. */
   refreshError: string;
+  capabilities: AssignmentCapabilities;
   assignments: Assignment[];
   announcements: Announcement[];
   /** What teachers shared with each class. Empty until the gateway sends any. */
@@ -263,6 +264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     status,
     sources: data.sources,
     refreshError,
+    capabilities: data.sources.find((s) => s.id === 'corvus')?.capabilities ?? {},
     assignments,
     announcements: data.announcements,
     materials: data.materials ?? [],

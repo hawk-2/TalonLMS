@@ -121,7 +121,11 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
       reply: "Assignment summary",
       sources: [{ id: assignment.id }, { id: items.find((item: { kind: string }) => item.kind === "announcement").id }],
       blocks: [
-        { type: "text", text: "Here is your **plan**." },
+        {
+          type: "diagram",
+          nodes: [{ id: "read", label: "Read" }, { id: "review", label: "Review" }],
+          edges: [{ from: "read", to: "review", label: "then" }],
+        },
         { type: "assignments", items: [{ id: assignment.id, title: assignment.title, course: "History", status: "open", due: "2026-12-16" }] },
         { type: "checklist", items: ["Outline your answer"] },
         { type: "table", title: "Priorities", columns: ["Work", "When"], rows: [["History", "Tomorrow"]] },
@@ -159,6 +163,12 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("table", { name: "Priorities" })).toContainText("Tomorrow");
   await expect(page.getByText("Review the chapter")).toBeVisible();
+  const diagram = page.getByRole("img", { name: "Diagram. Read then Review" });
+  await expect(diagram).toBeVisible();
+  const diagramRows = await diagram.locator("rect").evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute("y"))));
+  expect(diagramRows).toHaveLength(2);
+  expect(diagramRows[1]).toBeGreaterThan(diagramRows[0]);
+  await expect(diagram.locator("polyline")).toHaveCount(1);
   const sources = page.getByRole("list", { name: "Sources", exact: true });
   await expect(sources.getByRole("listitem")).toHaveCount(2);
   await expect(sources.getByRole("button", { name: "School assignment" })).toBeVisible();
