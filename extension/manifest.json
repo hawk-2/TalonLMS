@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Talon Focus",
+  "version": "1.0.0",
+  "description": "Block distracting sites during a Talon focus session.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "alarms", "declarativeNetRequest"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "web_accessible_resources": [{ "resources": ["blocked.html", "style.css", "blocked.js", "lib/allowance.js"], "matches": ["http://*/*", "https://*/*"] }]
+}

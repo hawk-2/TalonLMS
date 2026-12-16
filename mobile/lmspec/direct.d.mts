@@ -1,8 +1,9 @@
-import type { Assignment, Announcement } from '../src/data/types';
+import type { Assignment, Announcement, Material } from '../src/data/types';
 export type Source = { id: string; name: string; instance?: string };
 export type Records = {
   assignments: Assignment[];
   announcements: Announcement[];
+  materials: Material[];
 };
 export function readAdapter(
   unary: (path: string, bytes: Uint8Array) => Promise<Uint8Array>,

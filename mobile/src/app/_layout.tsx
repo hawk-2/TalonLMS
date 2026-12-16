@@ -1,13 +1,14 @@
 import { Inter_400Regular, Inter_500Medium, Inter_700Bold } from '@expo-google-fonts/inter';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { FocusProvider } from '@/data/focus-store';
 import { StoreProvider } from '@/data/store';
 
 SplashScreen.preventAutoHideAsync();
@@ -34,7 +35,18 @@ export default function RootLayout() {
       <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
         <StatusBar style="auto" />
         <StoreProvider>
-          <Slot />
+          <FocusProvider>
+            <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
+              <Stack.Screen
+                name="focus"
+                options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              />
+              <Stack.Screen
+                name="survey"
+                options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              />
+            </Stack>
+          </FocusProvider>
         </StoreProvider>
       </ThemeProvider>
     </SafeAreaProvider>

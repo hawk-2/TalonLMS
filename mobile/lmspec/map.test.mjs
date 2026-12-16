@@ -59,3 +59,146 @@ test('a list the provider does not offer is empty, and real failures still fail'
   await assert.rejects(optional(fail(16)));
   assert.deepEqual(await optional(async () => [1]), [1]);
 });
+
+const withMe = (extra) => ({ ...raw, student: 'me', ...extra });
+const grade = (assignment, fields) => ({ student: ref('me'), assignment: ref(assignment), ...fields });
+const corvus = { id: 'corvus', name: 'Blackbaud' };
+
+test('a released grade and its comment reach the assignment', () => {
+  const snap = toSnapshot(
+    withMe({
+      grades: [
+        grade('a1', { status: 'GRADE_STATUS_PUBLISHED', value: { points: { earned: 9, maximum: 10 } }, feedback: text('<p>Clear <b>method</b>.</p>', 'TEXT_FORMAT_HTML') }),
+        grade('a2', { status: 'GRADE_STATUS_PUBLISHED', display_value: 'A-' }),
+        grade('a3', { status: 'GRADE_STATUS_PUBLISHED', value: { points: { maximum: 10 } } }),
+      ],
+    }),
+    corvus,
+    'UTC',
+  );
+  assert.deepEqual(snap.assignments[0].grade, { display: '9/10', feedback: 'Clear method.' });
+  assert.deepEqual(snap.assignments[1].grade, { display: 'A-' });
+  // Protobuf JSON leaves out an earned score of 0.
+  assert.deepEqual(snap.assignments[2].grade, { display: '0/10' });
+});
+
+test('grades the teacher has not released are dropped', () => {
+  const hidden = ['GRADE_STATUS_PENDING', 'GRADE_STATUS_DRAFT', 'GRADE_STATUS_WITHHELD'].map((status, i) =>
+    grade(['a1', 'a2', 'a3'][i], { status, display_value: '99', feedback: text('Secret') }),
+  );
+  const snap = toSnapshot(withMe({ grades: hidden }), corvus, 'UTC');
+  assert.deepEqual(snap.assignments.map((a) => a.grade), [undefined, undefined, undefined]);
+});
+
+test('grades and handed-in work go only to the signed-in student', () => {
+  const rows = {
+    grades: [
+      { student: ref('other'), assignment: ref('a1'), status: 'GRADE_STATUS_PUBLISHED', display_value: '50%' },
+      grade('a2', { status: 'GRADE_STATUS_PUBLISHED', display_value: '90%' }),
+    ],
+    submissions: [
+      { author: ref('other'), assignment: ref('a1'), status: 'SUBMISSION_STATUS_SUBMITTED', content: text('Their essay') },
+      { author: ref('me'), assignment: ref('a2'), status: 'SUBMISSION_STATUS_SUBMITTED', content: text('My essay') },
+    ],
+  };
+  const snap = toSnapshot(withMe(rows), corvus, 'UTC');
+  assert.equal(snap.assignments[0].grade, undefined);
+  assert.equal(snap.assignments[0].submittedText, undefined);
+  assert.equal(snap.assignments[1].grade.display, '90%');
+  assert.equal(snap.assignments[1].submittedText, 'My essay');
+  // Without a known student nothing personal is sent.
+  const unknown = toSnapshot({ ...raw, ...rows }, corvus, 'UTC');
+  assert.ok(unknown.assignments.every((a) => !a.grade && !a.submittedText));
+});
+
+test('submitted text is the latest handed-in attempt, never a draft, and is bounded', () => {
+  const at2 = (iso) => iso;
+  const mine = (status, body, submitted_at) => ({ author: ref('me'), assignment: ref('a1'), status, content: text(body), submitted_at });
+  const snap = toSnapshot(
+    withMe({
+      submissions: [
+        mine('SUBMISSION_STATUS_SUBMITTED', 'first', at2('2026-12-01T10:00:00Z')),
+        mine('SUBMISSION_STATUS_SUBMITTED', 'x'.repeat(2000), at2('2026-12-02T10:00:00Z')),
+        mine('SUBMISSION_STATUS_DRAFT', 'unfinished', at2('2026-12-03T10:00:00Z')),
+        mine('SUBMISSION_STATUS_WITHDRAWN', 'pulled', at2('2026-12-04T10:00:00Z')),
+      ],
+    }),
+    corvus,
+    'UTC',
+  );
+  const sent = snap.assignments[0].submittedText;
+  assert.equal(sent.length, 1500);
+  assert.ok(sent.endsWith('…'));
+});
+
+test('topics come from the assignment, else the only topic its class has', () => {
+  const topic = (id, section, title) => ({ metadata: meta(id), section: ref(section), title });
+  const snap = toSnapshot(
+    {
+      ...raw,
+      sections: [...raw.sections, { metadata: meta('s2'), title: 'Maths' }],
+      assignments: [
+        { ...raw.assignments[0], topic: ref('t2') },
+        raw.assignments[1],
+        { metadata: meta('b1'), section: ref('s2'), title: 'Sheet' },
+      ],
+      topics: [topic('t1', 's1', 'Waves'), topic('t2', 's1', 'Energy'), topic('t1', 's2', 'Algebra')],
+    },
+    corvus,
+    'UTC',
+  );
+  assert.equal(snap.assignments[0].topic, 'Energy');
+  // Physics has two topics and this one names none, so nothing is guessed.
+  assert.equal(snap.assignments[1].topic, undefined);
+  assert.equal(snap.assignments[2].topic, 'Algebra');
+});
+
+test('materials carry their class, topic, text and file names, and skip unpublished ones', () => {
+  const material = (id, fields) => ({ metadata: meta(id), section: ref('s1'), ...fields });
+  const snap = toSnapshot(
+    {
+      ...raw,
+      topics: [{ metadata: meta('t1'), section: ref('s1'), title: 'Energy' }],
+      materials: [
+        material('m1', {
+          title: 'Reading',
+          topic: ref('t1'),
+          content: { blocks: [{ text: { body: '<p>Chapter 3</p>', format: 'TEXT_FORMAT_HTML' } }, { link: { title: 'Reading' } }, { file: { filename: 'notes.pdf' } }] },
+        }),
+        material('m2', { title: 'Hidden', published: false }),
+        material('m3', {}),
+      ],
+    },
+    corvus,
+    'UTC',
+  );
+  assert.deepEqual(snap.materials, [
+    { id: 'corvus:m1', course: 'Physics', title: 'Reading', topic: 'Energy', text: 'Chapter 3\nFiles: notes.pdf' },
+  ]);
+  assert.deepEqual(toSnapshot(raw, corvus, 'UTC').materials, []);
+});
+
+test('material count is capped', () => {
+  const many = Array.from({ length: 400 }, (_, i) => ({ metadata: meta('m' + i), section: ref('s1'), title: 'M' + i }));
+  assert.equal(toSnapshot({ ...raw, materials: many }, corvus, 'UTC').materials.length, 300);
+});
+
+test('protobuf JSON timestamps order grades by release time', () => {
+  const snap = toSnapshot(
+    withMe({
+      grades: [
+        grade('a1', { status: 'GRADE_STATUS_PUBLISHED', display_value: 'old', published_at: '2026-12-01T00:00:00Z' }),
+        grade('a1', { status: 'GRADE_STATUS_PUBLISHED', display_value: 'new', published_at: '2026-12-05T00:00:00Z' }),
+      ],
+    }),
+    corvus,
+    'UTC',
+  );
+  assert.equal(snap.assignments[0].grade.display, 'new');
+});
+
+test('a gradebook the student cannot open is an empty list when the caller allows it', async () => {
+  const denied = () => Promise.reject(Object.assign(new Error('x'), { code: 7 }));
+  assert.deepEqual(await optional(denied, [7]), []);
+  await assert.rejects(optional(denied));
+});

@@ -11,6 +11,8 @@ import { allowedRequest } from './map.mjs';
 export const MAX_SIGNIN_BODY = 16 * 1024;
 // A question carries the class records the tools read, so it is larger than a sign-in.
 export const MAX_AI_BODY = 192 * 1024;
+// A focus request is a session or an assignment's instructions.
+export const MAX_FOCUS_BODY = 64 * 1024;
 const SIGNIN_STEPS = new Set(['start', 'finish', 'renew']);
 // A session is a short run of visible characters; anything else is refused before use.
 const SESSION = /^[\x21-\x7e]{8,4096}$/;
@@ -70,17 +72,36 @@ async function readBody(request, limit) {
 
 const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
 const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE]);
+/** The focus routes (docs/focus-api.md), each with the methods it takes. */
+export const FOCUS_ROUTES = new Map([
+  ['/v1/focus/sessions', ['POST']],
+  ['/v1/focus/current', ['GET', 'PUT']],
+  ['/v1/focus/current/unlocks', ['POST']],
+  ['/v1/leaderboard', ['GET']],
+  ['/v1/difficulty', ['POST']],
+  ['/v1/plan/event', ['POST']],
+  ['/v1/survey', ['POST']],
+]);
+
+/** The focus route at this URL, without its query string, else undefined. */
+export function focusRoute(url) {
+  const path = String(url ?? '').split('?')[0];
+  return FOCUS_ROUTES.has(path) ? path : undefined;
+}
 
 /** A fixed name for the request's path, so a log line can't carry anything a caller typed. */
 export function routeName(url) {
   if (KNOWN_ROUTES.has(url)) return url;
+  const focus = focusRoute(url);
+  if (focus) return focus;
   const step = /^\/api\/blackbaud\/signin\/(start|finish|renew)$/.exec(url ?? '');
   return step ? `/api/blackbaud/signin/${step[1]}` : 'other';
 }
 
 /**
  * `snapshot({ blackbaudSession })` returns the JSON body. `signIn(step, body)` returns
- * `{ status, text }` from the sign-in service.
+ * `{ status, text }` from the sign-in service. `focus(route, { method, query, body, student })`
+ * returns `{ status, body }` for the focus routes.
  */
 export function createHandler({
   teamToken,
@@ -89,6 +110,7 @@ export function createHandler({
   signIn,
   assignment,
   ai,
+  focus,
   allowSignIn = limiter({ max: 30, windowMs: 60_000 }),
   // Called once per request with the method, a fixed route name, the status and the time taken.
   log,
@@ -107,7 +129,9 @@ export function createHandler({
     const webSignIn = Boolean(signInStep('POST', request.url));
     const webChat = request.url === '/api/ai/chat';
     const webAssignment = request.url === ASSIGNMENT_ROUTE;
-    const webRoute = hosted && (webSnapshot || webSignIn || webChat || webAssignment);
+    // The browser extension reads the current session from one of these origins.
+    const webFocus = focusRoute(request.url);
+    const webRoute = hosted && (webSnapshot || webSignIn || webChat || webAssignment || webFocus);
     const webCors = webRoute
       ? {
           vary: 'origin',
@@ -121,7 +145,8 @@ export function createHandler({
         ...webCors,
         ...(!hosted && origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}),
       });
-      response.end(JSON.stringify(body));
+      // A 204 has no body.
+      response.end(status === 204 ? undefined : JSON.stringify(body));
     };
 
     if (request.method === 'GET' && request.url === '/healthz') return send(200, { ok: true });
@@ -130,11 +155,12 @@ export function createHandler({
       if (!webOrigins.includes(origin)) return send(403, { error: 'origin not allowed' });
       response.writeHead(204, {
         ...webCors,
-        'access-control-allow-methods': webSnapshot ? 'GET' : 'POST',
+        'access-control-allow-methods': webSnapshot ? 'GET' : webFocus ? FOCUS_ROUTES.get(webFocus).join(', ') : 'POST',
         'access-control-allow-headers': webSnapshot
           ? 'authorization, x-talon-blackbaud-session'
           : webChat ? 'authorization, content-type, x-talon-device'
           : webAssignment ? 'authorization, content-type, x-talon-blackbaud-session'
+          : webFocus ? 'authorization, content-type, x-talon-student'
           : 'authorization, content-type',
       });
       return response.end();
@@ -160,9 +186,15 @@ export function createHandler({
       }
     }
 
-    if (request.method === 'POST' && webAssignment && hosted && assignment) {
-      const session = blackbaudSession(request.headers);
-      if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+    if (request.method === 'POST' && request.url === ASSIGNMENT_ROUTE && assignment) {
+      if (hosted) {
+        const session = blackbaudSession(request.headers);
+        if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+        var sessionForAssignment = session;
+      } else {
+        // Local mode is loopback-only (enforced above). Use the computer's saved login.
+        var sessionForAssignment = undefined;
+      }
       const body = await readBody(request, 1024);
       if (body === undefined) return send(413, { error: 'too large' });
       let input;
@@ -171,12 +203,20 @@ export function createHandler({
       } catch {
         return send(400, { error: 'Invalid assignment request.' });
       }
+      const hasExpected = input && Object.hasOwn(input, 'expectedProgress');
       if (!input || typeof input.id !== 'string' || !/^corvus:[A-Za-z0-9_.-]{1,100}$/.test(input.id) ||
-          (input.progress !== undefined && (typeof input.progress !== 'string' || !Object.hasOwn(progressValues, input.progress)))) {
+          (input.progress !== undefined && (typeof input.progress !== 'string' || !Object.hasOwn(progressValues, input.progress))) ||
+          (hasExpected && (typeof input.expectedProgress !== 'string' || !Object.hasOwn(progressValues, input.expectedProgress)))) {
         return send(400, { error: 'Invalid assignment or progress.' });
       }
+      if (hasExpected && input.progress === undefined) {
+        return send(400, { error: 'expectedProgress requires a progress change.' });
+      }
       try {
-        const result = await assignment({ id: input.id, progress: input.progress }, session);
+        const result = await assignment(
+          { id: input.id, progress: input.progress, ...(hasExpected ? { expectedProgress: input.expectedProgress } : {}) },
+          sessionForAssignment,
+        );
         return send(result.status, result.body);
       } catch {
         return send(502, { error: 'The assignment service is unavailable.' });
@@ -193,6 +233,27 @@ export function createHandler({
         return response.end(text);
       } catch {
         return send(502, { error: 'The study helper is unavailable. Try again.' });
+      }
+    }
+
+    const focusPath = focusRoute(request.url);
+    if (focusPath) {
+      if (!focus) return send(503, { error: 'Focus is not set up yet.' });
+      let body;
+      if (request.method === 'POST' || request.method === 'PUT') {
+        body = await readBody(request, MAX_FOCUS_BODY);
+        if (body === undefined) return send(413, { error: 'too large' });
+      }
+      try {
+        const { status, body: reply } = await focus(focusPath, {
+          method: request.method,
+          query: request.url.slice(focusPath.length + 1),
+          body,
+          student: request.headers['x-talon-student'],
+        });
+        return send(status, reply);
+      } catch {
+        return send(500, { error: 'The focus service is unavailable. Try again.' });
       }
     }
 

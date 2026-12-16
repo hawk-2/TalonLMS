@@ -29,5 +29,5 @@ COPY server/deploy/start.sh /usr/local/bin/start.sh
 # Corvus and the sign-in service listen on loopback. Only the gateway faces the network.
 ENV CORVUS_PROFILE=hunter TALON_GATEWAY_PORT=8787
 EXPOSE 8787
-USER bun
+# start.sh starts as root only to hand the data volume to bun, then runs everything as bun.
 CMD ["/usr/local/bin/start.sh"]

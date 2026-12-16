@@ -32,6 +32,7 @@ export async function readCorvusAssignment(
   id: string,
   progress?: Progress,
   signal?: AbortSignal,
+  expectedProgress?: Progress,
 ): Promise<AssignmentDetail> {
   const transport = createGrpcWebTransport({ baseUrl: endpoint, useBinaryFormat: true, fetch });
   const classroom = registry.getService("lmspec.classroom.v1.ClassroomService")!;
@@ -53,6 +54,9 @@ export async function readCorvusAssignment(
   if (progress) {
     const current = await studentAssignment();
     if (!current?.metadata?.ref) throw new Error("Blackbaud could not find your progress for this assignment.");
+    if (expectedProgress && readProgress(current.progress) !== expectedProgress) {
+      throw new Error("Assignment progress changed after review. Review it again before saving.");
+    }
     const reply = await call("UpdateStudentProgress", { ref: current.metadata.ref, progress: progressValue[progress] });
     const updated = reply.student_assignment as StudentAssignment | undefined;
     return { progress: readProgress(updated?.progress) };

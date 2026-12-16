@@ -30,7 +30,7 @@ export async function assignmentCapabilities(provider) {
   }
 }
 
-export async function assignmentOperation({ id, progress, instance, provider, call }) {
+export async function assignmentOperation({ id, progress, instance, provider, call, expectedProgress }) {
   const capabilities = await assignmentCapabilities(provider);
   const ref = {
     provider_id: 'blackbaud',
@@ -62,6 +62,13 @@ export async function assignmentOperation({ id, progress, instance, provider, ca
   const { student_assignment: current } = await call('GetStudentAssignment', { assignment: ref });
   const studentRef = current?.metadata?.ref;
   if (!studentRef) return { status: 404, body: { error: 'Your assignment progress was not found.' } };
+  const currentProgress = readProgress(current?.progress);
+  if (expectedProgress && currentProgress !== expectedProgress) {
+    return { status: 409, body: { error: 'Assignment progress changed after review. Review it again before saving.', progress: currentProgress } };
+  }
+  if (currentProgress === progress) {
+    return { status: 200, body: { progress: currentProgress } };
+  }
   const { student_assignment: updated } = await call('UpdateStudentProgress', {
     ref: studentRef,
     progress: progressValues[progress],

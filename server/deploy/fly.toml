@@ -4,6 +4,12 @@ primary_region = 'iad'
 
 [env]
   TALON_GATEWAY_HTTP2 = 'true'
+  # On the talon_data volume, so the leaderboard and topic cache survive restarts and deploys.
+  TALON_FOCUS_DATA = '/data/talon/focus-data.json'
+
+[mounts]
+  source = 'talon_data'
+  destination = '/data'
 
 [http_service]
   internal_port = 8787

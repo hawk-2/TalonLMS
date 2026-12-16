@@ -2,7 +2,9 @@ import { announcements, assignments } from './demo.ts';
 import { addMinutes, DEFAULT_ESTIMATE } from './intelligence.ts';
 import { minutesBetween } from './logic.ts';
 import { weekDays } from './planner.ts';
-import type { Announcement, Assignment, Proposal, StudyBlock } from './types.ts';
+import type { Announcement, Assignment, AssignmentGrade, Material, Proposal, StudyBlock } from './types.ts';
+
+export type AssignmentCapabilities = { readAssignment?: boolean; readProgress?: boolean; updateProgress?: boolean };
 
 export type SourceStatus = {
   id: string;
@@ -11,12 +13,15 @@ export type SourceStatus = {
   reason?: 'permission' | 'unavailable';
   /** ISO time of the last successful read. */
   syncedAt?: string;
+  capabilities?: AssignmentCapabilities;
 };
 
 export type Snapshot = {
   sources: SourceStatus[];
   assignments: Assignment[];
   announcements: Announcement[];
+  /** Absent from a gateway that doesn't send class materials yet. */
+  materials?: Material[];
 };
 
 export type LoadStatus = 'loading' | 'ready' | 'error';
@@ -120,5 +125,58 @@ export function keepCached(before: Snapshot | null, after: Snapshot): Snapshot {
     })),
     assignments: [...after.assignments, ...fromLost(before.assignments)],
     announcements: [...after.announcements, ...fromLost(before.announcements)],
+    materials: [...(after.materials ?? []), ...fromLost(before.materials ?? [])],
+  };
+}
+
+// The same bounds the gateway applies. An older or odd reply can't push more than this through.
+const TOPIC_MAX = 120;
+const GRADE_MAX = 40;
+const FEEDBACK_MAX = 1000;
+const TEXT_MAX = 1500;
+const MATERIALS_MAX = 300;
+
+const text = (value: unknown, limit: number) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : undefined;
+
+function readGrade(value: unknown): AssignmentGrade | undefined {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const display = text(raw.display, GRADE_MAX);
+  const feedback = text(raw.feedback, FEEDBACK_MAX);
+  return display || feedback ? { ...(display ? { display } : {}), ...(feedback ? { feedback } : {}) } : undefined;
+}
+
+function readAssignment(value: Assignment): Assignment {
+  const { topic, grade, submittedText, ...rest } = value as Assignment & Record<string, unknown>;
+  const clean = {
+    topic: text(topic, TOPIC_MAX),
+    grade: readGrade(grade),
+    submittedText: text(submittedText, TEXT_MAX),
+  };
+  return { ...rest, ...Object.fromEntries(Object.entries(clean).filter(([, v]) => v !== undefined)) } as Assignment;
+}
+
+function readMaterial(value: unknown): Material[] {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const { id, course } = raw;
+  const title = text(raw.title, 120);
+  if (typeof id !== 'string' || !id || typeof course !== 'string' || !title) return [];
+  const topic = text(raw.topic, TOPIC_MAX);
+  const body = text(raw.text, TEXT_MAX);
+  return [{ id, course, title, ...(topic ? { topic } : {}), ...(body ? { text: body } : {}) }];
+}
+
+/**
+ * Takes the gateway's JSON as a snapshot. Topics, grades, submitted work and materials are optional
+ * and checked here; everything else is passed through as it always was.
+ */
+export function readSnapshot(value: unknown): Snapshot {
+  if (!value || typeof value !== 'object') return value as Snapshot;
+  const raw = value as Snapshot;
+  const { materials, ...rest } = raw;
+  return {
+    ...rest,
+    ...(Array.isArray(raw.assignments) ? { assignments: raw.assignments.map(readAssignment) } : {}),
+    ...(Array.isArray(materials) ? { materials: materials.flatMap(readMaterial).slice(0, MATERIALS_MAX) } : {}),
   };
 }

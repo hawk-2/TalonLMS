@@ -43,3 +43,15 @@ Set `EXPO_PUBLIC_MERLIN_WEB_URL` or `EXPO_PUBLIC_CORVUS_WEB_URL` to an adapter t
 Choose **Intelligence → Smart Chat**. In demo mode choose **Use Talon server** to leave the sample conversation. Configure [Talon Intelligence](../server/README.md) and set `EXPO_PUBLIC_TALON_URL` to the trusted server origin. Type the Talon token in the app. It stays in memory. Selecting a source also sends a per-request package for that adapter, using the connected credential. Context stays off until selected.
 
 The demo estimates and sample replies are examples. Live study blocks use a fixed scheduler. Turning work in only changes a demo assignment on the device.
+
+## Publishing an update
+
+Installed builds get JavaScript changes over the air from the `production` channel of the EAS project `@higher111/talon`. Run
+
+```sh
+mobile/scripts/publish-update.sh "v0.1.0: what changed"
+```
+
+from anywhere in the repository. It loads `mobile/.env.local` into the shell, publishes with `--clear-cache`, then checks that the iOS and Android bundles contain the service address and team code and not the `127.0.0.1:8787` fallback. If the check fails, fix `.env.local` and publish again at once, because phones on that update can't reach the service. It ends with a line that gives the runtime and update group for the release notes. Run `mobile/scripts/publish-update.sh --check-only` first to bundle and check without publishing.
+
+`runtimeVersion` follows the `appVersion` policy, so the `version` in `app.json` is the runtime. An update reaches only builds with the same runtime. Leave `version` alone for releases that only change JavaScript; changing it cuts every installed build off from later updates. Change it only when you make a new native build, which you need after adding or upgrading a package with native code. The repository's release tags don't have to match it. Change it with the event build's first native build too, so prototype builds on testers' phones and event builds never load each other's updates.

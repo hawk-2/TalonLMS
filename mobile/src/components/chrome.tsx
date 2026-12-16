@@ -6,6 +6,7 @@ import {
   House,
   MessageSquare,
   Settings,
+  Trophy,
 } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,11 +47,12 @@ export function Header() {
   );
 }
 
-const TABS = [
+const TABS: { name: string; label: string; Icon: typeof House; description?: string }[] = [
   { name: 'index', label: 'Home', Icon: House },
   { name: 'classroom', label: 'Classroom', Icon: FileText },
   { name: 'planner', label: 'Plan', Icon: Calendar },
   { name: 'chat', label: 'Chat', Icon: MessageSquare },
+  { name: 'leaderboard', label: 'Board', Icon: Trophy, description: 'Leaderboard' },
 ];
 
 export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
@@ -64,7 +66,7 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         styles.tabBar,
         { backgroundColor: colors.surface, paddingBottom: insets.bottom + space.sm },
       ]}>
-      {TABS.map(({ name, label, Icon }) => {
+      {TABS.map(({ name, label, Icon, description }) => {
         const selected = current === name;
         const color = selected ? 'onSelected' : 'text';
         const route = state.routes.find((r) => r.name === name);
@@ -72,6 +74,7 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
           <Pressable
             key={name}
             accessibilityRole="tab"
+            accessibilityLabel={description ?? label}
             accessibilityState={{ selected }}
             onPress={() => route && navigateToTab(route.key)}
             style={[styles.tab, selected && { backgroundColor: colors.selected }]}>

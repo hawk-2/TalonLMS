@@ -12,12 +12,12 @@ import { AppState } from 'react-native';
 
 import { AccountError, isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
-import { keepCached, proposeBlocks, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
+import { keepCached, proposeBlocks, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { openingMessages, type Message } from './chat';
 import { initialContext, type ChatContext } from './chat-context';
 import type { LiveMessage } from './chat-live';
 import { loadAccount, saveAccount } from './secure';
-import type { Announcement, Assignment, Proposal, StudyBlock } from './types';
+import type { Announcement, Assignment, Material, Proposal, StudyBlock } from './types';
 
 export const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
 /**
@@ -74,8 +74,11 @@ type Store = {
   sources: SourceStatus[];
   /** Why the last read failed before any source answered. Empty when it worked. */
   refreshError: string;
+  capabilities: AssignmentCapabilities;
   assignments: Assignment[];
   announcements: Announcement[];
+  /** What teachers shared with each class. Empty until the gateway sends any. */
+  materials: Material[];
   refresh: () => Promise<void>;
   /** The team code and Blackbaud sign-in, kept in the phone's keychain. */
   account: Account;
@@ -261,8 +264,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     status,
     sources: data.sources,
     refreshError,
+    capabilities: data.sources.find((s) => s.id === 'corvus')?.capabilities ?? {},
     assignments,
     announcements: data.announcements,
+    materials: data.materials ?? [],
     refresh: async () => {
       setRefreshError('');
       await load();
