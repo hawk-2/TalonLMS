@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BadWorkspace, parseWorkspace, runTool, toolDefinitions, TOOL_NAMES } from './class-tools.mjs';
+import { BadWorkspace, parseWorkspace, runTool, toolDefinitions, TOOL_NAMES, tutorContext } from './class-tools.mjs';
 
 const raw = {
   today: '2026-12-15',
@@ -19,13 +19,29 @@ const workspace = parseWorkspace(raw);
 const run = (name, args = {}) => runTool(workspace, name, JSON.stringify(args));
 
 test('the registry is read only and has MCP-shaped definitions', () => {
-  assert.deepEqual(TOOL_NAMES, ['list_classes', 'list_items', 'read_item', 'search']);
+  assert.deepEqual(TOOL_NAMES, ['tutor_context', 'list_classes', 'list_items', 'read_item', 'search']);
   for (const tool of toolDefinitions()) {
     assert.equal(tool.type, 'function');
     assert.ok(tool.function.description.length > 20);
     assert.equal(tool.function.parameters.type, 'object');
   }
   assert.ok(!TOOL_NAMES.some((name) => /write|submit|delete|update|create/.test(name)));
+});
+
+test('tutor context is scoped, bounded, recent, and avoids ambiguous assignments', () => {
+  const context = tutorContext(workspace, [{ role: 'user', content: 'Help with the energy transfer lab' }]);
+  assert.match(context, /A1 \| Energy transfer lab/);
+  assert.match(context, /Graph velocity against time/);
+  assert.match(context, /Lab handout/);
+  assert.match(context, /N1 \| Announcement/);
+  assert.doesNotMatch(context, /History|Library closed/);
+  assert.ok(context.length <= 2500);
+  const ambiguous = parseWorkspace({ focus: 'Physics', items: [
+    { id: 'A1', kind: 'assignment', course: 'Physics', title: 'Energy lab', text: 'one' },
+    { id: 'A2', kind: 'assignment', course: 'Physics', title: 'Energy quiz', text: 'two' },
+  ] });
+  assert.equal(tutorContext(ambiguous, [{ role: 'user', content: 'Help with energy' }]), '');
+  assert.equal(tutorContext({ ...workspace, focus: '' }, [{ role: 'user', content: 'energy lab' }]), '');
 });
 
 test('the workspace is checked: structure is refused, long text is shortened', () => {

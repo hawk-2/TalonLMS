@@ -1,0 +1,435 @@
+// The focus routes: POST /v1/focus/sessions, PUT and GET /v1/focus/current and
+// GET /v1/leaderboard (docs/focus-api.md). POST /v1/difficulty keeps its ratings in the same
+// store and asks the model through focus-ai.mjs. The gateway's handler has already checked the
+// team code. Each request then names a student with X-Talon-Student, a random ID the phone makes
+// on first launch.
+//
+// Everything is kept in one JSON file, so it reads the same under Bun and Node. The file is held
+// in memory and rewritten whole after each change. For the mock the gateway trusts what the
+// phone posts.
+
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
+import { BadRequest, keyedLimiter } from './ai.mjs';
+import { FOCUS_ROUTES } from './handler.mjs';
+
+// The deployed gateway ships only server/gateway, so these repeat mobile/src/data. Keep them equal.
+/** Minutes of T0 a student needs in a day to rank (MIN_RANKED_T0 in focus-types.ts). */
+export const MIN_RANKED_T0 = 30;
+/** True until the rating formulas are final, as FORMULAS_PENDING is in the app's focus-formulas.ts. */
+export const FORMULAS_PENDING = true;
+
+const STUDENT = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+const END_REASONS = new Set(['submitted', 'done', 'abandoned']);
+const UNLOCK_SOURCES = new Set(['talon', 'screen-time']);
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const L = {
+  id: 100,
+  assignmentId: 200,
+  course: 80,
+  title: 200,
+  name: 40,
+  group: 64,
+  label: 60,
+  text: 500,
+  instructions: 4000,
+  resources: 20,
+  resource: 80,
+  unlocks: 200,
+};
+
+const NO_CONTENT = { status: 204 };
+const NOT_ALLOWED = { status: 405, body: { error: 'method not allowed' } };
+const TOO_MANY = 'Too many requests for now. Try again in a few minutes.';
+
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
+/** Minutes or a count: a finite number from zero up. */
+const isCount = (value) => isTime(value) && value >= 0;
+/** The same, or null, which the app sends while its formulas are pending. */
+const isNullableCount = (value) => value === null || isCount(value);
+const isDifficulty = (value) => isTime(value) && value >= 1 && value <= 10;
+// Control characters never belong in a name, a title or a label.
+const clean = (value, limit) =>
+  typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit) : '';
+// Instructions keep line breaks so a worksheet's list of problems survives.
+const cleanMultiline = (value, limit) =>
+  typeof value === 'string'
+    ? value.replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, limit)
+    : '';
+
+/** A real calendar date, not only the right shape: 2026-02-30 is refused. */
+export function isDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === value;
+}
+
+/** The request's JSON body, which has to be one object. */
+function object(raw) {
+  try {
+    const value = JSON.parse(raw);
+    if (isRecord(value)) return value;
+  } catch {
+    // Refused below, like a body that isn't an object.
+  }
+  throw new BadRequest("The request wasn't in the expected form.");
+}
+
+const groupOf = (value) => {
+  const group = clean(value, L.group);
+  if (!group) throw new BadRequest('Send a group.');
+  return group;
+};
+
+/** Checks a posted summary. Wrong numbers or dates are refused; long text is shortened. */
+export function parseSummary(value) {
+  const bad = () => new BadRequest('The session summary was not in the expected form.');
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || !isDate(value.date)) throw bad();
+  if (typeof value.assignmentId !== 'string' || !value.assignmentId.trim() || typeof value.course !== 'string') throw bad();
+  if (!isDifficulty(value.difficulty) || !isNullableCount(value.t0)) throw bad();
+  if (!isNullableCount(value.focusedMinutes) || !isNullableCount(value.wastedMinutes)) throw bad();
+  if (!Number.isInteger(value.unlockCount) || value.unlockCount < 0 || !isCount(value.unlockMinutes)) throw bad();
+  if (!END_REASONS.has(value.endReason) || !isTime(value.startedAt) || !isTime(value.endedAt) || value.endedAt < value.startedAt) {
+    throw bad();
+  }
+  return {
+    id: value.id.trim().slice(0, L.id),
+    assignmentId: clean(value.assignmentId, L.assignmentId),
+    course: clean(value.course, L.course),
+    date: value.date,
+    difficulty: value.difficulty,
+    t0: value.t0,
+    focusedMinutes: value.focusedMinutes,
+    wastedMinutes: value.wastedMinutes,
+    unlockCount: value.unlockCount,
+    unlockMinutes: value.unlockMinutes,
+    endReason: value.endReason,
+    startedAt: value.startedAt,
+    endedAt: value.endedAt,
+  };
+}
+
+/** Checks the running session the phone sets. Anything unexpected is refused, not repaired. */
+export function parseSession(value) {
+  const bad = () => new BadRequest('The session was not in the expected form.');
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || !isDifficulty(value.difficulty)) throw bad();
+  if (!isTime(value.startedAt) || (value.endedAt !== undefined && !isTime(value.endedAt)) || value.endedAt < value.startedAt) throw bad();
+  if (value.endReason !== undefined && !END_REASONS.has(value.endReason)) throw bad();
+  if (!Array.isArray(value.unlocks) || value.unlocks.length > L.unlocks) throw bad();
+  return {
+    id: value.id.trim().slice(0, L.id),
+    assignmentId: clean(value.assignmentId, L.assignmentId),
+    title: clean(value.title, L.title),
+    course: clean(value.course, L.course),
+    difficulty: value.difficulty,
+    startedAt: value.startedAt,
+    ...(isTime(value.endedAt) ? { endedAt: value.endedAt } : {}),
+    ...(END_REASONS.has(value.endReason) ? { endReason: value.endReason } : {}),
+    unlocks: value.unlocks.map((unlock) => {
+      if (!isRecord(unlock) || !isTime(unlock.startedAt) || !isCount(unlock.minutes) || !UNLOCK_SOURCES.has(unlock.source)) throw bad();
+      const label = clean(unlock.label, L.label);
+      return {
+        id: clean(unlock.id, L.id),
+        startedAt: unlock.startedAt,
+        minutes: unlock.minutes,
+        source: unlock.source,
+        ...(label ? { label } : {}),
+      };
+    }),
+  };
+}
+
+export function parseAssignment(value) {
+  if (!isRecord(value) || !isRecord(value.assignment)) throw new BadRequest("The request wasn't in the expected form.");
+  const { assignment } = value;
+  if (typeof assignment.id !== 'string' || !assignment.id.trim()) {
+    throw new BadRequest('Send the assignment with its id, title and course.');
+  }
+  return {
+    id: assignment.id.trim().slice(0, L.assignmentId),
+    title: clean(assignment.title, L.title) || 'Untitled',
+    course: clean(assignment.course, L.course),
+    instructions: cleanMultiline(assignment.instructions, L.instructions),
+    resources: Array.isArray(assignment.resources)
+      ? assignment.resources.slice(0, L.resources).map((resource) => clean(resource, L.resource)).filter(Boolean)
+      : [],
+  };
+}
+
+/** One session's worked minutes: how long it ran, rounded, less the unlocked minutes, never below 0. */
+const workedMinutes = ({ startedAt, endedAt, unlockMinutes }) =>
+  Math.max(0, Math.round((endedAt - startedAt) / 60_000) - (unlockMinutes ?? 0));
+
+const DAY_MS = 86_400_000;
+const utc = (date) => {
+  const [year, month, day] = date.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+};
+const iso = (time) => new Date(time).toISOString().slice(0, 10);
+
+/** Days in a row, up to and including `date`, on which the student had a session. */
+export function streak(days, date) {
+  const had = new Set(days);
+  let count = 0;
+  for (let time = utc(date); had.has(iso(time)); time -= DAY_MS) count += 1;
+  return count;
+}
+
+/**
+ * The day's rating and focus percentage for one student's sessions, from the design:
+ *
+ *   focus  = A / (A + W)             A: focused minutes, W: wasted minutes
+ *   pace   = clamp(T0 / A, 0.8, 1.2)
+ *   score  = T0 · focus · pace
+ *   rating = 1000 · Σ score / Σ T0   focusPercent = 100 · Σ A / (Σ A + Σ W)
+ *
+ * TODO(rating): the formulas aren't final, so this answers null for both and FORMULAS_PENDING is
+ * true. Put the math here, then set FORMULAS_PENDING to false here and in the app.
+ */
+export function rateDay(sessions) {
+  void sessions;
+  return { rating: null, focusPercent: null };
+}
+
+/** Rated students first, highest rating first. Then minutes worked, most first, then name. */
+export function compareRows(a, b) {
+  const aRated = typeof a.rating === 'number';
+  const bRated = typeof b.rating === 'number';
+  if (aRated !== bRated) return aRated ? -1 : 1;
+  if (aRated && a.rating !== b.rating) return b.rating - a.rating;
+  if (a.minutesWorked !== b.minutesWorked) return b.minutesWorked - a.minutesWorked;
+  return a.name.localeCompare(b.name) || a.student.localeCompare(b.student);
+}
+
+/**
+ * One row per student who posted a session in `group` that started on `date`. A student ranks
+ * once their sessions that day add up to `minRankedT0` minutes of T0; a session with no T0 adds
+ * nothing. The name comes from the student's latest post in the group.
+ */
+export function leaderboard(data, { group, date, student: me, minRankedT0 = MIN_RANKED_T0, rate = rateDay }) {
+  const rows = [];
+  for (const [student, who] of Object.entries(data.students)) {
+    const inGroup = who.posts.filter((post) => post.group === group);
+    const sessions = inGroup.filter((post) => post.summary.date === date).map((post) => post.summary);
+    if (!sessions.length) continue;
+    const latest = inGroup.reduce((a, b) => (b.postedAt > a.postedAt ? b : a));
+    const t0 = sessions.reduce((sum, session) => sum + (session.t0 ?? 0), 0);
+    const qualifies = t0 >= minRankedT0;
+    const { rating, focusPercent } = rate(sessions);
+    rows.push({
+      student,
+      name: latest.displayName,
+      rating: qualifies ? rating : null,
+      focusPercent,
+      minutesWorked: sessions.reduce((sum, session) => sum + workedMinutes(session), 0),
+      streak: streak(inGroup.map((post) => post.summary.date), date),
+      qualifies,
+      ...(student === me ? { isMe: true } : {}),
+    });
+  }
+  rows.sort(compareRows);
+  return {
+    group,
+    date,
+    // The student's ID never leaves the gateway: it only names the row.
+    rows: rows.map(({ student, ...row }, index) => ({ rank: index + 1, ...row })),
+    formulasPending: FORMULAS_PENDING,
+  };
+}
+
+const VERSION = 1;
+const empty = () => ({ version: VERSION, students: {}, difficulty: {} });
+// The file can't grow without bound: the oldest posts and ratings go first.
+export const MAX_POSTS_PER_STUDENT = 500;
+export const MAX_RATINGS = 5000;
+// IDs from phones become keys, so reads and writes never touch a key an object already has.
+const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
+const put = (object, key, value) =>
+  Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
+
+/**
+ * One JSON file, held in memory. It's read on first use and rewritten whole after each change,
+ * through a temp file so a crash can't leave it half written. Writes wait for each other. A file
+ * that can't be read or parsed is never overwritten: the routes that need it answer 500 instead.
+ */
+export function openFocusStore(path) {
+  let data;
+  let loading;
+  let writes = Promise.resolve();
+  let lastStamp = 0;
+  // Strictly increasing, so the latest post is never a tie.
+  const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));
+
+  const load = () => {
+    loading ??= (async () => {
+      let text;
+      try {
+        text = await readFile(path, 'utf8');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return (data = empty());
+      }
+      const saved = text.trim() ? JSON.parse(text) : empty();
+      if (saved?.version !== VERSION || !isRecord(saved.students) || !isRecord(saved.difficulty)) {
+        throw new Error('unknown format');
+      }
+      return (data = { ...empty(), ...saved });
+    })();
+    // A failed read is tried again on the next request instead of being kept as the outcome.
+    return loading.catch((error) => {
+      loading = undefined;
+      throw error;
+    });
+  };
+
+  const save = () => {
+    const write = writes.then(async () => {
+      await mkdir(dirname(path), { recursive: true });
+      const tmp = `${path}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(data));
+      await rename(tmp, path);
+    });
+    writes = write.catch(() => {});
+    return write;
+  };
+
+  const student = (id) => {
+    const known = own(data.students, id);
+    if (known) return known;
+    const made = { posts: [], current: null };
+    put(data.students, id, made);
+    return made;
+  };
+
+  return {
+    /** Adds a summary, replacing the student's earlier post with the same summary ID. */
+    async putSummary(id, { displayName, group, summary }) {
+      await load();
+      const who = student(id);
+      const post = { displayName, group, summary, postedAt: stamp() };
+      const at = who.posts.findIndex((earlier) => earlier.summary.id === summary.id);
+      if (at < 0) who.posts.push(post);
+      else who.posts[at] = post;
+      if (who.posts.length > MAX_POSTS_PER_STUDENT) {
+        who.posts.sort((a, b) => a.postedAt - b.postedAt).splice(0, who.posts.length - MAX_POSTS_PER_STUDENT);
+      }
+      await save();
+    },
+
+    async setCurrent(id, session) {
+      await load();
+      student(id).current = session;
+      await save();
+    },
+
+    async current(id) {
+      await load();
+      return own(data.students, id)?.current ?? null;
+    },
+
+    async difficulty(assignmentId) {
+      await load();
+      return own(data.difficulty, assignmentId);
+    },
+
+    async setDifficulty(assignmentId, estimate) {
+      await load();
+      put(data.difficulty, assignmentId, estimate);
+      const keys = Object.keys(data.difficulty);
+      for (const key of keys.slice(0, Math.max(0, keys.length - MAX_RATINGS))) delete data.difficulty[key];
+      await save();
+    },
+
+    async leaderboard({ group, date, student: me }) {
+      await load();
+      return leaderboard(data, { group, date, student: me });
+    },
+  };
+}
+
+/**
+ * Returns `focus(route, { method, query, body, student })` giving `{ status, body }` for the
+ * gateway to send. Bad input answers 400. A store that can't be read or written throws, and the
+ * gateway answers 500.
+ */
+export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300, windowMs: 10 * 60_000 }) }) {
+  // One model call per assignment while it's being rated.
+  const rating = new Map();
+
+  async function handle(route, { method, query = '', body, student }) {
+    if (!FOCUS_ROUTES.get(route).includes(method)) return NOT_ALLOWED;
+    if (typeof student !== 'string' || !STUDENT.test(student)) {
+      throw new BadRequest('Send a student ID in the X-Talon-Student header.');
+    }
+    // The model routes have their own limits, in focus-ai.mjs.
+    if (route !== '/v1/difficulty' && route !== '/v1/plan/event' && !allowStudent(student)) {
+      return { status: 429, body: { error: TOO_MANY } };
+    }
+
+    if (route === '/v1/focus/sessions') {
+      const { summary, displayName, group } = object(body);
+      const posted = parseSummary(summary);
+      const name = clean(displayName, L.name);
+      if (!name) throw new BadRequest('Send a display name.');
+      await store.putSummary(student, { summary: posted, group: groupOf(group), displayName: name });
+      return NO_CONTENT;
+    }
+
+    if (route === '/v1/focus/current' && method === 'PUT') {
+      const input = object(body);
+      if (!Object.hasOwn(input, 'session')) {
+        throw new BadRequest('Send { "session": ... } with the running session, or { "session": null }.');
+      }
+      await store.setCurrent(student, input.session === null ? null : parseSession(input.session));
+      return NO_CONTENT;
+    }
+
+    if (route === '/v1/focus/current') return { status: 200, body: { session: await store.current(student) } };
+
+    if (route === '/v1/leaderboard') {
+      const params = new URLSearchParams(query);
+      const date = params.get('date');
+      if (!isDate(date)) throw new BadRequest('Send a date as YYYY-MM-DD.');
+      return { status: 200, body: await store.leaderboard({ group: groupOf(params.get('group')), date, student }) };
+    }
+
+    if (route === '/v1/difficulty') {
+      const assignment = parseAssignment(object(body));
+      const cached = await store.difficulty(assignment.id);
+      if (cached) return { status: 200, body: cached };
+      // Two students asking about the same assignment share one call. A fallback isn't kept, so
+      // the next request asks the model again.
+      let pending = rating.get(assignment.id);
+      if (!pending) {
+        pending = ai
+          .difficulty(assignment, { student })
+          .then(async (result) => {
+            if (result.status === 200 && !result.body.fallback) await store.setDifficulty(assignment.id, result.body);
+            return result;
+          })
+          .finally(() => rating.delete(assignment.id));
+        rating.set(assignment.id, pending);
+      }
+      return pending;
+    }
+
+    // POST /v1/plan/event
+    const { text, date, now } = object(body);
+    if (typeof text !== 'string' || !text.trim() || !isDate(date) || !TIME.test(now ?? '')) {
+      throw new BadRequest('Send the message, a date as YYYY-MM-DD and the time as HH:MM.');
+    }
+    return ai.planEvent({ text: cleanMultiline(text, L.text), date, now }, { student });
+  }
+
+  return async (route, request) => {
+    try {
+      return await handle(route, request);
+    } catch (error) {
+      if (error instanceof BadRequest) return { status: 400, body: { error: error.message } };
+      throw error;
+    }
+  };
+}
+

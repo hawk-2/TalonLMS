@@ -4,6 +4,7 @@ import { StyleSheet, useColorScheme, View } from 'react-native';
 
 import { AppUpdates } from '@/components/app-updates';
 import { ConnectionCheck } from '@/components/connection-check';
+import { FocusSettings } from '@/components/focus/focus-settings';
 import { ForgetBrowserSession } from '@/components/forget-browser';
 import { syncLabel } from '@/components/data-states';
 import { Text } from '@/components/text';
@@ -106,6 +107,8 @@ export default function SettingsScreen() {
         </Text>
         <Button label="Refresh" outline onPress={store.refresh} />
       </Card>
+
+      <FocusSettings />
 
       <Card title="Appearance">
         <Text color="textMuted">

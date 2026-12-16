@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AgendaRow } from '@/components/agenda-row';
 import { AssignmentList } from '@/components/assignment-list';
 import { DataGate, StaleNotice } from '@/components/data-states';
+import { FocusToday } from '@/components/focus/today';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Dot, Screen, TextLink } from '@/components/ui';
 import {
@@ -46,6 +47,8 @@ function Home() {
       <Text variant="subtitle" color="textMuted">
         {todaySummary(assignments, today)}
       </Text>
+
+      <FocusToday />
 
       <Card title="Upcoming assignments">
         {upcoming.length ? (

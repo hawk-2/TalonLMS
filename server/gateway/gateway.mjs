@@ -11,6 +11,8 @@ import protoLoader from '@grpc/proto-loader';
 
 import { AuthorizationError, authorizationHeader, corvusAuthorization } from './authorization.mjs';
 import { createAi } from './ai.mjs';
+import { createFocus, openFocusStore } from './focus.mjs';
+import { createFocusAi } from './focus-ai.mjs';
 import { createGrpcProxy, LMSPEC_PATH } from './grpc-proxy.mjs';
 import { createHandler } from './handler.mjs';
 import { createGatewayServer } from './http-server.mjs';
@@ -229,16 +231,23 @@ async function signIn(step, body) {
   return { status: upstream.status, text };
 }
 
-const ai = createAi({
+// The study helper and the focus routes share one provider setup.
+const model = {
   apiKey: process.env.OPENROUTER_API_KEY || undefined,
   model: process.env.TALON_AI_MODEL,
   denyDataCollection: process.env.TALON_AI_ALLOW_DATA_COLLECTION !== 'true',
+};
+const ai = createAi(model);
+// Sessions and ratings in one JSON file, so they last as long as the machine does.
+const focus = createFocus({
+  store: openFocusStore(process.env.TALON_FOCUS_DATA ?? 'focus-data.json'),
+  ai: createFocusAi(model),
 });
 
 // One line per request: method, a fixed route name, status and time. No address, header, body or user.
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
-const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, log });
+const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, log });
 const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
 createGatewayServer((request, response) => {
   if (proxy && LMSPEC_PATH.test(request.url ?? '')) return proxy(request, response);

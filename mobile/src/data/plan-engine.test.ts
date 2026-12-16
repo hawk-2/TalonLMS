@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay } from './plan-engine.ts';
+import type { PlanInput } from './plan-engine.ts';
+import type { PlanTask, PlannedBlock, PlannerState } from './focus-types.ts';
+
+const DATE = '2026-12-15';
+
+function task(id: string, remainingMinutes: number, due?: PlanTask['due']): PlanTask {
+  return { assignmentId: id, title: `Task ${id}`, course: 'Course', due, remainingMinutes };
+}
+
+function input(overrides: Partial<PlanInput> = {}): PlanInput {
+  return { date: DATE, now: '15:00', tasks: [], pinned: [], state: initialPlannerState, workedMinutesToday: 0, ...overrides };
+}
+
+function stateWith(settings: Partial<PlannerState['settings']>, rest: Partial<PlannerState> = {}): PlannerState {
+  return { ...initialPlannerState, ...rest, settings: { ...DEFAULT_PLAN_SETTINGS, ...settings } };
+}
+
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const length = (b: PlannedBlock) => minutes(b.end) - minutes(b.start);
+const work = (blocks: PlannedBlock[], id?: string) =>
+  blocks.filter((b) => b.kind === 'work' && (!id || b.assignmentId === id));
+const workTotal = (blocks: PlannedBlock[], id?: string) => work(blocks, id).reduce((sum, b) => sum + length(b), 0);
+
+function assertNoOverlap(blocks: PlannedBlock[]) {
+  const sorted = [...blocks].sort((a, b) => a.start.localeCompare(b.start));
+  for (let i = 1; i < sorted.length; i++) {
+    assert.ok(sorted[i - 1].end <= sorted[i].start, `${sorted[i - 1].id} overlaps ${sorted[i].id}`);
+  }
+}
+
+test('orders tasks by due date, then by least slack', () => {
+  const plan = planDay(
+    input({
+      tasks: [
+        task('later', 30, { date: '2026-12-17' }),
+        task('loose', 30, { date: '2026-12-16', time: '23:00' }),
+        task('tight', 90, { date: '2026-12-16', time: '23:00' }),
+        task('none', 30),
+        task('soonest', 30, { date: '2026-12-15', time: '21:00' }),
+      ],
+      state: stateWith({ dailyCapMinutes: 600 }),
+    }),
+  );
+  const order = [...new Set(work(plan.blocks).map((b) => b.assignmentId))];
+  assert.deepEqual(order, ['soonest', 'tight', 'loose', 'later', 'none']);
+});
+
+test('a due with no time counts as 23:59 when ordering', () => {
+  const plan = planDay(
+    input({ tasks: [task('noTime', 30, { date: DATE }), task('evening', 30, { date: DATE, time: '23:30' })] }),
+  );
+  assert.deepEqual(work(plan.blocks).map((b) => b.assignmentId), ['evening', 'noTime']);
+});
+
+test('drops tasks with nothing left and skipped tasks', () => {
+  const plan = planDay(
+    input({
+      tasks: [task('done', 0), task('negative', -5), task('skip', 30), task('keep', 30)],
+      state: stateWith({}, { skipped: ['skip'] }),
+    }),
+  );
+  assert.deepEqual([...new Set(work(plan.blocks).map((b) => b.assignmentId))], ['keep']);
+});
+
+test('splits a 120-minute task into blocks of 25 to 50 minutes with breaks between', () => {
+  const plan = planDay(input({ tasks: [task('essay', 120, { date: '2026-12-16' })], state: stateWith({ dailyCapMinutes: 300 }) }));
+  const blocks = work(plan.blocks);
+  assert.equal(workTotal(plan.blocks), 120);
+  assert.ok(blocks.length >= 3);
+  for (const b of blocks) assert.ok(length(b) >= 25 && length(b) <= 50, `${b.id} is ${length(b)} min`);
+  const breaks = plan.blocks.filter((b) => b.kind === 'break');
+  assert.equal(breaks.length, blocks.length - 1);
+  for (const b of breaks) assert.equal(length(b), 5);
+  // Work, break, work, with no gaps in between.
+  for (let i = 1; i < plan.blocks.length; i++) assert.equal(plan.blocks[i - 1].end, plan.blocks[i].start);
+});
+
+test('does not leave a short remainder when it can be rebalanced', () => {
+  const plan = planDay(input({ tasks: [task('a', 60)] }));
+  assert.deepEqual(work(plan.blocks).map(length), [30, 30]);
+  const plan2 = planDay(input({ tasks: [task('a', 55)] }));
+  for (const b of work(plan2.blocks)) assert.ok(length(b) >= 25);
+  assert.equal(workTotal(plan2.blocks), 55);
+});
+
+test('a task shorter than the minimum block still gets a block', () => {
+  const plan = planDay(input({ tasks: [task('quick', 10)] }));
+  assert.deepEqual(work(plan.blocks).map(length), [10]);
+});
+
+test('block ids are stable across re-plans', () => {
+  const i = input({ tasks: [task('a', 90), task('b', 40)] });
+  const ids = (p: ReturnType<typeof planDay>) => p.blocks.map((b) => b.id);
+  assert.deepEqual(ids(planDay(i)), ids(planDay(i)));
+  assert.equal(new Set(ids(planDay(i))).size, planDay(i).blocks.length);
+});
+
+test('never plans more work than the daily cap leaves', () => {
+  const plan = planDay(
+    input({ tasks: [task('a', 120, { date: DATE, time: '21:00' }), task('b', 120)], state: stateWith({ dailyCapMinutes: 180 }), workedMinutesToday: 60 }),
+  );
+  assert.equal(workTotal(plan.blocks), 120);
+  assert.equal(workTotal(plan.blocks, 'a'), 120);
+  assert.equal(workTotal(plan.blocks, 'b'), 0);
+});
+
+test('a spent cap plans no work and flags what is due today', () => {
+  const plan = planDay(
+    input({ tasks: [task('a', 60, { date: DATE, time: '21:00' }), task('b', 60, { date: '2026-12-20' })], workedMinutesToday: 180 }),
+  );
+  assert.equal(work(plan.blocks).length, 0);
+  assert.deepEqual(plan.atRisk, ['a']);
+});
+
+test('works around pinned blocks and never straddles them', () => {
+  const plan = planDay(
+    input({
+      tasks: [task('a', 150)],
+      pinned: [{ id: 'p', assignmentId: 'other', date: DATE, start: '15:30', end: '16:30' }],
+      state: stateWith({ dailyCapMinutes: 300 }),
+    }),
+  );
+  assert.equal(workTotal(plan.blocks), 150);
+  for (const b of work(plan.blocks)) {
+    assert.ok(b.end <= '15:30' || b.start >= '16:30', `${b.id} touches the pinned block`);
+  }
+  assertNoOverlap(plan.blocks);
+  // A pinned block on another date doesn't matter.
+  const other = planDay(input({ tasks: [task('a', 30)], pinned: [{ id: 'p', date: '2026-12-16', start: '15:00', end: '16:00', title: 'x' }] }));
+  assert.equal(work(other.blocks)[0].start, '15:00');
+});
+
+test('skips a gap that is too small for a minimum block', () => {
+  const plan = planDay(
+    input({
+      tasks: [task('a', 60)],
+      pinned: [{ id: 'p', date: DATE, start: '15:20', end: '16:00', title: 'Practice' }],
+    }),
+  );
+  // 15:00 to 15:20 is only 20 minutes, so the first block waits until 16:00.
+  assert.equal(work(plan.blocks)[0].start, '16:00');
+});
+
+test('protected blocks are avoided and appear in the plan', () => {
+  const state = stateWith({}, { protectedBlocks: [{ id: 'dinner', date: DATE, start: '18:00', end: '19:00', label: 'Dinner' }] });
+  const plan = planDay(input({ now: '17:00', tasks: [task('a', 120)], state }));
+  const protectedBlocks = plan.blocks.filter((b) => b.kind === 'protected');
+  assert.deepEqual(protectedBlocks.map((b) => [b.id, b.title, b.start, b.end]), [['dinner', 'Dinner', '18:00', '19:00']]);
+  for (const b of work(plan.blocks)) assert.ok(b.end <= '18:00' || b.start >= '19:00', `${b.id} touches dinner`);
+  assert.equal(workTotal(plan.blocks), 120);
+  assertNoOverlap(plan.blocks);
+});
+
+test('protected blocks on other dates are ignored', () => {
+  const state = stateWith({}, { protectedBlocks: [{ id: 'x', date: '2026-12-16', start: '15:00', end: '23:00', label: 'Trip' }] });
+  const plan = planDay(input({ tasks: [task('a', 30)], state }));
+  assert.equal(plan.blocks.filter((b) => b.kind === 'protected').length, 0);
+  assert.equal(work(plan.blocks)[0].start, '15:00');
+});
+
+test('never plans past bedtime', () => {
+  const plan = planDay(input({ now: '21:30', tasks: [task('a', 120, { date: '2026-12-16' })], state: stateWith({ bedtime: '22:30' }) }));
+  assert.ok(plan.blocks.length > 0);
+  for (const b of plan.blocks) assert.ok(b.end <= '22:30');
+  assert.ok(workTotal(plan.blocks) <= 60);
+  const late = planDay(input({ now: '23:00', tasks: [task('a', 30)] }));
+  assert.equal(late.blocks.length, 0);
+});
+
+test('never runs past midnight when bedtime is late', () => {
+  const plan = planDay(input({ now: '23:00', tasks: [task('a', 120)], state: stateWith({ bedtime: '23:59', dailyCapMinutes: 300 }) }));
+  for (const b of plan.blocks) assert.ok(b.end <= '23:59');
+});
+
+test('re-plans after finishing early: later now, less remaining', () => {
+  const tasks = [task('a', 100, { date: DATE, time: '20:00' }), task('b', 50, { date: DATE, time: '22:00' })];
+  const before = planDay(input({ now: '15:00', tasks }));
+  assert.equal(workTotal(before.blocks, 'a'), 100);
+  const after = planDay(
+    input({ now: '16:10', tasks: [task('a', 45, tasks[0].due), tasks[1]], workedMinutesToday: 55 }),
+  );
+  assert.equal(workTotal(after.blocks, 'a'), 45);
+  assert.equal(workTotal(after.blocks, 'b'), 50);
+  assert.ok(after.blocks.every((b) => b.start >= '16:10'));
+  assert.equal(after.now?.start, '16:10');
+  assert.deepEqual(after.atRisk, []);
+});
+
+test('a dinner break from applyPlanEvent moves the work around it', () => {
+  const tasks = [task('a', 120, { date: '2026-12-16' })];
+  const state = applyPlanEvent(initialPlannerState, { type: 'break', minutes: 60, label: 'Dinner' }, { date: DATE, now: '18:00' });
+  assert.equal(state.protectedBlocks.length, 1);
+  assert.deepEqual(
+    [state.protectedBlocks[0].date, state.protectedBlocks[0].start, state.protectedBlocks[0].end, state.protectedBlocks[0].label],
+    [DATE, '18:00', '19:00', 'Dinner'],
+  );
+  const plan = planDay(input({ now: '18:00', tasks, state }));
+  assert.equal(plan.now?.kind, 'protected');
+  assert.equal(plan.now?.title, 'Dinner');
+  assert.equal(plan.next?.start, '19:00');
+  for (const b of work(plan.blocks)) assert.ok(b.start >= '19:00');
+  assert.equal(workTotal(plan.blocks), 120);
+});
+
+test('a missed block just re-plans from now', () => {
+  const tasks = [task('a', 60, { date: DATE, time: '21:00' })];
+  const planned = planDay(input({ now: '15:00', tasks }));
+  const oldStart = work(planned.blocks)[0].start;
+  assert.equal(oldStart, '15:00');
+  const replanned = planDay(input({ now: '15:20', tasks }));
+  assert.equal(replanned.now?.start, '15:20');
+  assert.equal(workTotal(replanned.blocks), 60);
+  assert.ok(replanned.blocks.every((b) => b.start >= '15:20'));
+  assert.deepEqual(replanned.atRisk, []);
+});
+
+test('flags an assignment that cannot fit before it is due', () => {
+  const plan = planDay(
+    input({ now: '19:00', tasks: [task('big', 120, { date: DATE, time: '21:00' }), task('fine', 30, { date: '2026-12-20' })] }),
+  );
+  assert.deepEqual(plan.atRisk, ['big']);
+  assert.ok(workTotal(plan.blocks, 'big') < 120);
+  for (const b of work(plan.blocks, 'big')) assert.ok(b.end <= '21:00');
+  assert.equal(workTotal(plan.blocks, 'fine'), 30);
+});
+
+test('flags a due-today task that got no time at all', () => {
+  const state = stateWith({}, { protectedBlocks: [{ id: 'n', date: DATE, start: '15:00', end: '22:30', label: 'Out' }] });
+  const plan = planDay(input({ tasks: [task('a', 30, { date: DATE, time: '20:00' })], state }));
+  assert.deepEqual(plan.atRisk, ['a']);
+});
+
+test('an overdue task is flagged but still planned; later due dates are not flagged', () => {
+  const plan = planDay(input({ tasks: [task('late', 30, { date: '2026-12-14' }), task('far', 600, { date: '2026-12-30' })] }));
+  assert.deepEqual(plan.atRisk, ['late']);
+  assert.equal(workTotal(plan.blocks, 'late'), 30);
+});
+
+test('now is the block under the clock and next is the first work block after it', () => {
+  const plan = planDay(input({ now: '15:10', tasks: [task('a', 40), task('b', 40)] }));
+  assert.equal(plan.now?.assignmentId, 'a');
+  assert.equal(plan.now?.start, '15:10');
+  assert.equal(plan.next?.assignmentId, 'b');
+  assert.equal(plan.next?.kind, 'work');
+  assert.ok(plan.next!.start >= plan.now!.end);
+});
+
+test('with nothing to do there is no now or next', () => {
+  const plan = planDay(input());
+  assert.deepEqual(plan, { blocks: [], atRisk: [], now: undefined, next: undefined });
+});
+
+test('next is undefined when now is the last work block', () => {
+  const plan = planDay(input({ tasks: [task('a', 30)] }));
+  assert.equal(plan.now?.assignmentId, 'a');
+  assert.equal(plan.next, undefined);
+});
+
+test('applyPlanEvent: protect uses the event date or today', () => {
+  const at = { date: DATE, now: '12:00' };
+  const today = applyPlanEvent(initialPlannerState, { type: 'protect', start: '19:00', end: '20:00', label: 'Game' }, at);
+  assert.equal(today.protectedBlocks[0].date, DATE);
+  const other = applyPlanEvent(today, { type: 'protect', date: '2026-12-18', start: '19:00', end: '20:00', label: 'Recital' }, at);
+  assert.equal(other.protectedBlocks.length, 2);
+  assert.equal(other.protectedBlocks[1].date, '2026-12-18');
+  assert.equal(other.protectedBlocks[1].label, 'Recital');
+});
+
+test('applyPlanEvent: break defaults its label and stops at midnight', () => {
+  const at = { date: DATE, now: '23:30' };
+  const state = applyPlanEvent(initialPlannerState, { type: 'break', minutes: 60 }, at);
+  assert.equal(state.protectedBlocks[0].label, 'Break');
+  assert.equal(state.protectedBlocks[0].end, '23:59');
+});
+
+test('applyPlanEvent: skip adds an ID once', () => {
+  const at = { date: DATE, now: '12:00' };
+  const once = applyPlanEvent(initialPlannerState, { type: 'skip', assignmentId: 'a' }, at);
+  const twice = applyPlanEvent(once, { type: 'skip', assignmentId: 'a' }, at);
+  assert.deepEqual(twice.skipped, ['a']);
+  const plan = planDay(input({ tasks: [task('a', 30), task('b', 30)], state: twice }));
+  assert.deepEqual([...new Set(work(plan.blocks).map((b) => b.assignmentId))], ['b']);
+});
+
+test('applyPlanEvent: cap clamps to 0..720', () => {
+  const at = { date: DATE, now: '12:00' };
+  assert.equal(applyPlanEvent(initialPlannerState, { type: 'cap', minutes: 90 }, at).settings.dailyCapMinutes, 90);
+  assert.equal(applyPlanEvent(initialPlannerState, { type: 'cap', minutes: -20 }, at).settings.dailyCapMinutes, 0);
+  assert.equal(applyPlanEvent(initialPlannerState, { type: 'cap', minutes: 5000 }, at).settings.dailyCapMinutes, 720);
+});
+
+test('does not mutate its inputs', () => {
+  const tasks = [task('a', 90, { date: DATE, time: '21:00' }), task('b', 40)];
+  const pinned = [{ id: 'p', date: DATE, start: '17:00', end: '17:30', title: 'Lesson' }];
+  const state = stateWith({}, { protectedBlocks: [{ id: 'd', date: DATE, start: '18:00', end: '19:00', label: 'Dinner' }], skipped: ['z'] });
+  const i = input({ tasks, pinned, state });
+  const snapshot = structuredClone(i);
+  planDay(i);
+  assert.deepEqual(i, snapshot);
+
+  const stateSnapshot = structuredClone(state);
+  const events = [
+    { type: 'break', minutes: 30 },
+    { type: 'protect', start: '20:00', end: '21:00', label: 'Call' },
+    { type: 'skip', assignmentId: 'a' },
+    { type: 'cap', minutes: 60 },
+  ] as const;
+  for (const event of events) {
+    const out = applyPlanEvent(state, event, { date: DATE, now: '16:00' });
+    assert.notEqual(out, state);
+    assert.deepEqual(state, stateSnapshot);
+  }
+  const initialSnapshot = structuredClone(initialPlannerState);
+  applyPlanEvent(initialPlannerState, { type: 'skip', assignmentId: 'q' }, { date: DATE, now: '16:00' });
+  assert.deepEqual(initialPlannerState, initialSnapshot);
+});
