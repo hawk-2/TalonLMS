@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@mercuryworkshop/scramjet": "2.1.0"
+    "@mercuryworkshop/epoxy-transport": "3.0.2",
+    "@mercuryworkshop/scramjet": "2.1.0",
+    "@mercuryworkshop/scramjet-controller": "0.1.0"
   },
   "scripts": {
-    "start": "bun server.mjs"
+    "build": "bun build ./client.mjs --outfile ./public/app.js --target browser",
+    "start": "bun run build && bun server.mjs"
   }
 }

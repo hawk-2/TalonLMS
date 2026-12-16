@@ -43,3 +43,9 @@ To build the same image locally, run `docker build -f server/deploy/Dockerfile -
 For a separate web deployment, set `TALON_GATEWAY_WEB_ORIGINS` on the hosted gateway to a comma-separated list of exact web origins (scheme, host, and port, with no trailing slash). Browsers on those origins can call the Blackbaud sign-in, snapshot, assignment, and Chat routes using the same team code as mobile. Vite development proxies these calls, so its origin does not need to be listed.
 
 The assignment endpoint reads full instructions with LMSpec `GetAssignment`. Progress updates are available when Corvus advertises `GetStudentAssignment` and `UpdateStudentProgress` with permission to write the `progress` field. Deploy the updated gateway before using either feature in the web or desktop client.
+
+### Corvus gRPC on Fly
+
+The Fly gateway forwards LMSpec service paths such as `/lmspec.classroom.v1.ClassroomService/GetAssignment` to Corvus. Native gRPC and binary gRPC-Web use the same HTTPS hostname and port 443. A new LMSpec method in Corvus uses the same relay without a new HTTP route.
+
+Send the Talon team code as `authorization: Bearer …` and the signed-in student's session as `x-talon-blackbaud-session`. The gateway constructs the LMSpec authorization metadata for the configured school. Browser clients on separate origins use the same origin allowlist as the JSON API.

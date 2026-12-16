@@ -10,11 +10,13 @@ export default defineConfig(({ mode }) => {
       tsconfigRaw: readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8"),
     },
     server: {
+	  allowedHosts: ["arclinux.li-pollux.ts.net", "localhost"],
       proxy: {
         "^/api/blackbaud/signin/(start|finish|renew)$": proxy,
         "^/api/snapshot$": proxy,
         "^/api/blackbaud/assignment$": proxy,
         "^/api/ai/chat$": proxy,
+        "^/lmspec\\.": proxy,
       },
     },
   };

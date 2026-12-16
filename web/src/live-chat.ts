@@ -1,29 +1,51 @@
-import { LitElement, html, type PropertyValues } from "lit";
+import { LitElement, html, svg, type PropertyValues } from "lit";
 import type { Records } from "../../mobile/lmspec/direct.mjs";
-import { MAX_FILE_CHARS, type Pin } from "../../mobile/src/data/chat-context";
-import { workspaceFor } from "../../mobile/src/data/chat-workspace";
+import {
+  addPin, allClasses, announcementPin, assignmentPin, contextLabel, filePin, MAX_FILE_CHARS,
+  notePin, removePin, selectedCourses, toggleCourse, type ChatContext, type Pin,
+} from "../../mobile/src/data/chat-context";
+import { citedFrom, workspaceFor } from "../../mobile/src/data/chat-workspace";
+import { chatTitle, loadChatHistory, type Conversation, type Turn } from "./chat-history";
+import { chatReply } from "./chat-widgets";
 import type { BlackbaudSignIn } from "./blackbaud-sign-in";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Panel = "" | "classes" | "add" | "assignment" | "announcement" | "note";
 const deviceId = globalThis.crypto?.randomUUID?.() ?? String(Date.now());
+const today = () => new Intl.DateTimeFormat("sv-SE").format(new Date());
+const icon = (content: ReturnType<typeof svg>) => html`<svg width="20" height="20" viewBox="0 0 24 24"
+  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+  aria-hidden="true">${content}</svg>`;
 
 class LiveChat extends LitElement {
   static properties = {
     records: { attribute: false },
     connection: { attribute: false },
-    messages: { state: true },
+    historyKey: { attribute: false },
+    history: { state: true },
+    historyOpen: { state: true },
+    storageNotice: { state: true },
+    turns: { state: true },
     pending: { state: true },
-    error: { state: true },
-    addingNote: { state: true },
+    notice: { state: true },
+    panel: { state: true },
+    context: { state: true },
+    draft: { state: true },
     note: { state: true },
   };
 
   records?: Records;
   connection?: BlackbaudSignIn;
-  private messages: Message[] = [];
+  historyKey?: string;
+  private history: Conversation[] = [];
+  private activeChat?: string;
+  private historyOpen = false;
+  private storageNotice = "";
+  private turns: Turn[] = [];
   private pending = false;
-  private error = "";
-  private addingNote = false;
+  private notice = "";
+  private panel: Panel = "";
+  private context: ChatContext = { all: false, courses: [], pins: [] };
+  private draft = "";
   private note = "";
   private request?: AbortController;
 
@@ -36,76 +58,271 @@ class LiveChat extends LitElement {
     super.disconnectedCallback();
   }
 
+  protected willUpdate(changes: PropertyValues) {
+    if (!changes.has("historyKey")) return;
+    this.request?.abort();
+    this.request = undefined;
+    this.pending = false;
+    this.readHistory();
+    this.openChat(this.history[0]);
+  }
+
+  private readHistory() {
+    if (!this.historyKey) return;
+    try {
+      this.history = loadChatHistory(this.historyKey);
+      this.storageNotice = "";
+    } catch {
+      this.history = [];
+      this.storageNotice = "Saved chats could not be loaded in this browser.";
+    }
+  }
+
+  private openChat(chat?: Conversation) {
+    this.activeChat = chat?.id;
+    this.turns = chat?.turns ?? [];
+    this.context = { all: false, courses: [], pins: [] };
+    this.draft = "";
+    this.note = "";
+    this.panel = "";
+    this.notice = "";
+    this.historyOpen = false;
+  }
+
+  private saveChat() {
+    if (!this.historyKey || !this.turns.length) return;
+    const chat = { id: this.activeChat ??= crypto.randomUUID(), updatedAt: Date.now(), turns: this.turns };
+    try {
+      let saved: Conversation[] = [];
+      try {
+        saved = loadChatHistory(this.historyKey);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      const previous = new Map([...saved, ...this.history].map((entry) => [entry.id, entry]));
+      for (const entry of saved) {
+        if (entry.updatedAt > (previous.get(entry.id)?.updatedAt ?? 0)) previous.set(entry.id, entry);
+      }
+      previous.set(chat.id, chat);
+      this.history = [...previous.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+      localStorage.setItem(this.historyKey, JSON.stringify(this.history));
+      this.storageNotice = "";
+    } catch {
+      this.history = [chat, ...this.history.filter(({ id }) => id !== chat.id)];
+      this.storageNotice = "This chat could not be saved to browser storage.";
+    }
+  }
+
   protected updated(changes: PropertyValues) {
-    if (!changes.has("messages") && !changes.has("pending")) return;
+    if (!changes.has("turns")) return;
     const transcript = this.querySelector(".study-transcript");
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }
 
-  private async send(event: SubmitEvent) {
-    event.preventDefault();
-    if (this.pending || !this.connection) return;
-    const form = event.currentTarget as HTMLFormElement;
-    const data = new FormData(form);
-    const question = String(data.get("question")).trim();
-    if (!question) return;
-    const selected = String(data.get("context") ?? "none");
-    const { assignments = [], announcements = [] } = this.records ?? {};
-    const courses = [...new Set([...assignments, ...announcements].map((item) => item.course))];
-    const pins: Pin[] = this.note.trim()
-      ? [{ id: "note", kind: "note", title: "Study note", course: "General", body: this.note.trim().slice(0, MAX_FILE_CHARS) }]
-      : [];
-    const context = { all: selected === "all", courses: selected.startsWith("course:") ? [selected.slice(7)] : [], pins };
-    const { workspace } = workspaceFor(context, courses, assignments, announcements, new Intl.DateTimeFormat("sv-SE").format(new Date()));
-    const messages: Message[] = [...this.messages.slice(-10), { role: "user", content: question }];
-    this.request = new AbortController();
-    this.pending = true;
-    this.error = "";
-    const field = form.querySelector<HTMLTextAreaElement>("al-textarea[name=question]");
-    try {
-      const result = await this.connection.ask(deviceId, messages, workspace, this.request.signal);
-      this.messages = [...this.messages, { role: "user", content: question }, { role: "assistant", content: result.reply }];
-      if (field) field.value = "";
-    } catch (error) {
-      if (!this.request.signal.aborted) this.error = error instanceof Error ? error.message : "Chat is unavailable.";
-    } finally {
-      this.pending = false;
-    }
-  }
-
-  render() {
-    const courses = [...new Set([
+  private get courses() {
+    return [...new Set([
       ...(this.records?.assignments ?? []),
       ...(this.records?.announcements ?? []),
     ].map(({ course }) => course))].sort();
-    return html`<al-card class="study-page">
-      <div class="study-transcript" role="log" aria-label="Conversation">
-        ${this.messages.length ? this.messages.map(({ role, content }) => html`
-          <article class=${`study-turn ${role}`}>
-            <strong>${role === "user" ? "You" : "Talon"}</strong><p>${content}</p>
-          </article>`) : html`<p class="study-empty">Ask a question, work through a concept, or make a study plan.</p>`}
-        ${this.pending ? html`<p role="status">Talon is working on your question…</p>` : ""}
-      </div>
-      ${this.error ? html`<al-alert tone="error" role="alert">${this.error}</al-alert>` : ""}
-      <form class="study-composer" @submit=${this.send}>
-        ${this.addingNote ? html`<al-textarea label="Study note" rows="2" .value=${this.note}
-          @input=${(event: Event) => (this.note = (event.target as HTMLTextAreaElement).value.slice(0, MAX_FILE_CHARS))}></al-textarea>` : ""}
-        <al-textarea name="question" label="Ask a study question" rows="2"
-          placeholder="Ask a study question…" required ?disabled=${this.pending}></al-textarea>
-        <div class="study-compose-actions">
-          <al-select name="context" label="Class context" ?disabled=${this.pending}>
-            <option value="none">No classes</option>
-            <option value="all">All classes</option>
-            ${courses.map((course) => html`<option value=${`course:${course}`}>${course}</option>`)}
-          </al-select>
-          <al-button variant="outline" ?disabled=${this.pending} @click=${() => {
-            if (this.addingNote) this.note = "";
-            this.addingNote = !this.addingNote;
-          }}>${this.addingNote ? "Remove note" : "Add context"}</al-button>
-          <al-button type="submit" ?disabled=${this.pending}>${this.pending ? "Sending…" : "Send"}</al-button>
+  }
+
+  private add(pin: Pin) {
+    this.context = addPin(this.context, pin);
+    this.panel = "";
+  }
+
+  private async attach(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      if (!/\.(?:txt|md|csv)$/i.test(file.name) && !file.type.startsWith("text/")) throw new Error();
+      const text = await file.slice(0, MAX_FILE_CHARS * 4 + 1).text();
+      const { pin, clipped } = filePin(file.name, text, crypto.randomUUID());
+      this.add(pin);
+      this.notice = clipped ? "Only the first 4,000 characters of that file are used." : "";
+    } catch {
+      this.notice = "Talon could not read that file. Choose a text file.";
+    }
+  }
+
+  private submit(event: SubmitEvent) {
+    event.preventDefault();
+    const question = this.draft.trim();
+    if (this.pending || !question || !this.connection) return;
+    const turn = { question };
+    this.draft = "";
+    this.turns = [...this.turns, turn];
+    void this.send(turn);
+  }
+
+  private async send(turn: Turn) {
+    if (this.pending || !this.connection) return;
+    const { assignments = [], announcements = [] } = this.records ?? {};
+    const { workspace, refs } = workspaceFor(this.context, this.courses, assignments, announcements, today());
+    const index = this.turns.indexOf(turn);
+    const prior = this.turns.slice(0, index).filter((item) => item.answer).slice(-5);
+    const messages = prior.flatMap(({ question, answer }) => [
+      { role: "user" as const, content: question },
+      { role: "assistant" as const, content: answer! },
+    ]);
+    messages.push({ role: "user", content: turn.question });
+    const request = new AbortController();
+    this.request = request;
+    this.pending = true;
+    this.notice = "";
+    this.turns = this.turns.map((item) => item === turn ? { question: turn.question } : item);
+    this.saveChat();
+    // Keep the original turn position so retrying an earlier question updates only that reply.
+    try {
+      const result = await this.connection.ask(deviceId, messages, workspace, request.signal);
+      if (request.signal.aborted) return;
+      this.turns = this.turns.map((item, i) => i === index
+        ? { question: turn.question, answer: result.reply, blocks: result.blocks, sources: citedFrom(result.sources, refs) } : item);
+    } catch (error) {
+      if (!request.signal.aborted) {
+        this.turns = this.turns.map((item, i) => i === index
+          ? { question: turn.question, error: error instanceof Error ? error.message : "Chat is unavailable." } : item);
+      }
+    } finally {
+      if (this.request === request) {
+        this.pending = false;
+        if (!request.signal.aborted) this.saveChat();
+      }
+    }
+  }
+
+  private contextPanel() {
+    const panel = this.panel;
+    if (!panel || panel === "classes") return "";
+    if (panel === "add") {
+      return html`<al-card class="study-context-panel">
+        <h2>Add to this chat</h2>
+        <div class="study-pin-options">
+          <al-button variant="outline" @click=${() => (this.panel = "assignment")}>An assignment</al-button>
+          <al-button variant="outline" @click=${() => (this.panel = "announcement")}>An announcement</al-button>
+          <al-button variant="outline" @click=${() => (this.panel = "note")}>A note of your own</al-button>
         </div>
-      </form>
+      </al-card>`;
+    }
+    const pins = panel === "assignment"
+      ? (this.records?.assignments ?? []).slice(0, 30).map((item) => assignmentPin(item, today()))
+      : (this.records?.announcements ?? []).slice(0, 30).map(announcementPin);
+    return html`<al-card class="study-context-panel">
+      <al-button variant="outline" @click=${() => (this.panel = "add")}>Back</al-button>
+      ${panel === "note" ? html`
+        <al-textarea label="Your note" rows="3" .value=${this.note}
+          @input=${(event: Event) => (this.note = (event.target as HTMLTextAreaElement).value.slice(0, MAX_FILE_CHARS))}></al-textarea>
+        <al-button ?disabled=${!this.note.trim()} @click=${() => {
+          this.add(notePin(this.note, crypto.randomUUID()));
+          this.note = "";
+        }}>Add note</al-button>
+      ` : html`<div class="study-pin-list">
+          ${pins.length ? pins.map((pin) => html`<al-button variant="outline"
+            @click=${() => this.add(pin)}>${panel === "assignment" ? pin.title : pin.body.slice(0, 100)} · ${pin.course}</al-button>`) : html`<p>No ${panel}s available.</p>`}
+        </div>`}
     </al-card>`;
+  }
+
+  private classContext() {
+    const chosen = selectedCourses(this.context, this.courses);
+    return html`<aside class="study-class-context" ?data-expanded=${this.panel === "classes"}>
+      <al-card class="study-context-panel">
+        <h2>Class context</h2>
+        <div class="study-class-options">
+          <al-checkbox label="All classes" .checked=${this.context.all}
+            @change=${() => (this.context = this.context.all ? { ...this.context, all: false, courses: [] } : allClasses(this.context))}></al-checkbox>
+          ${this.courses.map((course) => html`
+            <al-checkbox .label=${course} .checked=${chosen.includes(course)}
+              @change=${() => (this.context = toggleCourse(this.context, course, this.courses))}></al-checkbox>`)}
+          ${this.courses.length ? "" : html`<p>No classes available.</p>`}
+        </div>
+        <al-button variant="outline" class="study-context-done" @click=${() => (this.panel = "")}>Done</al-button>
+      </al-card>
+    </aside>`;
+  }
+
+  render() {
+    const context = this.courses.length ? contextLabel(this.context, this.courses) : "No classes";
+    return html`<div class="study-page">
+      <div class="study-scope">
+        <span>${context === "No classes" ? "General study help" : `Context: ${context}`}</span>
+        <div class="study-history-actions">
+          <al-badge>Read-only</al-badge>
+          <al-button density="compact" variant="outline" ?disabled=${this.pending}
+            @click=${() => (this.historyOpen = true)}>Past chats</al-button>
+          <al-button density="compact" variant="outline" ?disabled=${this.pending}
+            @click=${() => this.openChat()}>New chat</al-button>
+        </div>
+      </div>
+      <al-dialog .open=${this.historyOpen} @close=${() => (this.historyOpen = false)}>
+        <span slot="title">Past chats</span>
+        <div class="study-history-list">
+          ${this.history.length ? this.history.map((chat) => html`<al-button variant="outline"
+            @click=${() => this.openChat(chat)}>${chatTitle(chat)}
+            <small>${new Date(chat.updatedAt).toLocaleDateString()}</small>
+          </al-button>`) : html`<p>No saved chats yet.</p>`}
+        </div>
+      </al-dialog>
+      <div class="study-transcript" role="log" aria-label="Conversation">
+        ${this.turns.length ? this.turns.map((turn) => html`
+          <article class="study-turn">
+            <strong>You</strong><p class="study-question">${turn.question}</p>
+            <strong>Smart Chat</strong>
+            ${turn.answer ? html`<div class="study-answer">${chatReply(turn.answer, turn.blocks, turn.sources, (ref) =>
+                this.dispatchEvent(new CustomEvent("study-source", { detail: ref })))}</div>
+              ${turn.sources?.length ? html`<ul class="study-sources" aria-label="Sources">
+                ${turn.sources.map((source) => html`<li>
+                  ${source.ref ? html`<al-button density="compact" variant="outline" @click=${() =>
+                    this.dispatchEvent(new CustomEvent("study-source", { detail: source.ref }))}>${source.title}</al-button>`
+                    : html`<span>${source.title} · ${source.course}</span>`}
+                </li>`)}
+              </ul>` : ""}
+              ` : turn.error ? html`<al-alert tone="error" role="alert">${turn.error}
+                <al-button variant="outline" ?disabled=${this.pending} @click=${() => this.send(turn)}>Try again</al-button>
+              </al-alert>` : html`<p role="status">Thinking…</p>`}
+          </article>`) : html`<al-card><p>Ask about an assignment, or what to work on first. Choose which classes Smart Chat can read under the message box.</p></al-card>`}
+      </div>
+      ${this.classContext()}
+      <form class="study-composer" @submit=${this.submit}>
+        ${this.contextPanel()}
+        ${this.context.pins.length ? html`<div class="study-pins">
+          ${this.context.pins.map((pin) => html`<al-chip aria-label=${`Remove ${pin.title}`}
+            @click=${() => (this.context = removePin(this.context, pin.id))}>${pin.title} ×</al-chip>`)}
+        </div>` : ""}
+        <div class="study-compose-row">
+          <al-text-field name="question" label="Ask a study question" placeholder="Ask a study question…"
+            .value=${this.draft} ?disabled=${this.pending}
+            @input=${(event: Event) => (this.draft = (event.target as HTMLInputElement).value.slice(0, 500))}></al-text-field>
+          <al-icon-button aria-label="Send" type="submit" ?disabled=${this.pending || !this.draft.trim()}>
+            ${icon(svg`<path d="M12 19V5m-5 5 5-5 5 5"/>`)}
+          </al-icon-button>
+        </div>
+        <div class="study-compose-row study-compose-tools">
+          <al-button class="study-context-toggle" variant="outline" aria-expanded=${String(this.panel === "classes")}
+            @click=${() => (this.panel = this.panel === "classes" ? "" : "classes")}>
+            <span slot="leading">${icon(svg`<path d="m12 2 9 5-9 5-9-5 9-5zm9 10-9 5-9-5m18 5-9 5-9-5"/>`)}</span>
+            <span>${context}</span>
+            <span slot="trailing">${icon(svg`<path d="m6 14 6-6 6 6"/>`)}</span>
+          </al-button>
+          <div class="study-tool-buttons">
+            <input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" hidden @change=${this.attach} />
+            <al-icon-button aria-label="Attach a text file" variant="outline"
+              @click=${() => this.querySelector<HTMLInputElement>('input[type="file"]')?.click()}>
+              ${icon(svg`<path d="m21 11-8.5 8.5a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5L11 17a2 2 0 0 1-3-3l8-8"/>`)}
+            </al-icon-button>
+            <al-icon-button aria-label="Add context" variant="outline" aria-expanded=${String(this.panel === "add")}
+              @click=${() => (this.panel = this.panel === "add" ? "" : "add")}>
+              ${icon(svg`<path d="M12 5v14M5 12h14"/>`)}
+            </al-icon-button>
+          </div>
+        </div>
+        ${this.storageNotice ? html`<small role="status">${this.storageNotice}</small>` : ""}
+        ${this.notice ? html`<small role="status">${this.notice}</small>` : ""}
+        <small>AI answers can be wrong. Check them against your class materials.</small>
+      </form>
+    </div>`;
   }
 }
 

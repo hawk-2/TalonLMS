@@ -198,7 +198,7 @@ export function isGoogleBlock(url: string) {
   );
 }
 
-export type ChatAnswer = { reply: string; sources: { id: string }[] };
+export type ChatAnswer = { reply: string; sources: { id: string }[]; blocks?: unknown[] };
 
 /**
  * One question to the study helper. Only the team code goes with it: the Blackbaud session
@@ -238,7 +238,8 @@ export async function askChat(
     const cited = Array.isArray(data.sources) ? (data.sources as { id?: unknown }[]) : [];
     return {
       reply: data.reply,
-      sources: cited.flatMap((c) => (typeof c.id === 'string' ? [{ id: c.id }] : [])),
+      sources: cited.flatMap((c) => (typeof c?.id === 'string' ? [{ id: c.id }] : [])),
+      ...(Array.isArray(data.blocks) ? { blocks: data.blocks } : {}),
     };
   }
   if (response.status === 401) throw new AccountError('bad-code', 'That team code was not accepted.');

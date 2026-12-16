@@ -16,13 +16,17 @@ import { classRecords } from "./class-records";
 const configuredGateway = (import.meta.env.VITE_TALON_GATEWAY ?? "https://talon-hawk2.fly.dev").replace(/\/+$/, "");
 const gateway = import.meta.env.DEV ? "" : configuredGateway;
 const storageKey = `talon.blackbaud.v1:${configuredGateway || location.origin}`;
-const gatewayFetch = (url: string, init?: RequestInit) => {
+const signinProxy = (import.meta.env.VITE_TALON_SIGNIN_PROXY ?? "").replace(/\/+$/, "");
+const gatewayFetch = (url: RequestInfo | URL, init?: RequestInit) => {
   const timeout = AbortSignal.timeout(120_000);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   return fetch(url, { ...init, redirect: "error", signal });
 };
 
-function savedAccount(): Account | undefined {
+type BrowserAccount = Account & { historyOwner?: string };
+type SignInAttempt = { url: string; attempt: string; teamCode: string; username: string };
+
+function savedAccount(): BrowserAccount | undefined {
   try {
     const account = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (typeof account?.teamCode !== "string" || !account.teamCode) return;
@@ -36,7 +40,7 @@ function savedAccount(): Account | undefined {
 
 export const hasSavedBlackbaudSignIn = () => Boolean(savedAccount());
 
-function storeAccount(account?: Account) {
+function storeAccount(account?: BrowserAccount) {
   try {
     if (account) localStorage.setItem(storageKey, JSON.stringify(account));
     else localStorage.removeItem(storageKey);
@@ -48,6 +52,7 @@ function storeAccount(account?: Account) {
 export type BlackbaudState = {
   signedIn: boolean;
   records?: Records;
+  historyKey?: string;
   syncing: boolean;
   capabilities?: AssignmentCapabilities;
   error: string;
@@ -64,8 +69,8 @@ export class BlackbaudSignIn extends LitElement {
 
   private pending = false;
   private error = "";
-  private attempt?: { url: string; attempt: string; teamCode: string };
-  private account?: Account;
+  private attempt?: SignInAttempt;
+  private account?: BrowserAccount;
   private records?: Records;
   private capabilities?: AssignmentCapabilities;
 
@@ -93,7 +98,13 @@ export class BlackbaudSignIn extends LitElement {
 
   protected firstUpdated() {
     this.account = savedAccount();
-    if (this.account) this.refresh();
+    if (this.account) {
+      if (typeof this.account.historyOwner !== "string" || !this.account.historyOwner) {
+        this.account.historyOwner = `session:${crypto.randomUUID()}`;
+        storeAccount(this.account);
+      }
+      this.refresh();
+    }
   }
 
   private notify() {
@@ -101,6 +112,9 @@ export class BlackbaudSignIn extends LitElement {
       detail: {
         signedIn: Boolean(this.account),
         records: this.records,
+        historyKey: this.account?.blackbaud && this.account.historyOwner
+          ? `talon.chat.v1:${JSON.stringify([storageKey, this.account.blackbaud.instance, this.account.historyOwner])}`
+          : undefined,
         capabilities: this.capabilities,
         syncing: Boolean(this.account) && this.pending,
         error: this.error,
@@ -124,6 +138,17 @@ export class BlackbaudSignIn extends LitElement {
     }
   }
 
+  private async startAttempt(username: string, teamCode: string, form?: HTMLFormElement) {
+    const result = await startSignIn(gatewayFetch, gateway, teamCode, username);
+    const url = new URL(result.url);
+    if (url.protocol !== "https:" || url.username || url.password) {
+      throw new AccountError("unavailable", "The gateway returned an invalid sign-in link.");
+    }
+    form?.reset();
+    this.attempt = { ...result, teamCode, username };
+    return this.attempt;
+  }
+
   private start(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -135,13 +160,22 @@ export class BlackbaudSignIn extends LitElement {
       return;
     }
     void this.run(async () => {
-      const result = await startSignIn(gatewayFetch, gateway, teamCode, username);
-      const url = new URL(result.url);
-      if (url.protocol !== "https:" || url.username || url.password) {
-        throw new AccountError("unavailable", "The gateway returned an invalid sign-in link.");
-      }
-      form.reset();
-      this.attempt = { ...result, teamCode };
+      await this.startAttempt(username, teamCode, form);
+    });
+  }
+
+  private async finishWith(attempt: SignInAttempt, callback: string) {
+    const params = isBlackbaudCallback(callback) ? new URL(callback).searchParams : undefined;
+    if (!params?.get("code") || !params.get("state")) {
+      this.error = "Paste the full Blackbaud callback URL, including its code and state.";
+      return;
+    }
+    this.attempt = undefined;
+    await this.run(async () => {
+      const blackbaud = await finishSignIn(gatewayFetch, gateway, attempt.teamCode, attempt.attempt, callback);
+      this.account = { teamCode: attempt.teamCode, blackbaud, historyOwner: `user:${attempt.username.toLowerCase()}` };
+      storeAccount(this.account);
+      await this.readClasses(this.account);
     });
   }
 
@@ -151,27 +185,45 @@ export class BlackbaudSignIn extends LitElement {
     if (!attempt || this.pending) return;
     const form = event.currentTarget as HTMLFormElement;
     const callback = String(new FormData(form).get("callback")).trim();
-    const params = isBlackbaudCallback(callback) ? new URL(callback).searchParams : undefined;
-    if (!params?.get("code") || !params.get("state")) {
-      this.error = "Paste the full Blackbaud callback URL, including its code and state.";
-      return;
-    }
     form.reset();
-    this.attempt = undefined;
-    void this.run(async () => {
-      const blackbaud = await finishSignIn(gatewayFetch, gateway, attempt.teamCode, attempt.attempt, callback);
-      this.account = { teamCode: attempt.teamCode, blackbaud };
-      storeAccount(this.account);
-      await this.readClasses(this.account);
-    });
+    void this.finishWith(attempt, callback);
   }
 
-  private async readClasses(account: Account) {
+  private openAttempt(attempt: { url: string; attempt: string; teamCode: string }) {
+    if (signinProxy) {
+      const url = new URL(signinProxy);
+      url.searchParams.set("url", attempt.url);
+      url.searchParams.set("attempt", attempt.attempt);
+      const popup = window.open(url.toString(), "talon-signin", "noopener,noreferrer");
+      if (popup) {
+        const onMessage = (event: MessageEvent) => {
+          const data = event.data as { type?: string; url?: string; attempt?: string } | null;
+          if (data?.type !== "talon:blackbaud-callback" || typeof data.url !== "string") return;
+          if (data.attempt && data.attempt !== attempt.attempt) return;
+          if (this.attempt?.attempt !== attempt.attempt) return;
+          window.removeEventListener("message", onMessage);
+          window.clearInterval(timer);
+          try { popup.close(); } catch {}
+          void this.finishWith(attempt, data.url);
+        };
+        window.addEventListener("message", onMessage);
+        const timer = window.setInterval(() => {
+          if (!popup.closed) return;
+          window.clearInterval(timer);
+          window.removeEventListener("message", onMessage);
+        }, 500);
+        return;
+      }
+    }
+    window.open(attempt.url, "_blank", "noopener,noreferrer");
+  }
+
+  private async readClasses(account: BrowserAccount) {
     this.notify();
-    let current: Account | undefined = account;
+    let current: BrowserAccount | undefined = account;
     const snapshot = await loadSnapshot(gatewayFetch, gateway, account, (next) => {
       if (this.account !== current) return;
-      current = next.blackbaud ? next : undefined;
+      current = next.blackbaud ? { ...next, historyOwner: account.historyOwner } : undefined;
       this.account = current;
       storeAccount(current);
       if (!current) this.records = undefined;
@@ -197,25 +249,19 @@ export class BlackbaudSignIn extends LitElement {
   async assignment(id: string, progress?: Progress, signal?: AbortSignal): Promise<AssignmentDetail> {
     const account = this.account;
     if (!account?.blackbaud) throw new AccountError("expired", "Sign in to Blackbaud first.");
-    const response = await gatewayFetch(`${gateway}/api/blackbaud/assignment`, {
-      method: "POST",
+    const { readCorvusAssignment } = await import("./corvus-rpc");
+    const result = await readCorvusAssignment({
+      endpoint: gateway || location.origin,
+      instance: account.blackbaud.instance,
       headers: {
-        "content-type": "application/json",
         authorization: `Bearer ${account.teamCode}`,
         "x-talon-blackbaud-session": account.blackbaud.session,
       },
-      body: JSON.stringify({ id, progress }),
-      signal,
-    });
+      fetch: gatewayFetch,
+      capabilities: this.capabilities,
+    }, id, progress, signal);
     if (this.account !== account) throw new AccountError("expired", "The sign-in changed. Reopen the assignment.");
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      const message = typeof body.error === "string" && body.error !== "not found"
-        ? body.error
-        : "Assignment details are unavailable from the gateway.";
-      throw new Error(message);
-    }
-    return response.json();
+    return result;
   }
 
   ask(deviceId: string, messages: Parameters<typeof askChat>[4], workspace: Workspace, signal: AbortSignal) {
@@ -260,15 +306,18 @@ export class BlackbaudSignIn extends LitElement {
           `
         : attempt
           ? html`<form autocomplete="off" @submit=${this.finish}>
-              <p>Sign in in the new tab, then copy the full Blackbaud callback URL from the
-                address bar and paste it here.</p>
-              <al-button variant="outline" @click=${() => window.open(attempt.url, "_blank", "noopener,noreferrer")}>
+              <p>${signinProxy
+                ? "Sign in in the new tab. Talon will finish automatically when the sign-in returns."
+                : "Sign in in the new tab, then copy the full Blackbaud callback URL from the address bar and paste it here."}</p>
+              <al-button variant="outline" @click=${() => this.openAttempt(attempt)}>
                 Open Blackbaud sign-in
               </al-button>
               <al-text-field label="Sign-in URL" .value=${attempt.url} readonly
                 @focusin=${(event: FocusEvent) => (event.currentTarget as HTMLInputElement).select()}></al-text-field>
-              <al-text-field name="callback" label="Blackbaud callback URL" type="password" required></al-text-field>
-              <al-button type="submit">Finish sign-in</al-button>
+              ${signinProxy ? "" : html`
+                <al-text-field name="callback" label="Blackbaud callback URL" type="password" required></al-text-field>
+                <al-button type="submit">Finish sign-in</al-button>
+              `}
               <al-button variant="outline" @click=${this.clear}>Start over</al-button>
             </form>`
           : html`<form autocomplete="off" @submit=${this.start}>

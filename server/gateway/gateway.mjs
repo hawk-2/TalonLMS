@@ -4,7 +4,6 @@
 // Local (default): listens on loopback and uses the login saved on this computer.
 // Hosted (TALON_TEAM_TOKEN set): every call needs the team token, each person's own
 // Blackbaud session arrives in a header, and nothing about one person is kept for another.
-import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 import grpc from '@grpc/grpc-js';
@@ -12,7 +11,9 @@ import protoLoader from '@grpc/proto-loader';
 
 import { AuthorizationError, authorizationHeader, corvusAuthorization } from './authorization.mjs';
 import { createAi } from './ai.mjs';
+import { createGrpcProxy, LMSPEC_PATH } from './grpc-proxy.mjs';
 import { createHandler } from './handler.mjs';
+import { createGatewayServer } from './http-server.mjs';
 import { assignmentCapabilities, assignmentOperation } from './assignment-operations.mjs';
 import { optional, toSnapshot } from './map.mjs';
 
@@ -237,6 +238,11 @@ const ai = createAi({
 // One line per request: method, a fixed route name, status and time. No address, header, body or user.
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
-createServer(createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, log })).listen(PORT, HOST, () => {
+const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, log });
+const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
+createGatewayServer((request, response) => {
+  if (proxy && LMSPEC_PATH.test(request.url ?? '')) return proxy(request, response);
+  return handle(request, response);
+}, process.env.TALON_GATEWAY_HTTP2 === 'true').listen(PORT, HOST, () => {
   console.log(`Talon gateway on http://${HOST}:${PORT} (${HOSTED ? 'hosted' : 'local'})`);
 });

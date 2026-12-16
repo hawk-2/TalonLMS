@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { fromBinary, fromJson, toBinary, toJson, type JsonObject } from "@bufbuild/protobuf";
+import { registry } from "../src/corvus-rpc";
 
 test("signs in to Blackbaud with a pasted callback and clears classes on sign-out", async ({ page }) => {
   const callback = "https://sts.sky.blackbaud.com/azureadb2c/v2/callback/bbid?state=test&code=once";
@@ -30,21 +32,31 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
     } });
   });
 
-  await page.route("**/api/blackbaud/assignment", async (route) => {
-    expect(route.request().headers()["x-talon-blackbaud-session"]).toBe("test-session");
-    const request = route.request().postDataJSON();
-    expect(request.id).toBe("corvus:1");
-    if (request.progress) {
-      expect(request.progress).toBe("in-progress");
-      await route.fulfill({ json: { progress: "in-progress" } });
-    } else {
-      await route.fulfill({ json: {
-        instructions: "Read the first chapter.",
-        resources: ["Worksheet.pdf"],
-        progress: "not-started",
-        hasStudentAssignment: true,
-      } });
+  const progressRef = { provider_id: "blackbaud", instance_id: "school", kind: "RESOURCE_KIND_STUDENT_ASSIGNMENT", resource_id: "1:2" };
+  let updatedProgress = false;
+  await page.route("**/lmspec.classroom.v1.ClassroomService/*", async (route) => {
+    const req = route.request();
+    expect(req.headers()["x-talon-blackbaud-session"]).toBe("test-session");
+    const rpc = registry.getService("lmspec.classroom.v1.ClassroomService")!.methods.find(({ name }) => req.url().endsWith(`/${name}`))!;
+    const input = toJson(rpc.input, fromBinary(rpc.input, req.postDataBuffer()!.subarray(5)), { useProtoFieldName: true });
+    if (rpc.name === "UpdateStudentProgress") {
+      expect(input).toEqual({ ref: progressRef, progress: "PROGRESS_STATUS_IN_PROGRESS" });
+      updatedProgress = true;
     }
+    const result: JsonObject = rpc.name === "GetAssignment"
+      ? { assignment: { instructions: { blocks: [
+          { text: { body: "Read the first chapter." } },
+          { file: { filename: "Worksheet.pdf" } },
+        ] } } }
+      : { student_assignment: { metadata: { ref: progressRef }, progress: updatedProgress ? "PROGRESS_STATUS_IN_PROGRESS" : "PROGRESS_STATUS_NOT_STARTED" } };
+    const bytes = Buffer.from(toBinary(rpc.output, fromJson(rpc.output, result)));
+    const frame = Buffer.alloc(5);
+    frame.writeUInt32BE(bytes.length, 1);
+    const trailer = Buffer.from("grpc-status: 0\r\n");
+    await route.fulfill({
+      contentType: "application/grpc-web+proto",
+      body: Buffer.concat([frame, bytes, Buffer.from([128, 0, 0, 0, trailer.length]), trailer]),
+    });
   });
 
   await page.goto("/");
@@ -73,6 +85,7 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await page.getByLabel("Assignment progress").selectOption("in-progress");
   await page.getByRole("button", { name: "Save progress" }).click();
   await expect(page.getByRole("button", { name: "Save progress" })).toBeDisabled();
+  await expect.poll(() => updatedProgress).toBe(true);
   await expect(page.getByLabel("Assignment progress")).toHaveValue("in-progress");
   await page.getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Announcements" })).toBeVisible();
@@ -90,18 +103,71 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await expect(page.locator(".calendar").getByText("School assignment")).toBeVisible();
+  let chatCalls = 0;
   await page.route("**/api/ai/chat", async (route) => {
     expect(route.request().headers().authorization).toBe("Bearer test-team");
-    expect(route.request().postDataJSON().workspace.items).toEqual([]);
-    await route.fulfill({ json: { reply: "Live reply", sources: [] } });
+    const items = route.request().postDataJSON().workspace.items;
+    if (chatCalls++ === 0) {
+      expect(items).toEqual([]);
+      await route.fulfill({ json: {
+        reply: "## Study guide\n\nUse **active recall**. [Unsafe link](javascript:alert%281%29)\n\n- Review notes\n- Practice\n\n<img src=x onerror=alert(1)>",
+        sources: [],
+      } });
+      return;
+    }
+    const assignment = items.find((item: { kind: string }) => item.kind === "assignment");
+    expect(assignment.title).toBe("School assignment");
+    await route.fulfill({ json: {
+      reply: "Assignment summary",
+      sources: [{ id: assignment.id }, { id: items.find((item: { kind: string }) => item.kind === "announcement").id }],
+      blocks: [
+        { type: "text", text: "Here is your **plan**." },
+        { type: "assignments", items: [{ id: assignment.id, title: assignment.title, course: "History", status: "open", due: "2026-12-16" }] },
+        { type: "checklist", items: ["Outline your answer"] },
+        { type: "table", title: "Priorities", columns: ["Work", "When"], rows: [["History", "Tomorrow"]] },
+        { type: "timeline", items: [{ when: "Today", label: "Review the chapter" }] },
+        { type: "callout", tone: "tip", text: "Take a **short break**." },
+      ],
+    } });
   });
   await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Study Chat" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Study Chat" })).toHaveCount(0);
-  await expect(page.getByLabel("Class context")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Smart Chat" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Smart Chat" })).toHaveCount(0);
+  const contextButton = page.getByRole("button", { name: "No classes" });
+  const classPanel = page.locator(".study-class-context");
+  const composer = page.locator(".study-composer");
+  await expect(page.getByRole("checkbox", { name: "History" })).toBeVisible();
+  expect((await classPanel.boundingBox())!.x).toBeGreaterThan((await composer.boundingBox())!.x);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(contextButton).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attach a text file" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
+  await contextButton.click();
+  await expect(page.getByRole("checkbox", { name: "History" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(classPanel).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Ask a study question").fill("How should I study?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("Live reply")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Study guide" })).toBeVisible();
+  await expect(page.locator(".chat-markdown strong")).toHaveText("active recall");
+  await expect(page.locator(".chat-markdown li")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Unsafe link" })).toHaveCount(0);
+  await expect(page.locator(".chat-markdown img")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "History" }).check();
+  await page.getByLabel("Ask a study question").fill("What should I do first?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Priorities" })).toContainText("Tomorrow");
+  await expect(page.getByText("Review the chapter")).toBeVisible();
+  const sources = page.getByRole("list", { name: "Sources", exact: true });
+  await expect(sources.getByRole("listitem")).toHaveCount(2);
+  await expect(sources.getByRole("button", { name: "School assignment" })).toBeVisible();
+  await expect(page.locator(".chat-markdown strong").last()).toHaveText("short break");
+  const checklist = page.getByRole("checkbox", { name: "Outline your answer" });
+  await checklist.check();
+  await expect(checklist).toBeChecked();
+  await page.getByRole("button", { name: "Open School assignment", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "School assignment" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Classroom", exact: true })).toBeEnabled();

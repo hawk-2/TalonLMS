@@ -284,9 +284,9 @@ class TalonWeb extends LitElement {
       </nav>
       ${this.page === "Classroom" ? this.tabs(["Assignments", "Announcements"], this.classroomView, (view) => (this.classroomView = view)) : ""}
       ${this.page === "Plan" ? this.tabs(["Week", "List", "Suggested"], this.planView, (view) => (this.planView = view)) : ""}
-      <main class="live-workspace">
+      <main class=${this.page === "Chat" ? "live-workspace study-workspace" : "live-workspace"}>
         <header><div>
-          <h1>${this.page === "Home" ? dateHeading(today()) : this.page === "Classroom" && this.classroomView === "Announcements" ? "Announcements" : this.page === "Chat" ? "Study Chat" : this.page}</h1>
+          <h1>${this.page === "Home" ? dateHeading(today()) : this.page === "Classroom" && this.classroomView === "Announcements" ? "Announcements" : this.page === "Chat" ? "Smart Chat" : this.page}</h1>
           ${this.page === "Home" && records ? todaySummary(records.assignments, today()) : ""}
           ${this.page === "Plan" ? weekLabel(today()) : ""}
           ${this.page === "Classroom" && this.classroomView === "Announcements" ? "Updates from your classes" : ""}
@@ -298,7 +298,11 @@ class TalonWeb extends LitElement {
         </header>
         <section ?hidden=${this.page !== "Settings"}>${this.settings()}</section>
         ${signedIn ? html`<section ?hidden=${this.page !== "Chat"}>
-          <talon-live-chat .records=${records} .connection=${this.connection}></talon-live-chat>
+          <talon-live-chat .records=${records} .connection=${this.connection} .historyKey=${this.blackbaud.historyKey}
+            @study-source=${(event: CustomEvent<string>) => {
+              const assignment = records?.assignments.find(({ id }) => id === event.detail);
+              if (assignment) this.goToAssignment(assignment);
+            }}></talon-live-chat>
         </section>` : ""}
         ${signedIn && this.page !== "Settings" && this.page !== "Chat" ? html`
           ${this.syncStatus()}
