@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
-import { LitElement, html } from "lit";
+import { LitElement, html, type TemplateResult } from "lit";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import "./blackbaud-sign-in";
+import { classRecords } from "./class-records";
 import type { Records } from "../../mobile/lmspec/direct.mjs";
 
 const adapters = [
@@ -111,32 +113,20 @@ class AdapterPanel extends LitElement {
                 }}
                 >Disconnect</al-button
               >
-              <h3>Assignments (${this.records.assignments.length})</h3>
-              ${this.records.assignments.map(
-                (a) =>
-                  html`<al-accordion
-                    ><span slot="summary">${a.title}</span>
-                    <p>
-                      ${a.course} · ${a.status} ·
-                      ${a.due ? [a.due.date, a.due.time].join(" ") : "No due date"}
-                    </p>
-                    ${a.instructions}</al-accordion
-                  >`,
-              )}
-              <h3>Announcements</h3>
-              ${this.records.announcements.map((n) => html`<p><strong>${n.course}</strong> ${n.text}</p>`)} `
+              ${classRecords(this.records)}`
           : ""
       }
     </al-card>`;
   }
 }
 customElements.define("talon-source", AdapterPanel);
-export const connections = () =>
+export const connections = (blackbaud?: TemplateResult) =>
   html`<h2>Connected classes</h2>
     <p>
-      Read-only. These records stay separate from the demo planner and clear
-      when you leave Settings.
+      Read-only access to your class assignments and announcements.
     </p>
-    <div class="pair">
-      ${adapters.map((source) => html`<talon-source .source=${source}></talon-source>`)}
+    <div class="pair connected-sources">
+      ${adapters.map((source) => source.id === "corvus" && blackbaud
+        ? blackbaud
+        : html`<talon-source .source=${source}></talon-source>`)}
     </div>`;

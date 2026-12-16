@@ -22,6 +22,20 @@ const textOf = (content) =>
     .join('\n')
     .trim();
 
+export const readProgress = (progress) => ({
+  PROGRESS_STATUS_NOT_STARTED: 'not-started',
+  PROGRESS_STATUS_IN_PROGRESS: 'in-progress',
+  PROGRESS_STATUS_COMPLETED: 'completed',
+})[progress];
+
+export function assignmentContent(assignment) {
+  const blocks = assignment.instructions?.blocks ?? [];
+  return {
+    instructions: textOf(assignment.instructions) || undefined,
+    resources: blocks.flatMap((block) => block.file?.filename ? [block.file.filename] : []),
+  };
+}
+
 const idOf = (ref) => ref?.resource_id;
 
 /** A protobuf timestamp as a local date and 24-hour time. */
@@ -63,7 +77,7 @@ export function toSnapshot(raw, source, timezone) {
   // Ids are prefixed so two providers can't collide.
   const scoped = (id) => `${source.id}:${id}`;
   const courses = new Map(raw.sections.map((s) => [idOf(s.metadata.ref), s.title || 'Class']));
-  const progress = new Map(raw.studentAssignments.map((s) => [idOf(s.assignment), s.progress]));
+  const studentAssignments = new Map(raw.studentAssignments.map((s) => [idOf(s.assignment), s]));
   const returned = new Set(
     raw.submissions
       .filter((s) => s.status === 'SUBMISSION_STATUS_RETURNED')
@@ -72,9 +86,10 @@ export function toSnapshot(raw, source, timezone) {
 
   const assignments = raw.assignments.map((a) => {
     const id = idOf(a.metadata.ref);
+    const studentAssignment = studentAssignments.get(id);
     const status = returned.has(id)
       ? 'returned'
-      : progress.get(id) === 'PROGRESS_STATUS_COMPLETED'
+      : studentAssignment?.progress === 'PROGRESS_STATUS_COMPLETED'
         ? 'submitted'
         : 'open';
     return {
@@ -84,7 +99,11 @@ export function toSnapshot(raw, source, timezone) {
       source: source.name,
       status,
       due: localDue(a.due_at, timezone),
-      instructions: textOf(a.instructions) || undefined,
+      ...assignmentContent(a),
+      ...(source.id === 'corvus' && studentAssignment ? {
+        progress: readProgress(studentAssignment.progress),
+        hasStudentAssignment: Boolean(studentAssignment.metadata?.ref),
+      } : {}),
       url: pageUrl(a, source),
     };
   });

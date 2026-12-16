@@ -227,3 +227,42 @@ test('each request is logged with a fixed route name and nothing a caller typed'
   assert.equal(routeName(undefined), 'other');
   assert.equal(routeName('/api/blackbaud/signin/other'), 'other');
 });
+
+test('hosted: configured browsers can preflight workspace requests without bypassing authentication', async () => {
+  const origin = 'https://talon.example';
+  const server = await serve({
+    teamToken: TOKEN,
+    webOrigins: [origin],
+    snapshot: async () => ({}),
+    signIn: async () => ({ status: 200, text: '{}' }),
+    ai: async () => ({ status: 200, text: '{}' }),
+  });
+  try {
+    for (const [path, method, headers] of [
+      ['/api/blackbaud/signin/start', 'POST', 'authorization, content-type'],
+      ['/api/snapshot', 'GET', 'authorization, x-talon-blackbaud-session'],
+      ['/api/ai/chat', 'POST', 'authorization, content-type, x-talon-device'],
+    ]) {
+      const url = server.base + path;
+      const preflight = await fetch(url, {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': method, 'access-control-request-headers': headers },
+      });
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+      assert.equal(preflight.headers.get('access-control-allow-methods'), method);
+      assert.equal(preflight.headers.get('access-control-allow-headers'), headers);
+      const unauthorized = await fetch(url, { method, headers: { origin } });
+      assert.equal(unauthorized.status, 401);
+      assert.equal(unauthorized.headers.get('access-control-allow-origin'), origin);
+      const authenticated = await fetch(url, { method, headers: { origin, authorization: `Bearer ${TOKEN}` } });
+      assert.equal(authenticated.status, 200);
+      assert.equal(authenticated.headers.get('access-control-allow-origin'), origin);
+      const unknownOrigin = await fetch(url, { method: 'OPTIONS', headers: { origin: 'https://other.example' } });
+      assert.equal(unknownOrigin.status, 403);
+      assert.equal(unknownOrigin.headers.get('access-control-allow-origin'), null);
+    }
+  } finally {
+    await server.close();
+  }
+});

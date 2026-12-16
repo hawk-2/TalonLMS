@@ -5,6 +5,7 @@
 // Blackbaud session arrives in a header, and nothing about one person is kept for another.
 import { createHash, timingSafeEqual } from 'node:crypto';
 
+import { progressValues } from './assignment-operations.mjs';
 import { allowedRequest } from './map.mjs';
 
 export const MAX_SIGNIN_BODY = 16 * 1024;
@@ -67,7 +68,8 @@ async function readBody(request, limit) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat']);
+const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
+const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE]);
 
 /** A fixed name for the request's path, so a log line can't carry anything a caller typed. */
 export function routeName(url) {
@@ -82,8 +84,10 @@ export function routeName(url) {
  */
 export function createHandler({
   teamToken,
+  webOrigins = [],
   snapshot,
   signIn,
+  assignment,
   ai,
   allowSignIn = limiter({ max: 30, windowMs: 60_000 }),
   // Called once per request with the method, a fixed route name, the status and the time taken.
@@ -98,17 +102,43 @@ export function createHandler({
       );
     }
     const { host, origin, authorization } = request.headers;
+    const step = signInStep(request.method, request.url);
+    const webSnapshot = request.url === '/api/snapshot';
+    const webSignIn = Boolean(signInStep('POST', request.url));
+    const webChat = request.url === '/api/ai/chat';
+    const webAssignment = request.url === ASSIGNMENT_ROUTE;
+    const webRoute = hosted && (webSnapshot || webSignIn || webChat || webAssignment);
+    const webCors = webRoute
+      ? {
+          vary: 'origin',
+          ...(webOrigins.includes(origin) ? { 'access-control-allow-origin': origin } : {}),
+        }
+      : {};
     const send = (status, body) => {
       response.writeHead(status, {
         'content-type': 'application/json',
         'cache-control': 'no-store',
-        // Browsers get no cross-origin access to a hosted gateway; the app isn't a browser.
+        ...webCors,
         ...(!hosted && origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}),
       });
       response.end(JSON.stringify(body));
     };
 
     if (request.method === 'GET' && request.url === '/healthz') return send(200, { ok: true });
+
+    if (webRoute && request.method === 'OPTIONS') {
+      if (!webOrigins.includes(origin)) return send(403, { error: 'origin not allowed' });
+      response.writeHead(204, {
+        ...webCors,
+        'access-control-allow-methods': webSnapshot ? 'GET' : 'POST',
+        'access-control-allow-headers': webSnapshot
+          ? 'authorization, x-talon-blackbaud-session'
+          : webChat ? 'authorization, content-type, x-talon-device'
+          : webAssignment ? 'authorization, content-type, x-talon-blackbaud-session'
+          : 'authorization, content-type',
+      });
+      return response.end();
+    }
 
     if (hosted) {
       if (!teamAuthorized(authorization, teamToken)) return send(401, { error: 'unauthorized' });
@@ -117,17 +147,39 @@ export function createHandler({
       return undefined;
     }
 
-    const step = signInStep(request.method, request.url);
     if (step) {
       if (!allowSignIn()) return send(429, { error: 'Too many sign-in attempts. Wait a minute.' });
       const body = await readBody(request, MAX_SIGNIN_BODY);
       if (body === undefined) return send(413, { error: 'too large' });
       try {
         const { status, text } = await signIn(step, body);
-        response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.writeHead(status, { ...webCors, 'content-type': 'application/json', 'cache-control': 'no-store' });
         return response.end(text);
       } catch {
         return send(502, { error: 'The sign-in service is unavailable.' });
+      }
+    }
+
+    if (request.method === 'POST' && webAssignment && hosted && assignment) {
+      const session = blackbaudSession(request.headers);
+      if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+      const body = await readBody(request, 1024);
+      if (body === undefined) return send(413, { error: 'too large' });
+      let input;
+      try {
+        input = JSON.parse(body);
+      } catch {
+        return send(400, { error: 'Invalid assignment request.' });
+      }
+      if (!input || typeof input.id !== 'string' || !/^corvus:[A-Za-z0-9_.-]{1,100}$/.test(input.id) ||
+          (input.progress !== undefined && (typeof input.progress !== 'string' || !Object.hasOwn(progressValues, input.progress)))) {
+        return send(400, { error: 'Invalid assignment or progress.' });
+      }
+      try {
+        const result = await assignment({ id: input.id, progress: input.progress }, session);
+        return send(result.status, result.body);
+      } catch {
+        return send(502, { error: 'The assignment service is unavailable.' });
       }
     }
 
@@ -137,7 +189,7 @@ export function createHandler({
       if (body === undefined) return send(413, { error: 'too large' });
       try {
         const { status, text } = await ai(body, { deviceId: request.headers['x-talon-device'] });
-        response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.writeHead(status, { ...webCors, 'content-type': 'application/json', 'cache-control': 'no-store' });
         return response.end(text);
       } catch {
         return send(502, { error: 'The study helper is unavailable. Try again.' });

@@ -1,5 +1,14 @@
 import { test, expect } from "@playwright/test";
 
+// Exercise the standalone prototype independently of the authenticated entry point.
+test.beforeEach(async ({ page }) => {
+  await page.route((url) => url.pathname === "/", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('src="/main.ts"', 'src="/src/app.ts"');
+    await route.fulfill({ response, body });
+  });
+});
+
 test("review, persist and remove the suggested block", async ({ page }) => {
   await page.goto("/");
   await page.getByText("Review suggested plan").click();

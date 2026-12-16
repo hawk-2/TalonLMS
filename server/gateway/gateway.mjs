@@ -13,6 +13,7 @@ import protoLoader from '@grpc/proto-loader';
 import { AuthorizationError, authorizationHeader, corvusAuthorization } from './authorization.mjs';
 import { createAi } from './ai.mjs';
 import { createHandler } from './handler.mjs';
+import { assignmentCapabilities, assignmentOperation } from './assignment-operations.mjs';
 import { optional, toSnapshot } from './map.mjs';
 
 // One team code, or several separated by commas while a new code replaces an old one.
@@ -28,6 +29,7 @@ if (HOSTED && TEAM_TOKENS.some((code) => code.length < 24)) {
 }
 const PORT = Number(process.env.TALON_GATEWAY_PORT ?? 8787);
 const HOST = process.env.TALON_GATEWAY_HOST ?? (HOSTED ? '0.0.0.0' : '127.0.0.1');
+const WEB_ORIGINS = (process.env.TALON_GATEWAY_WEB_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean);
 const TIMEZONE = process.env.TALON_TIMEZONE ?? 'America/New_York';
 // Must equal the school Corvus is configured for; the app never chooses it.
 const BLACKBAUD_INSTANCE = process.env.CORVUS_INSTANCE_ID ?? 'hunterschools';
@@ -63,7 +65,7 @@ const SOURCES = [
 
 const root = fileURLToPath(new URL('./proto', import.meta.url));
 const definition = protoLoader.loadSync(
-  ['lmspec/academic/v1/service.proto', 'lmspec/classroom/v1/service.proto'],
+  ['lmspec/academic/v1/service.proto', 'lmspec/classroom/v1/service.proto', 'lmspec/provider/v1/service.proto'],
   { includeDirs: [root], keepCase: true, longs: String, enums: String, defaults: false, oneofs: true },
 );
 const { lmspec } = grpc.loadPackageDefinition(definition);
@@ -100,6 +102,7 @@ async function fetchSource(source, context) {
   const credentials = grpc.credentials.createInsecure();
   const academic = new lmspec.academic.v1.AcademicService(source.address, credentials);
   const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
+  const provider = new lmspec.provider.v1.ProviderService(source.address, credentials);
   const auth = {
     authorization: source.authorization?.(context),
     token: source.token,
@@ -108,7 +111,12 @@ async function fetchSource(source, context) {
   const list = (client, method, field, filter) => listAll(client, method, field, auth, filter);
 
   try {
-    const sections = await list(academic, 'ListSections', 'sections');
+    const [sections, capabilities] = await Promise.all([
+      list(academic, 'ListSections', 'sections'),
+      source.id === 'corvus' && HOSTED
+        ? assignmentCapabilities((method, request) => call(provider, method, request, auth))
+        : undefined,
+    ]);
     // Some providers only list announcements one section at a time.
     const announcements = async () => {
       try {
@@ -127,14 +135,14 @@ async function fetchSource(source, context) {
       optional(() => list(classroom, 'ListSubmissions', 'submissions')),
       optional(announcements),
     ]);
-    return toSnapshot(
-      { sections, assignments, studentAssignments, submissions, announcements: news },
-      source,
-      TIMEZONE,
-    );
+    return {
+      ...toSnapshot({ sections, assignments, studentAssignments, submissions, announcements: news }, source, TIMEZONE),
+      capabilities,
+    };
   } finally {
     academic.close();
     classroom.close();
+    provider.close();
   }
 }
 
@@ -171,10 +179,38 @@ async function snapshot(context) {
       ok,
       reason,
       syncedAt: store.get(source.id)?.syncedAt,
+      capabilities: store.get(source.id)?.data.capabilities,
     })),
     assignments: active.flatMap((s) => store.get(s.id)?.data.assignments ?? []),
     announcements: active.flatMap((s) => store.get(s.id)?.data.announcements ?? []),
   };
+}
+
+async function blackbaudAssignment(input, session) {
+  const source = SOURCES[0];
+  const credentials = grpc.credentials.createInsecure();
+  const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
+  const provider = new lmspec.provider.v1.ProviderService(source.address, credentials);
+  try {
+    const auth = { authorization: source.authorization({ blackbaudSession: session }), deadline: Date.now() + SOURCE_TIMEOUT_MS };
+    return await assignmentOperation({
+      ...input,
+      instance: BLACKBAUD_INSTANCE,
+      provider: (method, request) => call(provider, method, request, auth),
+      call: (method, request) => call(classroom, method, request, auth),
+    });
+  } catch (error) {
+    if ([grpc.status.UNAUTHENTICATED, grpc.status.PERMISSION_DENIED].includes(error.code)) {
+      return { status: 403, body: { error: 'Blackbaud denied access to this assignment.' } };
+    }
+    if (error.code === grpc.status.NOT_FOUND) {
+      return { status: 404, body: { error: 'Blackbaud could not find this assignment.' } };
+    }
+    return { status: 502, body: { error: 'Blackbaud did not complete the request. Refresh to check the current data.' } };
+  } finally {
+    classroom.close();
+    provider.close();
+  }
 }
 
 /** Passes a sign-in step to the Corvus sign-in service. Only its status and JSON come back. */
@@ -201,6 +237,6 @@ const ai = createAi({
 // One line per request: method, a fixed route name, status and time. No address, header, body or user.
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
-createServer(createHandler({ teamToken: TEAM_TOKEN, snapshot, signIn, ai, log })).listen(PORT, HOST, () => {
+createServer(createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, log })).listen(PORT, HOST, () => {
   console.log(`Talon gateway on http://${HOST}:${PORT} (${HOSTED ? 'hosted' : 'local'})`);
 });

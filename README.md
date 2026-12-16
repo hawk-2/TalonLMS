@@ -21,17 +21,21 @@ Initialize the [Alula](https://github.com/hawk-2/alula) and [LMSpec](https://git
 
 From the repository root, run `bun run dev`. Open http://localhost:5173.
 
-The [Figma Overview](https://www.figma.com/design/HSWu8sOPm58Si27e2Wajfc/?node-id=19-1210) uses demo assignments. Search by course, review the suggested Algebra II block and save it in this browser. Classroom, Planner, Intelligence and Settings are partial views. The week and list views use a fixed demo week. Custom study blocks persist in browser storage. Native mobile reads live adapters directly over gRPC.
+Home, Classroom, Plan, and Chat use live Blackbaud records after sign-in. Classroom includes assignments and announcements. Plan shows your current week and suggested study blocks.
 
 Run `bun run build` to check TypeScript and write to `web/dist` for local Tauri builds.
+
+In the **Blackbaud** card on the right in **Settings**, enter your school username or email and Talon team code. Open Blackbaud in a new tab, sign in, then copy the full Blackbaud callback URL from the address bar and paste it into Talon. Talon opens Home when the first class refresh succeeds. Talon saves the sign-in in this browser so it can restore your session after reload. Sign out to clear it and remove the current class records and study blocks.
+
+The web client defaults to the Talon gateway at `https://talon-hawk2.fly.dev`. Vite proxies gateway calls during development. Set `VITE_TALON_GATEWAY` to use another trusted gateway. For a production web build on a separate origin, [configure that origin on the gateway](server/README.md#hosted-corvus-gateway-on-flyio).
 
 ## Mobile
 
 [Expo app, direct gRPC and gRPC-Web](mobile/README.md) — run the mobile commands from `mobile/`.
 
-## Desktop preview
+## Desktop
 
-Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `bun run desktop` from the root. The shell loads the web client and saves the demo block in a Calamus database in the app data directory. Use disposable data while Calamus is in pre-alpha.
+Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `bun run desktop` from the root. The shell runs the same live workspace and Blackbaud sign-in as the web browser. The development shell uses Vite’s Fly proxy. A packaged build connects directly to Fly and needs its webview origin in the gateway allowlist.
 
 Calamus tracks `main`. To refresh both desktop lockfiles, run `cargo update -p calamus --manifest-path desktop/crates/talon-store/Cargo.toml` and `cargo update -p calamus --manifest-path desktop/src-tauri/Cargo.toml` from the repository root.
 
@@ -39,18 +43,12 @@ Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check 
 
 ## Direct adapter connections
 
-Open **Settings → Connected classes** to read assignments and announcements without an intermediary. The panels clear when you leave Settings. The rest of the web workspace remains a demo.
+Open **Settings → Connected classes** to read Google Classroom assignments and announcements from a direct adapter. Blackbaud uses the Fly gateway.
 
-- **Web** — Set `VITE_MERLIN_WEB_URL` and/or `VITE_CORVUS_WEB_URL` before starting Vite or building. Each URL must point to an adapter serving binary gRPC-Web with CORS for your origin. Remote URLs require HTTPS. Enter optional credentials in Settings. Never include tokens in Vite variables. The stock native gRPC endpoints do not support browser requests.
+- **Web** — Set `VITE_MERLIN_WEB_URL` before starting Vite or building. Each URL must point to an adapter serving binary gRPC-Web with CORS for your origin. Remote URLs require HTTPS. Enter optional credentials in Settings. Never include tokens in Vite variables. The stock native gRPC endpoints do not support browser requests.
 - **Desktop** — Start Merlin on loopback port 50052 and Corvus on 50051. Enter the current Google access token or Blackbaud session in Settings. Leave credentials blank for fixtures. Native calls use HTTP/2 directly.
 - **Mobile** — See [native and Expo web setup](mobile/README.md). All clients use the same [LMSpec descriptors and data mapping](mobile/lmspec).
 
-Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Credentials entered in web and desktop Settings are cleared when leaving that view. Use trusted endpoints only.
+Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Blackbaud sign-in and renewal credentials stay in browser local storage until sign-out or expiration. Use trusted endpoints only.
 
 [Configure server-side Intelligence and Smart Chat, or deploy the Corvus gateway to Fly.io](server/README.md)
-
-## Trying the demo workspace
-
-In Classroom, select the energy transfer lab and choose **Open submission**. Web and desktop use the mobile submission state machine. Draft text, comments, links and file metadata stay in local storage. The receipt is simulated and no files are uploaded. If the browser reports a lost connection, use **Check status** before retrying.
-
-In Intelligence, edit the time estimates, review the proposed schedule and choose which blocks to save. Smart Chat starts with sample conversations. Switching to the optional [Talon service](server/README.md) requires a separate Talon token. Assignment context is opt-in per source.

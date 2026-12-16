@@ -1,2 +1,2 @@
 import "@fontsource-variable/inter";
-import "./src/app";
+import "./src/live-app";

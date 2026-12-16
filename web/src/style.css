@@ -23,7 +23,7 @@ nav {
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
-strong {
+nav > strong {
   font-size: 28px;
   color: var(--blue);
   margin-right: 16px;
@@ -180,7 +180,7 @@ b {
   nav {
     padding-block: 10px;
   }
-  strong {
+  nav > strong {
     width: 100%;
   }
   header {
@@ -402,4 +402,323 @@ talon-submission h2 {
 }
 talon-submission .fileline div {
   font-weight: 600;
+}
+
+.workspace-nav al-button::part(control),
+.text-action::part(control),
+.assignment-action::part(control) {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  padding-inline: 0;
+}
+
+.workspace-nav al-button::part(control) {
+  border-bottom: 2px solid transparent;
+}
+
+.workspace-nav al-button[data-current="true"]::part(control) {
+  color: var(--blue);
+  border-bottom-color: currentColor;
+}
+
+.workspace-nav al-button[disabled]::part(control) {
+  color: var(--al-color-on-surface-variant);
+}
+
+.assignment-action,
+.assignment-action::part(control),
+.assignment-action::part(label) {
+  display: block;
+  width: 100%;
+  text-align: start;
+}
+
+.assignment-action::part(control) {
+  padding-block: 0;
+}
+
+.assignment-action:hover::part(control),
+.assignment-action[data-selected="true"]::part(control) {
+  color: var(--blue);
+  background: var(--al-color-selected);
+}
+
+.text-action::part(control) {
+  color: var(--blue);
+}
+
+.workspace-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px clamp(14px, 2.5vw, 32px);
+}
+
+.workspace-header > strong {
+  width: auto;
+  margin: 0;
+  grid-column: 1;
+}
+
+.workspace-routes,
+.workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2vw, 24px);
+  min-width: 0;
+}
+
+.workspace-actions {
+  justify-content: end;
+  grid-column: 3;
+}
+
+.connected-sources > *,
+.live-workspace .grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 761px) and (max-width: 960px) {
+  .live-workspace .grid {
+    grid-template-columns: minmax(0, 1.875fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  .live-workspace .connected-sources {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .live-workspace .connected-sources > talon-blackbaud-sign-in {
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 620px) {
+  .workspace-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 4px;
+    row-gap: 0;
+  }
+
+  .workspace-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .workspace-routes {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .workspace-nav.tabs {
+    padding-block: 0;
+  }
+
+  .assignment-action .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+  }
+
+  .assignment-action .row > span {
+    grid-column: 1;
+  }
+
+  .assignment-action .row > span:last-child {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.notification-feed {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.notification-item,
+.notification-item::part(control),
+.notification-item::part(label) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+
+.notification-item::part(control) {
+  background: var(--al-color-surface);
+  color: var(--al-color-on-surface);
+  border-color: var(--line);
+  padding: 12px 14px;
+}
+
+.notification-item:hover::part(control) {
+  background: var(--al-color-surface-raised);
+  border-color: var(--al-color-outline);
+}
+
+.notification-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--al-color-on-surface-variant);
+  font-size: 12px;
+}
+
+.notification-meta > span,
+.notification-preview,
+.announcement-message,
+.study-turn p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notification-meta .notification-date {
+  float: none;
+  width: auto;
+  margin-inline-start: auto;
+}
+
+.notification-title {
+  display: block;
+  margin-block: 4px 2px;
+  font-weight: 650;
+}
+
+.notification-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  font-weight: 400;
+}
+
+.announcement-message,
+.study-turn p {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.announcement-dialog::part(panel) {
+  max-inline-size: min(56rem, calc(100vw - 24px));
+  border-radius: var(--al-card-radius);
+  color: var(--al-color-on-surface);
+}
+
+.announcement-dialog[open]::part(panel) {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-block-size: min(19rem, calc(100dvh - 24px));
+}
+
+.announcement-dialog::part(header) {
+  font-size: clamp(1.25rem, 2vw, 1.6rem);
+}
+
+.announcement-dialog::part(body) {
+  overflow: auto;
+  margin-block: 16px;
+}
+
+.announcement-dialog .notification-meta {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.announcement-dialog .announcement-message {
+  max-width: 76ch;
+  font-size: 16px;
+}
+
+.study-page {
+  display: block;
+  max-width: 58rem;
+}
+
+.study-transcript {
+  min-height: min(19rem, 33dvh);
+  max-height: 52dvh;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 4px;
+}
+
+.study-empty {
+  align-self: center;
+  color: var(--al-color-on-surface-variant);
+}
+
+.study-turn {
+  width: fit-content;
+  max-width: min(90%, 65ch);
+  padding: 12px;
+  border-radius: var(--al-card-radius);
+  background: var(--al-color-surface-raised);
+}
+
+.study-turn.user {
+  justify-self: end;
+  background: var(--al-color-primary-container);
+  color: var(--al-color-on-primary-container);
+}
+
+.study-turn p {
+  margin: 4px 0 0;
+}
+
+.study-composer {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.study-compose-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.study-compose-actions al-select {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .announcement-dialog::part(panel) {
+    padding: 16px;
+  }
+
+  .study-turn {
+    max-width: 100%;
+  }
+}
+
+.assignment-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assignment-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.assignment-progress al-select {
+  flex: 1 1 155px;
+  min-width: 0;
 }
