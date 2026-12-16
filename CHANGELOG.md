@@ -4,6 +4,10 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+### Added
+
+- The mobile app runs in a browser: Blackbaud sign-in opens in a popup through the sign-in proxy page, and a hosted copy can reach the service through its own address (`EXPO_PUBLIC_TALON_GATEWAY=same-origin`).
+
 ## [0.2.2] - 2026-12-16
 
 ### Fixed

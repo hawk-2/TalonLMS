@@ -39,7 +39,15 @@ import {
 import { loadAccount, saveAccount } from './secure';
 import type { Announcement, Assignment, AssignmentProgress, Material, Proposal, StudyBlock } from './types';
 
-export const GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
+const CONFIGURED_GATEWAY = process.env.EXPO_PUBLIC_TALON_GATEWAY ?? 'http://127.0.0.1:8787';
+/**
+ * "same-origin" is for the hosted web build: the site forwards the service's paths to it, so the
+ * browser calls its own address and needs no cross-origin permission from the service.
+ */
+export const GATEWAY =
+  CONFIGURED_GATEWAY === 'same-origin' && typeof window !== 'undefined' && window.location
+    ? window.location.origin
+    : CONFIGURED_GATEWAY;
 /**
  * The team code ships inside the app and arrives with each update, so nobody types it. It
  * wins over a saved code, so changing it means setting the new value on the service and

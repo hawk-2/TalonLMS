@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionCheck } from '@/components/connection-check';
@@ -9,7 +9,11 @@ import { Text } from '@/components/text';
 import { Button, Screen } from '@/components/ui';
 import { AccountError, finishSignIn, startSignIn } from '@/data/account';
 import { GATEWAY, useStore } from '@/data/store';
+import { openSignInPopup, showSignIn, waitForCallback } from '@/data/web-sign-in';
 import { useColors } from '@/theme/use-colors';
+
+// A browser can't embed Blackbaud's page, so the web build signs in through a popup instead.
+const onWeb = Platform.OS === 'web';
 
 /** Signs in the username the startup menu passed along, in Talon's own browser. */
 export default function SignInScreen() {
@@ -23,12 +27,14 @@ export default function SignInScreen() {
   const [error, setError] = useState<string | null>(null);
   // Set when the service couldn't be reached or didn't answer, so the connection check is worth showing.
   const [unavailable, setUnavailable] = useState(false);
-  const [working, setWorking] = useState(true);
+  // On the web nothing starts until the button is pressed, so it isn't working yet.
+  const [working, setWorking] = useState(canEmbedSignIn);
   const attempt = useRef<string | null>(null);
   // The built-in or saved code, else the one just typed on the menu. Saved once it works.
   const code = useRef(store.account.teamCode || (team ?? '').trim());
   const finishing = useRef(false);
   const started = useRef(false);
+  const stopListening = useRef<(() => void) | null>(null);
 
   /** Shows the failure. A team code the service refused is forgotten, so it can be retyped. */
   const refused = (caught: unknown) => {
@@ -41,39 +47,6 @@ export default function SignInScreen() {
     }
     setError(caught instanceof AccountError ? caught.message : 'Something went wrong. Try again.');
   };
-
-  const begin = async () => {
-    if (!username) {
-      setWorking(false);
-      return setError('Choose a username first.');
-    }
-    setWorking(true);
-    setError(null);
-    setUnavailable(false);
-    try {
-      const result = await startSignIn(fetch, GATEWAY, code.current, username);
-      if (code.current !== store.account.teamCode) {
-        store.setAccount({ ...store.account, teamCode: code.current });
-      }
-      attempt.current = result.attempt;
-      setBrowserUrl(result.url);
-    } catch (caught) {
-      refused(caught);
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  // The menu already chose the username, so the sign-in opens straight away.
-  useEffect(() => {
-    if (started.current || !canEmbedSignIn) return;
-    started.current = true;
-    // The request only sets state after it settles.
-    const timer = setTimeout(() => void begin(), 0);
-    return () => clearTimeout(timer);
-    // begin reads values that don't change while this screen is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const finishWith = async (address: string) => {
     if (!attempt.current || finishing.current) return;
@@ -97,7 +70,60 @@ export default function SignInScreen() {
     }
   };
 
+  const begin = async (popup?: Window) => {
+    if (!username) {
+      setWorking(false);
+      return setError('Choose a username first.');
+    }
+    setWorking(true);
+    setError(null);
+    setUnavailable(false);
+    try {
+      const result = await startSignIn(fetch, GATEWAY, code.current, username);
+      if (code.current !== store.account.teamCode) {
+        store.setAccount({ ...store.account, teamCode: code.current });
+      }
+      attempt.current = result.attempt;
+      if (popup) {
+        stopListening.current?.();
+        stopListening.current = waitForCallback(result.attempt, (address) => void finishWith(address));
+        showSignIn(popup, result.url, result.attempt);
+      } else {
+        setBrowserUrl(result.url);
+      }
+    } catch (caught) {
+      popup?.close();
+      refused(caught);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // The menu already chose the username, so the sign-in opens straight away.
+  useEffect(() => {
+    if (started.current || !canEmbedSignIn) return;
+    started.current = true;
+    // The request only sets state after it settles.
+    const timer = setTimeout(() => void begin(), 0);
+    return () => clearTimeout(timer);
+    // begin reads values that don't change while this screen is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/connect'));
+
+  // Stops waiting for a popup's callback when the screen closes.
+  useEffect(() => () => stopListening.current?.(), []);
+
+  /** Web: opens the popup inside the button press, before any await, so browsers allow it. */
+  const beginInPopup = () => {
+    const popup = openSignInPopup();
+    if (!popup) {
+      setWorking(false);
+      return setError('Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.');
+    }
+    void begin(popup);
+  };
 
   if (browserUrl) {
     return (
@@ -125,12 +151,16 @@ export default function SignInScreen() {
         <Text variant="title" accessibilityRole="header">
           Signing in as {username || 'your account'}
         </Text>
-        {canEmbedSignIn ? null : (
+        {onWeb ? (
+          <Text color="textMuted">
+            Blackbaud&apos;s sign-in opens in a new window. Finish there and this page continues by itself.
+          </Text>
+        ) : canEmbedSignIn ? null : (
           <Text color="error" accessibilityRole="alert">
             This copy of Talon can&apos;t show the sign-in page. Install the latest version.
           </Text>
         )}
-        {working && canEmbedSignIn ? <Text color="textMuted">Working. This takes a moment.</Text> : null}
+        {working && (canEmbedSignIn || onWeb) ? <Text color="textMuted">Working. This takes a moment.</Text> : null}
         {error ? (
           <Text color="error" accessibilityRole="alert">
             {error}
@@ -143,6 +173,7 @@ export default function SignInScreen() {
             <Button label="Choose another username" outline onPress={leave} />
           </>
         ) : null}
+        {onWeb && !working ? <Button label="Open Blackbaud sign-in" onPress={beginInPopup} /> : null}
         {!canEmbedSignIn ? <Button label="Back" outline onPress={leave} /> : null}
         <Text variant="subtitle" color="textMuted">
           Your sign-in stays on this phone and goes to the Talon service with each refresh. The
