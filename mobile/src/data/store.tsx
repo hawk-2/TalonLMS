@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 
-import { isLocalGateway, loadSnapshot, type Account } from './account';
+import { AccountError, isLocalGateway, loadSnapshot, type Account } from './account';
 import type { Estimates } from './intelligence';
 import { keepCached, proposeBlocks, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { openingMessages, type Message } from './chat';
@@ -71,6 +72,8 @@ type Store = {
   today: string;
   status: LoadStatus;
   sources: SourceStatus[];
+  /** Why the last read failed before any source answered. Empty when it worked. */
+  refreshError: string;
   assignments: Assignment[];
   announcements: Announcement[];
   refresh: () => Promise<void>;
@@ -118,7 +121,8 @@ const localToday = () => {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
+  const failed = refreshError !== '';
   const [account, setAccountState] = useState<Account>({ teamCode: BUILT_IN_TEAM_CODE });
   const accountRef = useRef(account);
   const setAccount = useCallback((next: Account) => {
@@ -197,7 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS);
     try {
       const next = await loadSnapshot(fetch, GATEWAY, accountRef.current, setAccount, controller.signal);
-      setFailed(false);
+      setRefreshError('');
       update((current) => ({
         cache: keepCached(current.cache, next),
         // On the first read, older returned work isn't news.
@@ -208,8 +212,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...next.assignments.filter((a) => a.status === 'returned').map((a) => a.id),
             ],
       }));
-    } catch {
-      setFailed(true);
+    } catch (caught) {
+      // Anything that isn't the service's own answer means the request never got one.
+      setRefreshError(caught instanceof AccountError ? caught.message : 'Talon could not reach its service.');
     } finally {
       clearTimeout(timer);
     }
@@ -223,6 +228,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(load, 0);
     return () => clearTimeout(timer);
   }, [signedIn, load]);
+
+  // One dropped request shouldn't leave "could not refresh" up until the next launch, so coming
+  // back to the app tries again.
+  const stale = failed || Boolean(saved?.cache?.sources.some((source) => !source.ok));
+  useEffect(() => {
+    if (!signedIn || !stale) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void load();
+    });
+    return () => subscription.remove();
+  }, [signedIn, stale, load]);
 
   if (!saved) return null;
 
@@ -244,10 +260,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     today,
     status,
     sources: data.sources,
+    refreshError,
     assignments,
     announcements: data.announcements,
     refresh: async () => {
-      setFailed(false);
+      setRefreshError('');
       await load();
     },
     account,
@@ -259,7 +276,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     rememberUsername,
     forgetUsername,
     disconnect: () => {
-      setFailed(false);
+      setRefreshError('');
       // Signing out drops the Blackbaud sign-in and the cached school records from the device.
       // The team code and the remembered usernames stay.
       setAccount({ teamCode: accountRef.current.teamCode });
@@ -268,7 +285,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       update(() => ({ cache: null, liveBlocks: [], seen: [] }));
     },
     resetAll: async () => {
-      setFailed(false);
+      setRefreshError('');
       setLiveChats({});
       setChatContext(initialContext);
       await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});

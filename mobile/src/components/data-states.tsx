@@ -88,7 +88,7 @@ export function syncLabel(time: string | undefined) {
 
 /** Warns when a source's records are older than they look. */
 export function StaleNotice() {
-  const { sources, refresh } = useStore();
+  const { sources, refresh, refreshError } = useStore();
   const stale = staleSources(sources);
   if (!stale.length) return null;
   return (
@@ -103,6 +103,7 @@ export function StaleNotice() {
           sync: {syncLabel(s.syncedAt)}.
         </Text>
       ))}
+      {refreshError ? <Text color="textMuted">{refreshError}</Text> : null}
       <Text color="textMuted">Do not treat missing records as completed.</Text>
       <Button label="Retry sync" outline onPress={refresh} />
     </Card>
