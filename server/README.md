@@ -40,4 +40,6 @@ flyctl deploy . --config server/deploy/fly.toml --dockerfile server/deploy/Docke
 To build the same image locally, run `docker build -f server/deploy/Dockerfile -t talon-gateway .` after preparation. To run the gateway against local adapters, use `bun run --cwd server gateway`.
 
 
-For a separate web deployment, set `TALON_GATEWAY_WEB_ORIGINS` on the hosted gateway to a comma-separated list of exact web origins (scheme, host, and port, with no trailing slash). Browsers on those origins can call the Blackbaud sign-in, snapshot, and Chat routes using the same team code as mobile. Vite development proxies these calls, so its origin does not need to be listed.
+For a separate web deployment, set `TALON_GATEWAY_WEB_ORIGINS` on the hosted gateway to a comma-separated list of exact web origins (scheme, host, and port, with no trailing slash). Browsers on those origins can call the Blackbaud sign-in, snapshot, assignment, and Chat routes using the same team code as mobile. Vite development proxies these calls, so its origin does not need to be listed.
+
+The assignment endpoint reads full instructions with LMSpec `GetAssignment`. Progress updates are available when Corvus advertises `GetStudentAssignment` and `UpdateStudentProgress` with permission to write the `progress` field. Deploy the updated gateway before using either feature in the web or desktop client.

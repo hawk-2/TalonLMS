@@ -63,7 +63,7 @@ class BlackbaudAssignmentCard extends LitElement {
     this.choice = undefined;
     this.error = "";
     this.busy = false;
-    if (this.capabilities?.readAssignment === false || !this.connection) return;
+    if (!this.capabilities?.readAssignment || !this.connection) return;
     const request = new AbortController();
     this.read = request;
     this.busy = true;
@@ -121,7 +121,9 @@ class BlackbaudAssignmentCard extends LitElement {
       ${this.busy ? html`<al-progress label="Loading full assignment details…"></al-progress>`
         : !instructions && !resources.length ? html`<p>${this.info
           ? "Blackbaud returned no instructions for this assignment."
-          : "Instructions are unavailable in Talon. Open the assignment in Blackbaud."}</p>` : ""}
+          : this.capabilities
+            ? "Instructions are unavailable in Talon. Open the assignment in Blackbaud."
+            : "This gateway has not enabled assignment details yet. Open the assignment in Blackbaud."}</p>` : ""}
       ${this.error ? html`<al-alert tone="error" role="alert">${this.error}</al-alert>` : ""}
       ${canWrite ? html`<form class="assignment-progress" @submit=${this.save}>
         <al-select label="Assignment progress" .value=${this.choice ?? progress ?? ""} ?disabled=${this.saving || this.busy}

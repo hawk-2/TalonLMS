@@ -4,8 +4,10 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   const callback = "https://sts.sky.blackbaud.com/azureadb2c/v2/callback/bbid?state=test&code=once";
   let finishes = 0;
   let snapshots = 0;
-  const initialSync = Promise.withResolvers<void>();
-  const restoredSync = Promise.withResolvers<void>();
+  let releaseInitial = () => {};
+  let releaseRestored = () => {};
+  const initialSync = new Promise<void>((resolve) => { releaseInitial = resolve; });
+  const restoredSync = new Promise<void>((resolve) => { releaseRestored = resolve; });
   await page.clock.setFixedTime(new Date("2026-12-15T17:00:00Z"));
   await page.route("**/api/blackbaud/signin/start", async (route) => {
     expect(route.request().headers().authorization).toBe("Bearer test-team");
@@ -19,13 +21,30 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   });
   await page.route("**/api/snapshot", async (route) => {
     snapshots += 1;
-    await (snapshots === 1 ? initialSync.promise : restoredSync.promise);
+    await (snapshots === 1 ? initialSync : restoredSync);
     expect(route.request().headers()["x-talon-blackbaud-session"]).toBe("test-session");
     await route.fulfill({ json: {
-      sources: [{ id: "corvus", ok: true }],
-      assignments: [{ id: "corvus:1", title: "School assignment", course: "History", status: "open", source: "Blackbaud", due: { date: "2026-12-16" } }],
-      announcements: [{ id: "corvus:2", course: "History", text: "Bring your notes." }],
+      sources: [{ id: "corvus", ok: true, capabilities: { readAssignment: true, readProgress: true, updateProgress: true } }],
+      assignments: [{ id: "corvus:1", title: "School assignment", course: "History", status: "open", progress: "not-started", hasStudentAssignment: true, source: "Blackbaud", due: { date: "2026-12-16" } }],
+      announcements: [{ id: "corvus:2", course: "History", text: "Lecture: Bring your notes.", postedAt: "2026-12-15T12:00:00Z" }],
     } });
+  });
+
+  await page.route("**/api/blackbaud/assignment", async (route) => {
+    expect(route.request().headers()["x-talon-blackbaud-session"]).toBe("test-session");
+    const request = route.request().postDataJSON();
+    expect(request.id).toBe("corvus:1");
+    if (request.progress) {
+      expect(request.progress).toBe("in-progress");
+      await route.fulfill({ json: { progress: "in-progress" } });
+    } else {
+      await route.fulfill({ json: {
+        instructions: "Read the first chapter.",
+        resources: ["Worksheet.pdf"],
+        progress: "not-started",
+        hasStudentAssignment: true,
+      } });
+    }
   });
 
   await page.goto("/");
@@ -45,20 +64,29 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await panel.getByRole("button", { name: "Finish sign-in" }).click();
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Refreshing Blackbaud classes…" })).toBeVisible();
-  initialSync.resolve();
+  releaseInitial();
   await expect(page.getByRole("button", { name: /School assignment/ })).toBeVisible();
   await page.getByRole("button", { name: /School assignment/ }).click();
   await expect(page.getByRole("heading", { name: "School assignment" })).toBeVisible();
+  await expect(page.getByText("Read the first chapter.")).toBeVisible();
+  await expect(page.getByText("Worksheet.pdf")).toBeVisible();
+  await page.getByLabel("Assignment progress").selectOption("in-progress");
+  await page.getByRole("button", { name: "Save progress" }).click();
+  await expect(page.getByRole("button", { name: "Save progress" })).toBeDisabled();
+  await expect(page.getByLabel("Assignment progress")).toHaveValue("in-progress");
   await page.getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Announcements" })).toBeVisible();
-  const row = page.locator(".announcements-card li").first();
-  const course = row.locator(".announcement-course");
-  const body = row.locator(".announcement-body");
-  await expect(course).toHaveText("History");
-  await expect(body).toHaveText("Bring your notes.");
-  expect((await body.boundingBox())!.x).toBeGreaterThan((await course.boundingBox())!.x);
+  const preview = page.locator(".announcements-card").getByRole("button", { name: /Lecture/ });
+  await preview.click();
+  const dialog = page.getByRole("dialog", { name: "Lecture" });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".announcements-card .announcement-message")).toHaveText("Bring your notes.");
+  expect((await dialog.boundingBox())!.width).toBeGreaterThan(800);
   await page.setViewportSize({ width: 375, height: 800 });
-  expect((await body.boundingBox())!.y).toBeGreaterThan((await course.boundingBox())!.y);
+  expect((await dialog.boundingBox())!.width).toBeLessThan(375);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await expect(page.locator(".calendar").getByText("School assignment")).toBeVisible();
@@ -68,13 +96,16 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
     await route.fulfill({ json: { reply: "Live reply", sources: [] } });
   });
   await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Study Chat" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Study Chat" })).toHaveCount(0);
+  await expect(page.getByLabel("Class context")).toBeVisible();
   await page.getByLabel("Ask a study question").fill("How should I study?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Live reply")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Classroom", exact: true })).toBeEnabled();
-  restoredSync.resolve();
+  releaseRestored();
   await expect(page.getByRole("button", { name: /School assignment/ })).toBeVisible();
   expect(snapshots).toBe(2);
   await page.getByRole("button", { name: "Settings", exact: true }).click();

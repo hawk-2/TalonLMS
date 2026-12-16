@@ -210,7 +210,10 @@ export class BlackbaudSignIn extends LitElement {
     if (this.account !== account) throw new AccountError("expired", "The sign-in changed. Reopen the assignment.");
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new Error(typeof body.error === "string" ? body.error : "Assignment details are unavailable from the gateway.");
+      const message = typeof body.error === "string" && body.error !== "not found"
+        ? body.error
+        : "Assignment details are unavailable from the gateway.";
+      throw new Error(message);
     }
     return response.json();
   }

@@ -25,7 +25,7 @@ Home, Classroom, Plan, and Chat use live Blackbaud records after sign-in. Classr
 
 Run `bun run build` to check TypeScript and write to `web/dist` for local Tauri builds.
 
-In the **Blackbaud** card on the right in **Settings**, enter your school username or email and Talon team code. Open Blackbaud in a new tab, sign in, then copy the full Blackbaud callback URL from the address bar and paste it into Talon. Talon opens Home when the first class refresh succeeds. Talon saves the sign-in in this browser so it can restore your session after reload. Sign out to clear it and remove the current class records and study blocks.
+In the **Blackbaud** card on the right in **Settings**, enter your school username or email and Talon team code. Open Blackbaud in a new tab, sign in, then copy the full Blackbaud callback URL from the address bar and paste it into Talon. Talon opens Home as soon as sign-in is confirmed and refreshes classes in the background. Talon saves the sign-in in this browser so it can restore your session after reload. Sign out to clear it and remove the current class records and study blocks.
 
 The web client defaults to the Talon gateway at `https://talon-hawk2.fly.dev`. Vite proxies gateway calls during development. Set `VITE_TALON_GATEWAY` to use another trusted gateway. For a production web build on a separate origin, [configure that origin on the gateway](server/README.md#hosted-corvus-gateway-on-flyio).
 
