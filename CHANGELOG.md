@@ -4,6 +4,8 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
 ### Fixed
 
 - Chat widgets that the model wrote as tool-call markup (`<tool_call>assignments…`) now show as widgets instead of raw text, on mobile and web.
@@ -62,7 +64,8 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.2
 [0.2.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.1
 [0.2.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.0
 [0.1.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.1.0
