@@ -11,6 +11,24 @@ All routes are on the gateway. Every request sends the existing team credential,
 
   Calibration: once at least 3 different students have a session with `endReason` `submitted` on the assignment ID, the reply's D moves toward what they actually took, with no extra model call. For each such student T is their total `focusedMinutes` on that assignment (all their sessions on it; students whose sessions have no `focusedMinutes` are left out). Their implied D = clamp((T/5)^(1/1.4), 1, 10). With m students, D = (3·D_ai + m·median(implied D)) / (3 + m), rounded to one decimal, and `minutes` is recomputed from it. The reply then also has `calibrated: true` and `students: m`. The cached model rating is stored unchanged and the calibration is redone on each request, so the numbers follow new sessions. Fallback ratings are never calibrated.
 - `POST /v1/plan/event` body `{ text: string, date: string, now: string }` replies `PlanEventReply`. The model's output is validated against the `PlanEvent` union; anything invalid becomes `{ event: null, explanation }`.
+- `POST /v1/survey` body `{ cycle, displayName, answers }` replies 204. The in-app survey for the mock competition. Same auth and per-student write rate limit as the other focus writes. `cycle` is the mock day being reviewed, `YYYY-MM-DD`. `displayName` is 1 to 40 characters. `answers` has exactly these keys:
+  - `sessions`: `"0"`, `"1"`, `"2-3"` or `"4+"`.
+  - `estimate`: `"much-shorter"`, `"bit-short"`, `"about-right"`, `"bit-long"` or `"much-longer"`.
+  - `honesty`: `"always"`, `"mostly"`, `"sometimes"` or `"rarely"`.
+  - `push`: a whole number from 1 to 5.
+  - `fair`, `timing`, `confusing`, `change`: strings of up to 1000 characters, empty allowed. Control characters are replaced by spaces.
+
+  Anything else is a 400: a missing or extra key, a wrong type, a value outside the lists, a text over its limit, or a body that isn't one object. A student has one response per cycle, and posting again replaces it. A cycle holds at most 500 responses; a 501st student gets a 400, while a student already in the cycle can still replace theirs.
+
+  No route reads responses back. The team code ships in the app, so a read route would let anyone with the app see them. Read them from the data file instead (see "Reading survey results").
+
+## Reading survey results
+
+The survey is stored under a top-level `surveys` map in the same JSON file as the focus data, keyed by cycle and then by student. Copy the file off the machine and summarize it:
+
+    fly ssh console -a talon-hawk2 -C "cat /data/talon/focus-data.json" > /tmp/focus.json && node tools/survey-results.mjs /tmp/focus.json 2026-12-16
+
+Leave the cycle off to print every cycle. The tool only reads the file. For each cycle it prints the response count, a tally for each choice question, the average `push`, and the free-text answers grouped by question with each person's display name. The `honesty` question is printed only as a tally and never next to a name, since testers are told it's anonymous. The raw file does link `honesty` to a student ID, so keep the copy private and delete it when you're done.
 
 ## Session fields
 
@@ -48,4 +66,4 @@ D_avg is the student's average `difficulty` over every session the gateway has s
 
 A session with a null `t0`, `focusedMinutes` or `wastedMinutes` contributes no score and no T̂. If none of a student's sessions that day can be scored, `rating` is null. `focusPercent` is null when the focused and wasted minutes are both zero. A session that hits T̂ exactly at the student's average difficulty scores 1.25·T̂, so a day like that rates 1250. The weights and exponents are constants in `server/gateway/focus.mjs` and `focus-ai.mjs`.
 
-Storage for the prototype is a JSON file (path from `TALON_FOCUS_DATA`, default `./focus-data.json`) so it runs the same under Bun and Node. The group for the mock is `mock`.
+Storage for the prototype is a JSON file (store `version` 2; a version 1 file loads as it is, with no surveys, and is saved as version 2 on the next write; path from `TALON_FOCUS_DATA`, default `./focus-data.json`) so it runs the same under Bun and Node. The group for the mock is `mock`.

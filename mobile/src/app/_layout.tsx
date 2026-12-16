@@ -41,6 +41,10 @@ export default function RootLayout() {
                 name="focus"
                 options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
               />
+              <Stack.Screen
+                name="survey"
+                options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
+              />
             </Stack>
           </FocusProvider>
         </StoreProvider>

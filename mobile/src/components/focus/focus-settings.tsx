@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -73,6 +74,14 @@ export function FocusSettings() {
         <Text variant="meta" color="textMuted">
           Groups hold up to 30 students and the board resets at midnight.
         </Text>
+      </View>
+      <Divider />
+      <View style={styles.block}>
+        <Text variant="item">Mock competition survey</Text>
+        <Text variant="meta" color="textMuted">
+          Tell us how the last round went. You can take it any time.
+        </Text>
+        <Button label="Take the survey" outline onPress={() => router.push('/survey')} />
       </View>
       {FEEDBACK_URL ? (
         <>

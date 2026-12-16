@@ -17,6 +17,7 @@ import {
   getLeaderboard,
   parsePlanEvent,
   postSession,
+  postSurvey,
   setCurrentSession,
   type FocusApiConfig,
 } from './focus-api';
@@ -51,7 +52,17 @@ import {
   type PlannerState,
   type SessionPart,
   type SessionSummary,
+  type SurveyAnswers,
 } from './focus-types';
+import {
+  dequeueSurvey,
+  enqueueSurvey,
+  pickCycle,
+  readCycles,
+  readPending,
+  surveyDue,
+  type PendingSurvey,
+} from './survey';
 import { sortByDue } from './logic';
 import { hourProfile, hourQualityFor } from './focus-hours';
 import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine';
@@ -85,6 +96,10 @@ type Saved = {
   pending: PendingPost[];
   /** Number of equal parts (2 to 4) an assignment is split into, by assignment ID. */
   splits: Record<string, number>;
+  /** Survey days already answered. */
+  surveysAnswered: string[];
+  /** Surveys the gateway hasn't accepted yet. */
+  surveyPending: PendingSurvey[];
 };
 
 type Focus = {
@@ -136,6 +151,12 @@ type Focus = {
   applyChange: (text: string) => Promise<string>;
   refreshLeaderboard: () => Promise<void>;
   setDisplayName: (name: string) => void;
+  /** The day the survey reviews: the latest earlier day with a session on this phone, else yesterday. */
+  surveyCycle: string;
+  /** The day to prompt for on Home, or null when there is none or it is answered. */
+  surveyDue: string | null;
+  /** Saves the survey as answered and sends it, or keeps it to retry. Resolves true when the gateway took it. */
+  submitSurvey: (cycle: string, answers: SurveyAnswers) => Promise<boolean>;
 };
 
 const FocusContext = createContext<Focus | null>(null);
@@ -183,6 +204,8 @@ function freshSaved(): Saved {
     difficulty: {},
     pending: [],
     splits: {},
+    surveysAnswered: [],
+    surveyPending: [],
   };
 }
 
@@ -210,6 +233,8 @@ function restore(text: string | null): Saved {
     difficulty: old.difficulty && typeof old.difficulty === 'object' ? old.difficulty : {},
     pending: Array.isArray(old.pending) ? old.pending : [],
     splits: validSplits(old.splits),
+    surveysAnswered: readCycles(old.surveysAnswered),
+    surveyPending: readPending(old.surveyPending),
   };
 }
 
@@ -409,6 +434,30 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, [commit, refreshLeaderboard]);
 
+  const flushingSurveys = useRef(false);
+  /** Sends the queued surveys in order. Resolves true when the queue is empty. */
+  const flushSurveys = useCallback(async () => {
+    if (flushingSurveys.current) return false;
+    flushingSurveys.current = true;
+    try {
+      for (;;) {
+        const api = configRef.current;
+        const item = savedRef.current?.surveyPending[0];
+        if (!api || !item) break;
+        try {
+          await postSurvey(api, item);
+        } catch {
+          // It stays queued. The next launch or return to the app tries again.
+          return false;
+        }
+        commit((current) => ({ surveyPending: dequeueSurvey(current.surveyPending, item) }));
+      }
+      return true;
+    } finally {
+      flushingSurveys.current = false;
+    }
+  }, [commit]);
+
   const pushCurrent = useCallback((session: FocusSession | null) => {
     const api = configRef.current;
     if (!api) return;
@@ -465,11 +514,15 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   // Unposted summaries go out when the app opens and when it comes back to the front.
   useEffect(() => {
     if (!loaded) return;
-    const timer = setTimeout(() => void flush(), 0);
+    const timer = setTimeout(() => {
+      void flush();
+      void flushSurveys();
+    }, 0);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       setClock(Date.now());
       void flush();
+      void flushSurveys();
       // A running session may have ended at the LMS while the phone was away.
       const current = savedRef.current;
       if (current?.currentId) void refreshRef.current();
@@ -478,7 +531,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [loaded, flush]);
+  }, [loaded, flush, flushSurveys]);
 
   const current = useMemo(
     () => saved?.sessions.find((s) => s.id === saved.currentId && s.endedAt === undefined) ?? null,
@@ -719,6 +772,18 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  const submitSurvey = useCallback(
+    async (cycle: string, answers: SurveyAnswers) => {
+      const snapshot = savedRef.current;
+      if (!snapshot) return false;
+      const item: PendingSurvey = { cycle, displayName: snapshot.displayName, answers };
+      // Queued first, so the survey counts as answered even if the phone is offline.
+      commit((state) => enqueueSurvey(state, item));
+      return await flushSurveys();
+    },
+    [commit, flushSurveys],
+  );
+
   const clearError = useCallback(() => setActionError(null), []);
 
   const { plan, error: planError } = useMemo(
@@ -779,6 +844,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     applyChange,
     refreshLeaderboard,
     setDisplayName,
+    surveyCycle: pickCycle(saved.sessions, clock).cycle,
+    surveyDue: surveyDue(saved, clock),
+    submitSurvey,
   };
 
   return <FocusContext value={value}>{children}</FocusContext>;

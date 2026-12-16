@@ -80,6 +80,7 @@ export const FOCUS_ROUTES = new Map([
   ['/v1/leaderboard', ['GET']],
   ['/v1/difficulty', ['POST']],
   ['/v1/plan/event', ['POST']],
+  ['/v1/survey', ['POST']],
 ]);
 
 /** The focus route at this URL, without its query string, else undefined. */

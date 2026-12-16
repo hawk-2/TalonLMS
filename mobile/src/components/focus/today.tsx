@@ -69,10 +69,23 @@ function hhmm(ms: number) {
 export function FocusToday() {
   return (
     <>
+      <SurveyPrompt />
       <NowNext />
       <AtRisk />
       <PlanChange />
     </>
+  );
+}
+
+/** Asks for the survey while the last day with sessions on this phone hasn't been answered. */
+function SurveyPrompt() {
+  const { surveyDue } = useFocus();
+  if (!surveyDue) return null;
+  return (
+    <Card title="How did last night go?">
+      <Text color="textMuted">3-minute survey</Text>
+      <Button label="Take the survey" onPress={() => router.push('/survey')} />
+    </Card>
   );
 }
 

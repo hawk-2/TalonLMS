@@ -10,6 +10,7 @@ import type {
   PlanEvent,
   PlanEventReply,
   SessionSummary,
+  SurveyBody,
 } from './focus-types.ts';
 
 export type FocusApiConfig = {
@@ -102,6 +103,10 @@ export async function postSession(
   group: string,
 ): Promise<void> {
   await call(config, 'POST', '/v1/focus/sessions', { summary, displayName, group }, false);
+}
+
+export async function postSurvey(config: FocusApiConfig, body: SurveyBody): Promise<void> {
+  await call(config, 'POST', '/v1/survey', body, false);
 }
 
 export async function setCurrentSession(config: FocusApiConfig, session: FocusSession | null): Promise<void> {

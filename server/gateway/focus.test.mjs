@@ -27,6 +27,7 @@ import {
   rateDay,
   streak,
 } from './focus.mjs';
+import { summarize } from '../../tools/survey-results.mjs';
 import { createHandler, routeName } from './handler.mjs';
 
 const TOKEN = 'team-token-with-enough-length-0123456789';
@@ -688,7 +689,7 @@ test('data survives a restart and is written through a temp file', async () => {
     await first.close();
 
     assert.deepEqual(await readdir(join(dir, 'nested')), ['focus-data.json'], 'no temp file is left behind');
-    assert.equal(JSON.parse(await readFile(file, 'utf8')).version, 1);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).version, 2);
 
     const second = await setup({ store: openFocusStore(file) });
     try {
@@ -1268,4 +1269,197 @@ test('old-shape summaries with null t0 and times still pass the checks', async (
   await withServer({}, async ({ post }) => {
     assert.equal((await post('old', '2026-12-15', { t0: null, focusedMinutes: null, wastedMinutes: null })).status, 204);
   });
+});
+
+const survey = (overrides = {}, answers = {}) => ({
+  cycle: '2026-12-16',
+  displayName: 'Mia',
+  answers: {
+    sessions: '2-3',
+    estimate: 'about-right',
+    fair: 'Mostly fair.\u0007',
+    honesty: 'mostly',
+    push: 4,
+    timing: '',
+    confusing: 'The unlock count.',
+    change: '',
+    ...answers,
+  },
+  ...overrides,
+});
+
+test('POST /v1/survey answers 204, keeps the cleaned response, and a repost replaces it', async () => {
+  await withServer({}, async ({ api, file }) => {
+    const first = await api('POST', '/v1/survey', { body: survey() });
+    assert.equal(first.status, 204);
+    assert.equal(first.text, '');
+    assert.equal((await api('POST', '/v1/survey', { body: survey({}, { push: 2, fair: 'Changed my mind.' }) })).status, 204);
+    assert.equal((await api('POST', '/v1/survey', { body: survey({ displayName: 'Ben' }), student: OTHER })).status, 204);
+    assert.equal((await api('POST', '/v1/survey', { body: survey({ cycle: '2026-12-17' }) })).status, 204);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    assert.deepEqual(Object.keys(saved.surveys['2026-12-16']).sort(), [ME, OTHER].sort());
+    assert.equal(saved.surveys['2026-12-16'][ME].answers.push, 2);
+    assert.equal(saved.surveys['2026-12-16'][ME].answers.fair, 'Changed my mind.');
+    assert.equal(saved.surveys['2026-12-16'][OTHER].displayName, 'Ben');
+    assert.deepEqual(Object.keys(saved.surveys['2026-12-17']), [ME]);
+    assert.equal(saved.version, 2);
+  });
+  await withServer({}, async ({ api, file }) => {
+    await api('POST', '/v1/survey', { body: survey() });
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).surveys['2026-12-16'][ME].answers.fair, 'Mostly fair.');
+  });
+});
+
+test('POST /v1/survey refuses bodies that are not the survey', async () => {
+  const good = survey();
+  const withAnswers = (changes) => survey({}, changes);
+  const dropped = (key) => {
+    const { [key]: _, ...answers } = good.answers;
+    return { ...good, answers };
+  };
+  await withServer({}, async ({ api, file }) => {
+    const bad = [
+      '{ nope',
+      '[]',
+      {},
+      { ...good, cycle: '2026-02-30' },
+      { ...good, cycle: undefined },
+      { ...good, displayName: '' },
+      { ...good, displayName: ' \u0001 ' },
+      { ...good, displayName: 'x'.repeat(41) },
+      { ...good, displayName: 7 },
+      { ...good, extra: 1 },
+      { ...good, answers: [] },
+      { ...good, answers: null },
+      withAnswers({ sessions: '5' }),
+      withAnswers({ sessions: 2 }),
+      withAnswers({ estimate: 'about right' }),
+      withAnswers({ honesty: 'never' }),
+      withAnswers({ push: 0 }),
+      withAnswers({ push: 6 }),
+      withAnswers({ push: 3.5 }),
+      withAnswers({ push: '3' }),
+      withAnswers({ fair: 'x'.repeat(1001) }),
+      withAnswers({ timing: null }),
+      withAnswers({ confusing: 5 }),
+      withAnswers({ change: undefined }),
+      withAnswers({ surprise: 'x' }),
+      dropped('honesty'),
+      dropped('push'),
+      dropped('fair'),
+    ];
+    for (const body of bad) {
+      const response = await api('POST', '/v1/survey', { body });
+      assert.equal(response.status, 400, JSON.stringify(body));
+      assert.equal(typeof response.json.error, 'string');
+    }
+    assert.equal((await api('POST', '/v1/survey', { body: survey({}, { fair: 'x'.repeat(1000) }) })).status, 204);
+    assert.equal((await api('POST', '/v1/survey', { body: survey() })).status, 204);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(Object.keys(saved.surveys['2026-12-16']).length, 1);
+  });
+});
+
+test('POST /v1/survey needs the team code and a student, takes POST only, and is rate-limited like other writes', async () => {
+  await withServer({}, async ({ api }) => {
+    assert.equal((await api('POST', '/v1/survey', { body: survey(), token: null })).status, 401);
+    assert.equal((await api('POST', '/v1/survey', { body: survey(), student: null })).status, 400);
+    assert.equal((await api('GET', '/v1/survey')).status, 405);
+    assert.equal((await api('PUT', '/v1/survey', { body: survey() })).status, 405);
+    assert.equal(routeName('/v1/survey'), '/v1/survey');
+  });
+  let calls = 0;
+  await withServer({ allowStudent: () => (calls += 1) <= 1 }, async ({ api }) => {
+    assert.equal((await api('POST', '/v1/survey', { body: survey() })).status, 204);
+    const limited = await api('POST', '/v1/survey', { body: survey() });
+    assert.equal(limited.status, 429);
+    assert.equal(typeof limited.json.error, 'string');
+  });
+});
+
+test('a cycle holds at most 500 responses, but a student in it can still replace theirs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
+  const file = join(dir, 'focus-data.json');
+  try {
+    const surveys = { '2026-12-16': {} };
+    for (let i = 0; i < 500; i += 1) {
+      surveys['2026-12-16'][`s${i}`] = { displayName: 'S', answers: survey().answers, postedAt: 1 };
+    }
+    await writeFile(file, JSON.stringify({ version: 2, students: {}, difficulty: {}, surveys }));
+    const gateway = await setup({ store: openFocusStore(file) });
+    try {
+      assert.equal((await gateway.api('POST', '/v1/survey', { body: survey() })).status, 400);
+      assert.equal((await gateway.api('POST', '/v1/survey', { body: survey({ cycle: '2026-12-17' }) })).status, 204);
+      await writeFile(file, JSON.stringify({ version: 2, students: {}, difficulty: {}, surveys: { '2026-12-16': { ...surveys['2026-12-16'], [ME]: { displayName: 'Mia', answers: survey().answers, postedAt: 1 } } } }));
+    } finally {
+      await gateway.close();
+    }
+    const again = await setup({ store: openFocusStore(file) });
+    try {
+      assert.equal((await again.api('POST', '/v1/survey', { body: survey({}, { push: 1 }) })).status, 204);
+    } finally {
+      await again.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a version 1 store is migrated: students and difficulty stay, surveys start empty, and the next write saves version 2', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
+  const file = join(dir, 'focus-data.json');
+  try {
+    const old = { id: 'A1', assignmentId: 'A1', difficulty: 6, minutes: 60, reason: 'Long.', fallback: false };
+    const post = { displayName: 'Mia', group: 'mock', summary: summary('a', '2026-12-15', { minutes: 33 }), postedAt: 5 };
+    await writeFile(file, JSON.stringify({ version: 1, students: { [ME]: { posts: [post], current: null } }, difficulty: { A1: old } }));
+    const gateway = await setup({ store: openFocusStore(file) });
+    try {
+      assert.equal((await gateway.board()).json.rows[0].minutesWorked, 33);
+      assert.equal((await gateway.api('POST', '/v1/survey', { body: survey() })).status, 204);
+    } finally {
+      await gateway.close();
+    }
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(saved.version, 2);
+    assert.deepEqual(saved.difficulty, { A1: old });
+    assert.deepEqual(saved.students[ME].posts, [post]);
+    assert.deepEqual(Object.keys(saved.surveys['2026-12-16']), [ME]);
+
+    // A file with a newer or unknown version is still refused and left alone.
+    await writeFile(file, JSON.stringify({ version: 3, students: {}, difficulty: {} }));
+    const refused = await setup({ store: openFocusStore(file) });
+    try {
+      assert.equal((await refused.api('POST', '/v1/survey', { body: survey() })).status, 500);
+    } finally {
+      await refused.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('survey-results summarizes each cycle and never puts a name next to the honesty answer', () => {
+  const answers = (extra) => ({ ...survey().answers, ...extra });
+  const data = {
+    surveys: {
+      '2026-12-16': {
+        a: { displayName: 'Mia', answers: answers({ honesty: 'rarely', push: 5, fair: 'Fair enough.', change: 'Fewer taps.' }) },
+        b: { displayName: 'Ben', answers: answers({ sessions: '4+', honesty: 'always', push: 2, fair: '', confusing: 'Scores.' }) },
+      },
+      '2026-12-17': { c: { displayName: 'Cy', answers: answers({}) } },
+    },
+  };
+  const text = summarize(data, '2026-12-16');
+  assert.match(text, /Cycle 2026-12-16: 2 responses/);
+  assert.match(text, /Sessions started\n {2}0: 0\n {2}1: 0\n {2}2-3: 1\n {2}4\+: 1/);
+  assert.match(text, /always: 1\n {2}mostly: 0\n {2}sometimes: 0\n {2}rarely: 1/);
+  assert.match(text, /Push \(1 to 5\): 3\.50/);
+  assert.match(text, /Was the scoring fair\? \(1\)\n {2}Mia: Fair enough\./);
+  assert.match(text, /What was confusing\? \(2\)/);
+  assert.match(text, /Ben: Scores\./);
+  assert.ok(!text.includes('Cy:'));
+  assert.ok(!/honesty|always|rarely/i.test(text.split('\n').filter((line) => line.includes('Mia') || line.includes('Ben')).join('\n')));
+  assert.ok(summarize(data).includes('Cycle 2026-12-17: 1 response\n'));
+  assert.equal(summarize({}), 'No survey responses.');
+  assert.match(summarize(data, '2030-01-01'), /0 responses/);
 });

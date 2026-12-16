@@ -181,3 +181,28 @@ export type DayPlan = {
   now?: PlannedBlock;
   next?: PlannedBlock;
 };
+
+export type SurveySessions = '0' | '1' | '2-3' | '4+';
+export type SurveyEstimate = 'much-shorter' | 'bit-short' | 'about-right' | 'bit-long' | 'much-longer';
+export type SurveyHonesty = 'always' | 'mostly' | 'sometimes' | 'rarely';
+
+/** The mock competition's survey answers. Free text is at most 1000 characters and may be empty. */
+export type SurveyAnswers = {
+  sessions: SurveySessions;
+  estimate: SurveyEstimate;
+  fair: string;
+  honesty: SurveyHonesty;
+  /** 1 to 5. */
+  push: 1 | 2 | 3 | 4 | 5;
+  timing: string;
+  confusing: string;
+  change: string;
+};
+
+/** What the phone posts to /v1/survey. */
+export type SurveyBody = {
+  /** The day being reviewed, YYYY-MM-DD. */
+  cycle: string;
+  displayName: string;
+  answers: SurveyAnswers;
+};

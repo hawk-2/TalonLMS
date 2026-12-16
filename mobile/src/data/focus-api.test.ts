@@ -8,10 +8,11 @@ import {
   getLeaderboard,
   parsePlanEvent,
   postSession,
+  postSurvey,
   setCurrentSession,
   type FocusApiConfig,
 } from './focus-api.ts';
-import type { FocusSession, SessionSummary } from './focus-types.ts';
+import type { FocusSession, SessionSummary, SurveyBody } from './focus-types.ts';
 import type { Assignment } from './types.ts';
 
 type Call = { url: string; init: RequestInit };
@@ -337,4 +338,44 @@ test('fetchExtensionUnlocks gives up after a short timeout', async () => {
   const started = Date.now();
   assert.deepEqual(await fetchExtensionUnlocks(config, 's1'), []);
   assert.ok(Date.now() - started < 5000);
+});
+
+const survey: SurveyBody = {
+  cycle: '2026-12-15',
+  displayName: 'Ada',
+  answers: {
+    sessions: '2-3',
+    estimate: 'about-right',
+    fair: 'Yes.',
+    honesty: 'mostly',
+    push: 4,
+    timing: '',
+    confusing: '',
+    change: 'Nothing.',
+  },
+};
+
+test('postSurvey posts the body to /v1/survey with the usual headers', async () => {
+  const { config, calls } = setup(empty());
+  await postSurvey(config, survey);
+  assert.equal(calls[0].url, 'https://talon.example/v1/survey');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.deepEqual(bodyOf(calls[0]), survey);
+  const headers = headersOf(calls[0]);
+  assert.equal(headers.get('authorization'), 'Bearer TEAM');
+  assert.equal(headers.get('x-talon-student'), 'install-1');
+  assert.equal(headers.get('content-type'), 'application/json');
+  assert.ok(calls[0].init.signal instanceof AbortSignal);
+});
+
+test('postSurvey reports the service error, an unreachable service and a bare status', async () => {
+  await assert.rejects(postSurvey(setup(json(400, { error: 'cycle is required' })).config, survey), {
+    message: 'cycle is required',
+  });
+  await assert.rejects(postSurvey(setup(new Response('oops', { status: 502 })).config, survey), {
+    message: "Talon's service answered 502.",
+  });
+  await assert.rejects(postSurvey(setup(new TypeError('offline')).config, survey), {
+    message: 'Talon could not reach its service. Check your connection and try again.',
+  });
 });

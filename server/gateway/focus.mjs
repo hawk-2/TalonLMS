@@ -1,5 +1,5 @@
-// The focus routes: POST /v1/focus/sessions, PUT and GET /v1/focus/current and
-// GET /v1/leaderboard (docs/focus-api.md). POST /v1/difficulty keeps its ratings in the same
+// The focus routes: POST /v1/focus/sessions, PUT and GET /v1/focus/current,
+// GET /v1/leaderboard and POST /v1/survey (docs/focus-api.md). POST /v1/difficulty keeps its ratings in the same
 // store and asks the model through focus-ai.mjs. The gateway's handler has already checked the
 // team code. Each request then names a student with X-Talon-Student, a random ID the phone makes
 // on first launch.
@@ -167,6 +167,43 @@ export function parseSession(value) {
       };
     }),
   };
+}
+
+/** The survey's choice questions and what each may answer. */
+export const SURVEY_CHOICES = {
+  sessions: ['0', '1', '2-3', '4+'],
+  estimate: ['much-shorter', 'bit-short', 'about-right', 'bit-long', 'much-longer'],
+  honesty: ['always', 'mostly', 'sometimes', 'rarely'],
+};
+/** The survey's free-text questions, each up to this many characters and allowed to be empty. */
+export const SURVEY_TEXT = ['fair', 'timing', 'confusing', 'change'];
+export const SURVEY_TEXT_LIMIT = 1000;
+/** One survey response per student per cycle, and no more than this many in a cycle. */
+export const MAX_SURVEYS_PER_CYCLE = 500;
+
+/** Checks a posted survey response. Anything outside the questions and their answers is refused. */
+export function parseSurvey(value) {
+  const bad = () => new BadRequest('The survey was not in the expected form.');
+  if (!isRecord(value) || !isRecord(value.answers) || !isDate(value.cycle)) throw bad();
+  if (Object.keys(value).some((key) => !['cycle', 'displayName', 'answers'].includes(key))) throw bad();
+  if (typeof value.displayName !== 'string' || value.displayName.length > L.name) throw bad();
+  const displayName = clean(value.displayName, L.name);
+  if (!displayName) throw bad();
+  const { answers } = value;
+  const keys = [...Object.keys(SURVEY_CHOICES), ...SURVEY_TEXT, 'push'];
+  if (Object.keys(answers).length !== keys.length || keys.some((key) => !Object.hasOwn(answers, key))) throw bad();
+  const parsed = {};
+  for (const [key, allowed] of Object.entries(SURVEY_CHOICES)) {
+    if (!allowed.includes(answers[key])) throw bad();
+    parsed[key] = answers[key];
+  }
+  if (!Number.isInteger(answers.push) || answers.push < 1 || answers.push > 5) throw bad();
+  parsed.push = answers.push;
+  for (const key of SURVEY_TEXT) {
+    if (typeof answers[key] !== 'string' || answers[key].length > SURVEY_TEXT_LIMIT) throw bad();
+    parsed[key] = clean(answers[key], SURVEY_TEXT_LIMIT);
+  }
+  return { cycle: value.cycle, displayName, answers: parsed };
 }
 
 export function parseAssignment(value) {
@@ -347,8 +384,9 @@ export function calibrate(estimate, totals) {
   return { ...estimate, difficulty, minutes: Math.round(defaultMinutes(difficulty)), calibrated: true, students: m };
 }
 
-const VERSION = 1;
-const empty = () => ({ version: VERSION, students: {}, difficulty: {} });
+// Version 2 added `surveys`. A version 1 file is read as it is, with no surveys, and written as 2.
+const VERSION = 2;
+const empty = () => ({ version: VERSION, students: {}, difficulty: {}, surveys: {} });
 // The file can't grow without bound: the oldest posts and ratings go first.
 export const MAX_POSTS_PER_STUDENT = 500;
 export const MAX_RATINGS = 5000;
@@ -380,10 +418,11 @@ export function openFocusStore(path) {
         return (data = empty());
       }
       const saved = text.trim() ? JSON.parse(text) : empty();
-      if (saved?.version !== VERSION || !isRecord(saved.students) || !isRecord(saved.difficulty)) {
+      if (![1, VERSION].includes(saved?.version) || !isRecord(saved.students) || !isRecord(saved.difficulty)) {
         throw new Error('unknown format');
       }
-      return (data = { ...empty(), ...saved });
+      if (saved.surveys !== undefined && !isRecord(saved.surveys)) throw new Error('unknown format');
+      return (data = { ...empty(), ...saved, version: VERSION });
     })();
     // A failed read is tried again on the next request instead of being kept as the outcome.
     return loading.catch((error) => {
@@ -493,6 +532,20 @@ export function openFocusStore(path) {
       await load();
       return leaderboard(data, { group, date, student: me });
     },
+
+    /** Keeps the student's response for the cycle, replacing an earlier one. 'full' when the cycle has 500 others. */
+    async putSurvey(id, { cycle, displayName, answers }) {
+      await load();
+      let responses = own(data.surveys, cycle);
+      if (!responses) {
+        responses = {};
+        put(data.surveys, cycle, responses);
+      }
+      if (own(responses, id) === undefined && Object.keys(responses).length >= MAX_SURVEYS_PER_CYCLE) return 'full';
+      put(responses, id, { displayName, answers, postedAt: stamp() });
+      await save();
+      return 'saved';
+    },
   };
 }
 
@@ -522,6 +575,12 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
       if (!name) throw new BadRequest('Send a display name.');
       checkPlausible(posted, { now: clock(), dayClockMs: await store.dayClockMs(student, posted.date, posted.id) });
       await store.putSummary(student, { summary: posted, group: groupOf(group), displayName: name });
+      return NO_CONTENT;
+    }
+
+    if (route === '/v1/survey') {
+      const survey = parseSurvey(object(body));
+      if ((await store.putSurvey(student, survey)) === 'full') throw new BadRequest('This survey is full.');
       return NO_CONTENT;
     }
 
