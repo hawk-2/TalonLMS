@@ -108,10 +108,20 @@ test("reads gRPC-Web directly and clears records on disconnect", async ({
   await panel.getByLabel("Google access token").fill("demo");
   await panel.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(panel.getByText("Assignments (0)")).toBeVisible();
-  expect(paths).toHaveLength(5);
   expect(paths[0]).toBe(
     "/fixture/lmspec.academic.v1.AcademicService/ListSections",
   );
+  expect(paths.map((path) => path.split("/").at(-1)).sort()).toEqual([
+    "GetCurrentUser",
+    "ListAnnouncements",
+    "ListAssignments",
+    "ListGrades",
+    "ListMaterials",
+    "ListSections",
+    "ListStudentAssignments",
+    "ListSubmissions",
+    "ListTopics",
+  ]);
   await panel.getByRole("button", { name: "Disconnect" }).click();
   await expect(panel.getByLabel("Google access token")).toHaveValue("");
   await expect(panel.getByText("Assignments (0)")).toHaveCount(0);

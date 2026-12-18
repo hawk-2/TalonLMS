@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { fromBinary, fromJson, toBinary, toJson, type JsonObject } from "@bufbuild/protobuf";
 import { registry } from "../src/corvus-rpc";
 
-test("signs in to Blackbaud with a pasted callback and clears classes on sign-out", async ({ page }) => {
+test("signs in to Blackbaud through the sign-in page and clears classes on sign-out", async ({ page }) => {
   const callback = "https://sts.sky.blackbaud.com/azureadb2c/v2/callback/bbid?state=test&code=once";
   let finishes = 0;
   let snapshots = 0;
@@ -29,6 +29,7 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
       sources: [{ id: "corvus", ok: true, capabilities: { readAssignment: true, readProgress: true, updateProgress: true } }],
       assignments: [{ id: "corvus:1", title: "School assignment", course: "History", status: "open", progress: "not-started", hasStudentAssignment: true, source: "Blackbaud", due: { date: "2026-12-16" } }],
       announcements: [{ id: "corvus:2", course: "History", text: "Lecture: Bring your notes.", postedAt: "2026-12-15T12:00:00Z" }],
+      materials: [{ id: "corvus:3", course: "History", title: "Chapter 1 handout", text: "Causes of the war." }],
     } });
   });
 
@@ -68,12 +69,16 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
   await panel.getByLabel("Talon team code").fill("test-team");
   await panel.getByLabel("Talon team code").press("Enter");
   await expect(panel.getByRole("button", { name: "Open Blackbaud sign-in" })).toBeVisible();
-  await panel.getByLabel("Blackbaud callback URL").fill("https://example.com/");
-  await panel.getByRole("button", { name: "Finish sign-in" }).click();
+  // The sign-in page hands its callback back to Talon over this channel.
+  const sendCallback = (url: string) => page.evaluate((url) => {
+    const channel = new BroadcastChannel("talon-signin");
+    channel.postMessage({ type: "talon:blackbaud-callback", url, attempt: "test-attempt" });
+    channel.close();
+  }, url);
+  await sendCallback("https://example.com/");
   await expect(panel.getByRole("alert")).toContainText("Paste the full Blackbaud callback URL");
   expect(finishes).toBe(0);
-  await panel.getByLabel("Blackbaud callback URL").fill(callback);
-  await panel.getByRole("button", { name: "Finish sign-in" }).click();
+  await sendCallback(callback);
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Refreshing Blackbaud classes…" })).toBeVisible();
   releaseInitial();
@@ -117,6 +122,7 @@ test("signs in to Blackbaud with a pasted callback and clears classes on sign-ou
     }
     const assignment = items.find((item: { kind: string }) => item.kind === "assignment");
     expect(assignment.title).toBe("School assignment");
+    expect(items.find((item: { kind: string }) => item.kind === "material").title).toBe("Chapter 1 handout");
     await route.fulfill({ json: {
       reply: "Assignment summary",
       sources: [{ id: assignment.id }, { id: items.find((item: { kind: string }) => item.kind === "announcement").id }],

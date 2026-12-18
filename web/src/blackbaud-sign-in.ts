@@ -328,6 +328,7 @@ export class BlackbaudSignIn extends LitElement {
     this.records = {
       assignments: snapshot.assignments.filter(({ id }) => id.startsWith("corvus:")),
       announcements: snapshot.announcements.filter(({ id }) => id.startsWith("corvus:")),
+      materials: (snapshot.materials ?? []).filter(({ id }) => id.startsWith("corvus:")),
     };
   }
 

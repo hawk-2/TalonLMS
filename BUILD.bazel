@@ -20,6 +20,8 @@ WEB_INPUTS = BUN_INPUTS + LMSPEC_INPUTS + ["tsconfig.json"] + glob([
     "external/alula/packages/tokens/src/**",
     "external/alula/tsconfig.json",
     "mobile/src/data/**",
+    "server/gateway/map.d.mts",
+    "server/gateway/map.mjs",
     "web/**",
 ], exclude = ["web/dist/**"])
 
@@ -46,6 +48,7 @@ workspace_test(
     srcs = BUN_INPUTS + LMSPEC_INPUTS + glob([
         "server/*.mjs",
         "server/gateway/**",
+        "tools/survey-results.mjs",
     ]),
     tags = ["local", "no-cache"],
 )
