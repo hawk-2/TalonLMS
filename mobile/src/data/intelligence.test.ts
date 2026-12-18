@@ -38,7 +38,7 @@ test('a proposal that clashes with a saved block is not offered', () => {
   ];
   const item = plan(busy)[1];
   assert.equal(item.status, 'conflict');
-  assert.equal(item.problem, 'Overlaps Practice, 5:30–6:30 PM.');
+  assert.equal(item.problem, 'Overlaps Practice, 5:30 to 6:30 pm.');
 });
 
 test('once saved, proposals show as planned', () => {

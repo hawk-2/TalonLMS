@@ -121,7 +121,7 @@ test('hours outside 3 pm to 11 pm count toward the mean only', () => {
 });
 
 test('describes hours as ranges', () => {
-  assert.equal(describeHours([19, 20]), '7–9 pm');
-  assert.equal(describeHours([16, 19]), '4–5 pm and 7–8 pm');
-  assert.equal(describeHours([22]), '10–11 pm');
+  assert.equal(describeHours([19, 20]), '7 to 9 pm');
+  assert.equal(describeHours([16, 19]), '4 to 5 pm and 7 to 8 pm');
+  assert.equal(describeHours([22]), '10 to 11 pm');
 });

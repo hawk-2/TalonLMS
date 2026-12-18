@@ -22,18 +22,18 @@ const today = DEMO_TODAY;
 const byId = (id: string) => assignments.find((a) => a.id === id)!;
 
 test('due labels', () => {
-  assert.equal(dueLabel(byId('lab-report').due, today), 'Today, 11:59 PM');
+  assert.equal(dueLabel(byId('lab-report').due, today), 'Today, 11:59 pm');
   assert.equal(dueLabel(byId('source-analysis').due, today), 'Tue, Dec 15');
   assert.equal(dueLabel(undefined, today), 'No due date');
   assert.equal(dueLabel({ date: today }, today), 'Today');
-  assert.equal(dueLabel({ date: today, time: '00:00' }, today), 'Today, 12:00 AM');
-  assert.equal(dueLabel({ date: today, time: '12:05' }, today), 'Today, 12:05 PM');
+  assert.equal(dueLabel({ date: today, time: '00:00' }, today), 'Today, 12:00 am');
+  assert.equal(dueLabel({ date: today, time: '12:05' }, today), 'Today, 12:05 pm');
 });
 
 test('headings and time ranges', () => {
   assert.equal(dateHeading(today), 'Monday, Dec 14');
-  assert.equal(timeRange('16:00', '16:45'), '4:00–4:45 PM');
-  assert.equal(timeRange('11:30', '12:15'), '11:30 AM–12:15 PM');
+  assert.equal(timeRange('16:00', '16:45'), '4:00 to 4:45 pm');
+  assert.equal(timeRange('11:30', '12:15'), '11:30 am to 12:15 pm');
 });
 
 test('only open work due today or earlier is urgent', () => {

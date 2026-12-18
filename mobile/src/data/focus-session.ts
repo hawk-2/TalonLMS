@@ -1,3 +1,4 @@
+import { nextRound } from './rounds.ts';
 // Pure focus-session logic: no React, no network.
 
 import { sessionFigures, type CompletedPoint } from './focus-formulas.ts';
@@ -181,6 +182,7 @@ export function summarize(session: FocusSession, history: CompletedPoint[] = [])
     assignmentId: session.assignmentId,
     course: session.course,
     date: localDate(session.startedAt),
+    round: nextRound(session.startedAt).id,
     difficulty: session.difficulty,
     ...figures,
     unlockCount: unlocks.length,

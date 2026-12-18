@@ -115,6 +115,7 @@ test('summarize reports the local date, counts unlocks and fills in T̂, T_task 
     assignmentId: 'a1',
     course: 'Chemistry',
     date: '2026-12-15',
+    round: '2026-12-15',
     difficulty: 6,
     // No finished assignments yet, so T̂ is T_default(6) = 5 * 6^1.4.
     t0: Math.round(defaultMinutes(6)),

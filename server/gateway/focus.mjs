@@ -14,6 +14,8 @@ import { dirname } from 'node:path';
 import { BadRequest, keyedLimiter } from './ai.mjs';
 import { defaultMinutes, MINUTES_EXPONENT, MINUTES_SCALE } from './focus-ai.mjs';
 import { FOCUS_ROUTES } from './handler.mjs';
+import { previousDate, roundFinal } from './rounds.mjs';
+import { KINDS, parseFacts } from './report.mjs';
 
 // The deployed gateway ships only server/gateway, so these repeat mobile/src/data. Keep them equal.
 /** Minutes of T0 a student needs in a day to rank (MIN_RANKED_T0 in focus-types.ts). */
@@ -122,7 +124,9 @@ export function parseSummary(value) {
   if (!END_REASONS.has(value.endReason) || !isTime(value.startedAt) || !isTime(value.endedAt) || value.endedAt < value.startedAt) {
     throw bad();
   }
+  if (value.round !== undefined && (!isDate(value.round) || ![value.date, previousDate(value.date)].includes(value.round))) throw bad();
   return {
+    ...(value.round !== undefined ? { round: value.round } : {}),
     id: value.id.trim().slice(0, L.id),
     assignmentId: clean(value.assignmentId, L.assignmentId),
     course: clean(value.course, L.course),
@@ -312,20 +316,31 @@ export function compareRows(a, b) {
  * once their sessions that day add up to `minRankedT0` minutes of T0; a session with no T0 adds
  * nothing. The name comes from the student's latest post in the group.
  */
-export function leaderboard(data, { group, date, student: me, minRankedT0 = MIN_RANKED_T0, rate = rateDay }) {
+export const SUGGESTION_MULTIPLIER = 1.05;
+
+const MAX_ROUNDS_KEPT = 14;
+
+/** Drops all but the newest rounds from a record keyed by round date. */
+function keepNewest(byRound) {
+  for (const round of Object.keys(byRound).sort().slice(0, -MAX_ROUNDS_KEPT)) delete byRound[round];
+}
+
+export function leaderboard(data, { group, date, round, student: me, minRankedT0 = MIN_RANKED_T0, rate = rateDay }) {
   const rows = [];
   for (const [student, who] of Object.entries(data.students)) {
     const inGroup = who.posts.filter((post) => post.group === group);
-    const sessions = inGroup.filter((post) => post.summary.date === date).map((post) => post.summary);
+    const sessions = inGroup.filter((post) => (round ? (post.summary.round ?? post.summary.date) === round : post.summary.date === date)).map((post) => post.summary);
     if (!sessions.length) continue;
     const latest = inGroup.reduce((a, b) => (b.postedAt > a.postedAt ? b : a));
     const t0 = sessions.reduce((sum, session) => sum + (session.t0 ?? 0), 0);
     const qualifies = t0 >= minRankedT0;
     const { rating, focusPercent } = rate(sessions, who.posts.map((post) => post.summary));
+    const bonus = Boolean(round && qualifies && rating !== null && own(who.suggestions ?? {}, round)?.tried);
     rows.push({
       student,
       name: latest.displayName,
-      rating: qualifies ? rating : null,
+      rating: qualifies ? (bonus ? Math.round(rating * SUGGESTION_MULTIPLIER) : rating) : null,
+      ...(bonus ? { bonus: true } : {}),
       focusPercent,
       minutesWorked: sessions.reduce((sum, session) => sum + workedMinutes(session), 0),
       streak: streak(inGroup.map((post) => post.summary.date), date),
@@ -528,9 +543,32 @@ export function openFocusStore(path) {
       await save();
     },
 
-    async leaderboard({ group, date, student: me }) {
+    async leaderboard({ group, date, round, student: me }) {
       await load();
-      return leaderboard(data, { group, date, student: me });
+      return leaderboard(data, { group, date, round, student: me });
+    },
+
+    async putSuggestion(id, value) {
+      await load();
+      const who = student(id);
+      who.suggestions ??= {};
+      put(who.suggestions, value.round, value);
+      keepNewest(who.suggestions);
+      await save();
+    },
+
+    async report(id, round) {
+      await load();
+      return own(own(data.students, id)?.reports ?? {}, round);
+    },
+
+    async setReport(id, round, value) {
+      await load();
+      const who = student(id);
+      who.reports ??= {};
+      put(who.reports, round, value);
+      keepNewest(who.reports);
+      await save();
     },
 
     /** Keeps the student's response for the cycle, replacing an earlier one. 'full' when the cycle has 500 others. */
@@ -557,6 +595,7 @@ export function openFocusStore(path) {
 export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300, windowMs: 10 * 60_000 }), clock = Date.now }) {
   // One model call per assignment while it's being rated.
   const rating = new Map();
+  const reports = new Map();
 
   async function handle(route, { method, query = '', body, student }) {
     if (!FOCUS_ROUTES.get(route).includes(method)) return NOT_ALLOWED;
@@ -617,9 +656,42 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
 
     if (route === '/v1/leaderboard') {
       const params = new URLSearchParams(query);
-      const date = params.get('date');
+      const round = params.get('round');
+      const date = params.get('date') ?? round;
       if (!isDate(date)) throw new BadRequest('Send a date as YYYY-MM-DD.');
+      if (round !== null) {
+        const rawTz = params.get('tz');
+        if (!isDate(round) || rawTz === null || !/^-?\d+$/.test(rawTz) || Number(rawTz) < -840 || Number(rawTz) > 840) throw new BadRequest('Send a round and current timezone offset in minutes.');
+        const board = await store.leaderboard({ group: groupOf(params.get('group')), date, round, student });
+        return { status: 200, body: { ...board, round, final: roundFinal(round, clock(), Number(rawTz)) } };
+      }
       return { status: 200, body: await store.leaderboard({ group: groupOf(params.get('group')), date, student }) };
+    }
+
+    if (route === '/v1/suggestion') {
+      const value = object(body);
+      if (Object.keys(value).length !== 3 || !isDate(value.round) || !KINDS.includes(value.kind) || typeof value.tried !== 'boolean') throw new BadRequest('Invalid suggestion.');
+      await store.putSuggestion(student, value);
+      return NO_CONTENT;
+    }
+
+    if (route === '/v1/report') {
+      const input = object(body);
+      if (Object.keys(input).length !== 2 || !isDate(input.round)) throw new BadRequest('Invalid report.');
+      const facts = parseFacts(input.facts);
+      const cached = await store.report(student, input.round);
+      if (cached) return { status: 200, body: cached };
+      const key = JSON.stringify([student, input.round]);
+      let pending = reports.get(key);
+      if (!pending) {
+        pending = Promise.resolve().then(() => ai?.report?.(facts, { student })).catch(() => undefined).then(async (result) => {
+          const answer = result?.body ?? { win: null, experiment: null, tonight: null, source: 'code' };
+          await store.setReport(student, input.round, answer);
+          return answer;
+        }).finally(() => reports.delete(key));
+        reports.set(key, pending);
+      }
+      return { status: 200, body: await pending };
     }
 
     if (route === '/v1/difficulty') {

@@ -1,9 +1,13 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { Sunrise } from '@/components/scene/sunrise';
+import { HEAVY, FADE } from '@/theme/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionCheck } from '@/components/connection-check';
+import { Sheet } from '@/components/motion/sheet';
 import { TextField } from '@/components/fields';
 import { Text } from '@/components/text';
 import { Button, Card, Divider, Screen, TextLink } from '@/components/ui';
@@ -16,8 +20,14 @@ export default function ConnectScreen() {
   const store = useStore();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const motion = useSharedValue(0);
+  const reduce = useReducedMotion();
+  const [step, setStep] = useState(0);
+  useEffect(() => { motion.set(reduce ? 0 : 32); motion.set(reduce ? withTiming(0, FADE) : withSpring(0, HEAVY)); }, [step, motion, reduce]);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: motion.get() }] }));
   const { usernames, lastUsername } = store;
   const [resetting, setResetting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [selected, setSelected] = useState(lastUsername);
   const [adding, setAdding] = useState(usernames.length === 0);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +41,7 @@ export default function ConnectScreen() {
     if (/\s/.test(name) || name.includes('@')) {
       return setError('Use the part of your school email before the @.');
     }
+    if (needsTeamCode && step === 0) { setError(null); setStep(1); return; }
     const code = needsTeamCode ? team.current.trim() : store.account.teamCode;
     if (!code && store.hosted) return setError('Enter the team code.');
     setError(null);
@@ -44,17 +55,12 @@ export default function ConnectScreen() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <Screen>
-        <Text color="primary" style={styles.wordmark}>
-          talon.
-        </Text>
-        <Text variant="title" accessibilityRole="header">
-          Sign in to Blackbaud
-        </Text>
-        <Text color="textMuted">
-          Choose who is signing in. Talon remembers your username on this phone.
-        </Text>
-
+        <Sunrise />
+        <Text color="primary" style={styles.wordmark}>talon</Text>
+        <Text variant="heading">Homework, with your friends in the air.</Text>
+        <Animated.View style={slide}>
         <Card title={usernames.length ? 'Your usernames' : 'Your school username'}>
+          <View style={step !== 0 && styles.hidden}>
           {usernames.map((name, index) => {
             const on = !adding && name === selected;
             return (
@@ -102,7 +108,8 @@ export default function ConnectScreen() {
               }}
             />
           ) : null}
-          {needsTeamCode ? (
+          </View>
+          {needsTeamCode && step === 1 ? (
             <TextField
               label="Team code"
               hint="Ask whoever set up Talon for your team."
@@ -111,8 +118,10 @@ export default function ConnectScreen() {
               }}
             />
           ) : null}
-          <Button label="Continue to sign-in" onPress={next} />
+          {step === 1 ? <TextLink label="Back" onPress={() => setStep(0)} /> : null}
+          <Button label="Continue" full onPress={next} />
         </Card>
+        </Animated.View>
 
         {error ? (
           <Text color="error" accessibilityRole="alert">
@@ -124,26 +133,38 @@ export default function ConnectScreen() {
           this phone.
         </Text>
         <ConnectionCheck />
-        <TextLink
-          label={resetting ? 'Clearing' : 'Having trouble? Reset Talon on this phone'}
+        <TextLink label="Having trouble? Reset Talon on this phone" onPress={() => setConfirming(true)} />
+      </Screen>
+      <Sheet open={confirming} onClose={() => setConfirming(false)} title="Reset Talon?">
+        <Text color="textMuted">
+          This clears your usernames, sign-in and saved work from this phone. Blackbaud keeps your
+          assignments and grades.
+        </Text>
+        <Button
+          label={resetting ? 'Clearing' : 'Reset'}
+          full
+          disabled={resetting}
           onPress={() => {
             setResetting(true);
             void store.resetAll().finally(() => {
               setResetting(false);
+              setConfirming(false);
               setSelected('');
               setAdding(true);
               setError('Talon was reset. Add your username to start again.');
             });
           }}
         />
-      </Screen>
+        <Button label="Cancel" outline full onPress={() => setConfirming(false)} />
+      </Sheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  wordmark: { fontFamily: fonts.display, fontSize: 24, lineHeight: 32 },
+  hidden: { display: 'none' },
+  wordmark: { fontFamily: fonts.display, fontSize: 36, lineHeight: 44 },
   entry: { gap: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   option: {

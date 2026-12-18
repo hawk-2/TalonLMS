@@ -1,24 +1,33 @@
 import { Text as NativeText, type TextProps } from 'react-native';
 
-import { fonts, type Colors } from '@/theme/tokens';
-import { useColors } from '@/theme/use-colors';
+import { fonts, palette, type Colors } from '@/theme/tokens';
 
+// Display type is Krona One: wide, so it may grow less with large text.
 const variants = {
-  title: { fontFamily: fonts.display, fontSize: 28, lineHeight: 36 },
-  heading: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24 },
-  item: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 21 },
-  body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 21 },
-  label: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
-  subtitle: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19 },
-  meta: { fontFamily: fonts.body, fontSize: 12, lineHeight: 18 },
+  clock: { fontFamily: fonts.display, fontSize: 56, lineHeight: 64, grows: 1.3 },
+  hero: { fontFamily: fonts.display, fontSize: 34, lineHeight: 42, grows: 1.3 },
+  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 34, grows: 1.3 },
+  heading: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26, grows: 1.6 },
+  item: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22, grows: 1.6 },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24, grows: 1.6 },
+  label: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, grows: 1.6 },
+  subtitle: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, grows: 1.6 },
+  meta: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, grows: 1.6 },
 };
 
+type Variant = keyof typeof variants;
 type Props = TextProps & {
-  variant?: keyof typeof variants;
+  variant?: Variant;
   color?: keyof Colors;
 };
 
-export function Text({ variant = 'body', color = 'text', style, ...rest }: Props) {
-  const colors = useColors();
-  return <NativeText {...rest} style={[variants[variant], { color: colors[color] }, style]} />;
+export function Text({ variant = 'body', color = 'text', style, maxFontSizeMultiplier, ...rest }: Props) {
+  const { grows, ...type } = variants[variant];
+  return (
+    <NativeText
+      {...rest}
+      maxFontSizeMultiplier={maxFontSizeMultiplier ?? grows}
+      style={[type, { color: palette.dark[color] }, style]}
+    />
+  );
 }

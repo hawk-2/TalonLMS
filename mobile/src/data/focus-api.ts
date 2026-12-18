@@ -1,3 +1,5 @@
+import type { ReportFacts, ReportReply } from './report.ts';
+import type { Suggestion } from './suggestions.ts';
 // Gateway client for focus sessions, the leaderboard, difficulty and plan events.
 
 import type { Assignment } from './types.ts';
@@ -12,6 +14,7 @@ import type {
   SessionSummary,
   SurveyBody,
 } from './focus-types.ts';
+import { PREVIEW, previewReply } from './preview.ts';
 
 export type FocusApiConfig = {
   gateway: string;
@@ -49,6 +52,8 @@ async function call(
   expectBody = true,
   timeoutMs = TIMEOUT_MS,
 ): Promise<unknown> {
+  // Preview mode never reaches the service: it gets a made-up answer instead.
+  if (PREVIEW) return previewReply(method, path, body);
   const fetchFn = config.fetch ?? globalThis.fetch;
   const controller = new AbortController();
   let timedOut = false;
@@ -166,17 +171,17 @@ function readRow(value: unknown): LeaderboardRow {
   return value as unknown as LeaderboardRow;
 }
 
-export async function getLeaderboard(config: FocusApiConfig, group: string, date: string): Promise<Leaderboard> {
+export async function getLeaderboard(config: FocusApiConfig, group: string, date: string, round?: string): Promise<Leaderboard> {
   const data = await call(
     config,
     'GET',
-    `/v1/leaderboard?group=${encodeURIComponent(group)}&date=${encodeURIComponent(date)}`,
+    `/v1/leaderboard?group=${encodeURIComponent(group)}&date=${encodeURIComponent(date)}${round ? `&round=${encodeURIComponent(round)}&tz=${new Date().getTimezoneOffset()}` : ''}`,
   );
   if (!isObject(data) || !isString(data.group) || !isString(data.date) || !Array.isArray(data.rows)) {
     return unexpected('leaderboard');
   }
   if (typeof data.formulasPending !== 'boolean') return unexpected('leaderboard');
-  return { group: data.group, date: data.date, rows: data.rows.map(readRow), formulasPending: data.formulasPending };
+  return { group: data.group, date: data.date, rows: data.rows.map(readRow), formulasPending: data.formulasPending, ...(isString(data.round) && typeof data.final === 'boolean' ? { round: data.round, final: data.final } : {}) };
 }
 
 export async function estimateDifficulty(config: FocusApiConfig, assignment: Assignment): Promise<DifficultyEstimate> {
@@ -238,4 +243,14 @@ export async function parsePlanEvent(config: FocusApiConfig, text: string, conte
   if (!isObject(data) || !isString(data.explanation)) return unexpected('plan event');
   if (data.event !== null && !isPlanEvent(data.event)) return unexpected('plan event');
   return { event: data.event, explanation: data.explanation };
+}
+
+export async function postReport(config: FocusApiConfig, round: string, facts: ReportFacts): Promise<ReportReply> {
+  const data = await call(config, 'POST', '/v1/report', { round, facts });
+  if (!isObject(data) || ![data.win, data.experiment, data.tonight].every((v) => v === null || isString(v))) return unexpected('report');
+  return data as ReportReply;
+}
+
+export async function postSuggestion(config: FocusApiConfig, round: string, kind: Suggestion['kind'], tried: boolean): Promise<void> {
+  await call(config, 'POST', '/v1/suggestion', { round, kind, tried }, false);
 }

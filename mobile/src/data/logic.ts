@@ -16,7 +16,7 @@ function clock(time: string) {
   const [hours, minutes] = time.split(':').map(Number);
   return {
     text: `${hours % 12 || 12}:${String(minutes).padStart(2, '0')}`,
-    period: hours < 12 ? 'AM' : 'PM',
+    period: hours < 12 ? 'am' : 'pm',
   };
 }
 
@@ -29,7 +29,7 @@ export function timeRange(start: string, end: string) {
   const from = clock(start);
   const to = clock(end);
   const prefix = from.period === to.period ? from.text : `${from.text} ${from.period}`;
-  return `${prefix}–${to.text} ${to.period}`;
+  return `${prefix} to ${to.text} ${to.period}`;
 }
 
 export function dateHeading(date: string) {
@@ -139,3 +139,6 @@ export function newAnnouncements(list: Announcement[], seen: string[]) {
 export function newReturned(list: Assignment[], seen: string[]) {
   return list.filter((a) => a.status === 'returned' && !seen.includes(a.id));
 }
+
+/** 1st, 2nd, 3rd, 11th. */
+export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'}`;

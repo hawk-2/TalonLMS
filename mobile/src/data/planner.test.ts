@@ -34,7 +34,7 @@ test('a free slot has no problem, and touching blocks do not overlap', () => {
 test('overlaps and backwards ranges are reported', () => {
   assert.equal(
     blockProblem({ date: DEMO_TODAY, start: '16:30', end: '17:15' }, initialBlocks, assignments),
-    'Overlaps Lab report: energy transfer, 4:00–4:45 PM.',
+    'Overlaps Lab report: energy transfer, 4:00 to 4:45 pm.',
   );
   assert.equal(
     blockProblem({ date: DEMO_TODAY, start: '17:00', end: '17:00' }, initialBlocks, assignments),

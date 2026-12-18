@@ -9,7 +9,7 @@ import { Button, Card } from '@/components/ui';
 export function AppUpdates() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  if (!Updates.isEnabled) return null;
+
 
   const check = async () => {
     setBusy(true);
@@ -33,14 +33,15 @@ export function AppUpdates() {
   };
 
   return (
-    <Card title="App updates">
+    <Card title="About">
       <Text>Talon {releaseLabel(Constants.expoConfig?.version)}</Text>
-      <Text variant="meta" color="textMuted">
-        {Updates.updateId ? `Update ${Updates.updateId.slice(0, 8)}` : 'No update installed yet'}, runtime{' '}
-        {Updates.runtimeVersion ?? 'unknown'}.
-      </Text>
+      {Updates.updateId ? (
+        <Text variant="meta" color="textMuted">
+          Update {Updates.updateId.slice(0, 8)}, runtime {Updates.runtimeVersion ?? 'unknown'}
+        </Text>
+      ) : null}
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
-      <Button label={busy ? 'Checking' : 'Check for updates'} outline onPress={check} disabled={busy} />
+      {Updates.isEnabled ? <Button label={busy ? 'Checking' : 'Check for updates'} outline onPress={check} disabled={busy} /> : null}
     </Card>
   );
 }

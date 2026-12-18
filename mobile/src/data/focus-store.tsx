@@ -1,3 +1,7 @@
+import { nextRound, lastClosedRound, roundAt } from './rounds';
+import { summarizeNight, nightReport } from './night';
+import { pickSuggestion, checkSuggestion, sentenceFor, type Suggestion } from './suggestions';
+import { reportFacts, fillReport } from './report';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
@@ -20,6 +24,8 @@ import {
   getLeaderboard,
   parsePlanEvent,
   postSession,
+  postReport,
+  postSuggestion,
   postSurvey,
   setCurrentSession,
   type FocusApiConfig,
@@ -35,7 +41,6 @@ import {
 } from './focus-formulas';
 import {
   addUnlock,
-  allowanceUsed,
   endSession,
   mergeExtensionUnlocks,
   pauseSession,
@@ -69,6 +74,7 @@ import {
 import { sortByDue } from './logic';
 import { hourProfile, hourQualityFor } from './focus-hours';
 import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine';
+import { PREVIEW, previewDifficulty, previewSessions } from './preview';
 import { GATEWAY, useStore } from './store';
 import type { Assignment, StudyBlock } from './types';
 
@@ -81,6 +87,9 @@ const MAX_SESSIONS = 200;
 /** Open assignments rated ahead of time, soonest due first. */
 const PREFETCH_LIMIT = 10;
 const CLOCK_MS = 30_000;
+
+type DailyReport = { win: string; experiment: string | null; tonight: string | null; suggestion: Suggestion | null; tried: boolean | null; accepted?: boolean };
+type PendingSuggestion = { round: string; kind: Suggestion['kind']; tried: boolean };
 
 type PendingPost = { summary: SessionSummary; displayName: string; group: string };
 
@@ -105,6 +114,10 @@ type Saved = {
   surveyPending: PendingSurvey[];
   /** The student chose to plan around their calendar. */
   calendar: boolean;
+  reports: Record<string, DailyReport>;
+  suggestionPending: PendingSuggestion[];
+  bedtimeMigrated: boolean;
+  overrides: Record<string, { more: Record<string, number>; bedtime?: string }>;
 };
 
 type Focus = {
@@ -126,6 +139,15 @@ type Focus = {
   /** Finished sessions waiting to be sent to the gateway. */
   unsentCount: number;
   leaderboard: Leaderboard | null;
+  lastBoard: Leaderboard | null;
+  lastBoardLoading: boolean;
+  lastBoardError: string | null;
+  report: DailyReport | null;
+  acceptSuggestion: () => void;
+  bedtime: string;
+  /** The most work Talon plans in one night, in minutes. */
+  nightlyCap: number;
+  setBedtime: (time: string) => void;
   leaderboardLoading: boolean;
   leaderboardError: string | null;
   /** The local score for an ended session, or null when it can't be worked out. */
@@ -216,6 +238,24 @@ function freshSaved(): Saved {
     surveysAnswered: [],
     surveyPending: [],
     calendar: false,
+    reports: {},
+    suggestionPending: [],
+    bedtimeMigrated: true,
+    overrides: {},
+  };
+}
+
+/** The made-up student of preview mode: six nights of work, Alex, and no survey waiting. */
+function previewSaved(assignments: Assignment[]): Saved {
+  const now = Date.now();
+  const sessions = previewSessions(now);
+  const today = localDate(now);
+  return {
+    ...freshSaved(),
+    displayName: 'Alex',
+    sessions,
+    difficulty: previewDifficulty(assignments.filter((a) => a.status === 'open')),
+    surveysAnswered: [...new Set(sessions.map((s) => localDate(s.startedAt)).filter((date) => date < today))],
   };
 }
 
@@ -238,7 +278,7 @@ function restore(text: string | null): Saved {
     currentId,
     planner:
       old.planner && typeof old.planner === 'object'
-        ? { ...old.planner, settings: { ...DEFAULT_PLAN_SETTINGS, ...old.planner.settings } }
+        ? { ...old.planner, settings: { ...DEFAULT_PLAN_SETTINGS, ...old.planner.settings, bedtime: !old.bedtimeMigrated && old.planner.settings?.bedtime === '22:30' ? DEFAULT_PLAN_SETTINGS.bedtime : old.planner.settings?.bedtime ?? DEFAULT_PLAN_SETTINGS.bedtime } }
         : base.planner,
     difficulty: old.difficulty && typeof old.difficulty === 'object' ? old.difficulty : {},
     pending: Array.isArray(old.pending) ? old.pending : [],
@@ -246,6 +286,10 @@ function restore(text: string | null): Saved {
     surveysAnswered: readCycles(old.surveysAnswered),
     surveyPending: readPending(old.surveyPending),
     calendar: old.calendar === true,
+    reports: old.reports && typeof old.reports === 'object' && !Array.isArray(old.reports) ? Object.fromEntries(Object.entries(old.reports).filter(([, r]) => r && typeof r.win === 'string' && (r.tonight === null || typeof r.tonight === 'string'))) : {},
+    suggestionPending: Array.isArray(old.suggestionPending) ? old.suggestionPending.filter((p) => p && /^\d{4}-\d{2}-\d{2}$/.test(p.round) && ['phone-away', 'more-time', 'start-earlier', 'split', 'stop-earlier'].includes(p.kind) && typeof p.tried === 'boolean') : [],
+    bedtimeMigrated: true,
+    overrides: old.overrides && typeof old.overrides === 'object' && !Array.isArray(old.overrides) ? old.overrides : {},
   };
 }
 
@@ -266,16 +310,10 @@ function partStarted(sessions: FocusSession[], assignmentId: string) {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Unlock minutes used on a date, for when the shared function can't answer. */
-function usedOn(sessions: FocusSession[], date: string) {
-  try {
-    return allowanceUsed(sessions, date);
-  } catch {
-    return sessions
-      .flatMap((s) => s.unlocks)
-      .filter((u) => localDate(u.startedAt) === date)
-      .reduce((sum, u) => sum + u.minutes, 0);
-  }
+function usedOn(sessions: FocusSession[], now: number) {
+  const round = nextRound(now);
+  return sessions.filter((s) => s.startedAt >= round.opensAt && s.startedAt < round.closesAt)
+    .flatMap((s) => s.unlocks).reduce((sum, u) => sum + u.minutes, 0);
 }
 
 /** Minutes of a session that count as task time so far (T_task). */
@@ -299,11 +337,13 @@ type PlanInputs = {
   splits: Record<string, number>;
   now: number;
   calendar: CalendarSpan[];
+  override?: { more: Record<string, number>; bedtime?: string };
 };
 
-function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now, calendar }: PlanInputs) {
+function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now, calendar, override }: PlanInputs) {
   try {
     const date = localDate(now);
+    const round = nextRound(now);
     const history = completedPoints(sessions, completedChecker(sessions, assignments));
     const tasks = assignments
       .filter((a) => a.status === 'open')
@@ -311,7 +351,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits,
         const own = sessions.filter((s) => s.assignmentId === a.id);
         const logged = own.reduce((sum, s) => sum + sessionMinutes(s, now), 0);
         const level = difficulty[a.id]?.difficulty ?? DEFAULT_DIFFICULTY;
-        const expected = expectedMinutes(level, history);
+        const expected = expectedMinutes(level, history) + (override?.more?.[a.course] ?? 0);
         const base = { assignmentId: a.id, title: a.title, course: a.course, due: a.due, difficulty: level };
         const count = splits[a.id];
         if (count) {
@@ -327,14 +367,15 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits,
         return [{ ...base, remainingMinutes: Math.max(0, Math.round(expected - logged)) }];
       });
     const workedMinutesToday = Math.round(
-      sessions.filter((s) => localDate(s.startedAt) === date).reduce((sum, s) => sum + sessionMinutes(s, now), 0),
+      sessions.filter((s) => s.startedAt >= round.opensAt && s.startedAt < round.closesAt).reduce((sum, s) => sum + sessionMinutes(s, now), 0),
     );
     const plan = planDay({
       date,
       now: localTime(now),
+      eveningDate: round.id,
       tasks,
-      pinned: blocks.filter((b) => b.date === date),
-      state: planner,
+      pinned: blocks,
+      state: override?.bedtime ? { ...planner, settings: { ...planner.settings, bedtime: override.bedtime } } : planner,
       workedMinutesToday,
       hourQuality: hourQualityFor(hourProfile(sessions)),
       calendar,
@@ -355,6 +396,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null);
+  const [lastBoard, setLastBoard] = useState<Leaderboard | null>(null);
+  const [lastBoardLoading, setLastBoardLoading] = useState(false);
+  const [lastBoardError, setLastBoardError] = useState<string | null>(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
@@ -380,17 +424,19 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then(restore)
-      // Unreadable storage must not keep the app from opening.
-      .catch(freshSaved)
-      .then((next) => {
-        savedRef.current = next;
-        setSaved(next);
-      });
+    // Unreadable storage must not keep the app from opening.
+    const stored: Promise<Saved> = PREVIEW
+      ? Promise.resolve(previewSaved(assignmentsRef.current))
+      : AsyncStorage.getItem(STORAGE_KEY).then(restore).catch(freshSaved);
+    stored.then((next) => {
+      savedRef.current = next;
+      setSaved(next);
+    });
   }, []);
 
   useEffect(() => {
+    // Preview data belongs to this run only.
+    if (PREVIEW) return;
     if (saved) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(() => {});
   }, [saved]);
 
@@ -406,15 +452,15 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const api = configRef.current;
     const current = savedRef.current;
     if (!api || !current) return;
+    const now = Date.now();
+    const round = nextRound(now).id;
+    const last = lastClosedRound(now).id;
     setLeaderboardLoading(true);
-    try {
-      setLeaderboard(await getLeaderboard(api, current.group, localDate(Date.now())));
-      setLeaderboardError(null);
-    } catch (caught) {
-      setLeaderboardError(`The leaderboard couldn't load (${describe(caught)}).`);
-    } finally {
-      setLeaderboardLoading(false);
-    }
+    setLastBoardLoading(true);
+    await Promise.all([
+      getLeaderboard(api, current.group, round, round).then((board) => { setLeaderboard(board); setLeaderboardError(null); }).catch((caught) => setLeaderboardError(`The leaderboard couldn't load (${describe(caught)}).`)).finally(() => setLeaderboardLoading(false)),
+      getLeaderboard(api, current.group, last, last).then((board) => { setLastBoard(board.round === last && board.final ? board : null); setLastBoardError(null); }).catch((caught) => setLastBoardError(`The leaderboard couldn't load (${describe(caught)}).`)).finally(() => setLastBoardLoading(false)),
+    ]);
   }, []);
 
   const flushing = useRef(false);
@@ -685,7 +731,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       const running = snapshot?.sessions.find((s) => s.id === snapshot.currentId && s.endedAt === undefined);
       if (!snapshot || !running) return false;
       const now = Date.now();
-      const left = DAILY_ALLOWANCE_MINUTES - usedOn(snapshot.sessions, localDate(now));
+      const left = DAILY_ALLOWANCE_MINUTES - usedOn(snapshot.sessions, now);
       if (minutes > left) {
         setActionError(`Only ${Math.max(0, left)} minutes of today's allowance are left.`);
         return false;
@@ -800,7 +846,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const clearError = useCallback(() => setActionError(null), []);
 
   const setCalendarWanted = useCallback((on: boolean) => commit(() => ({ calendar: on })), [commit]);
-  const { calendar, setCalendarOn } = useCalendarDay(localDate(clock), saved?.calendar ?? false, setCalendarWanted);
+  const { calendar, setCalendarOn } = useCalendarDay(nextRound(clock).id, saved?.calendar ?? false, setCalendarWanted);
 
   const { plan, error: planError } = useMemo(
     () =>
@@ -814,17 +860,96 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             splits: saved.splits,
             now: clock,
             calendar: calendar.spans,
+            override: saved.overrides[nextRound(clock).id],
           })
         : { plan: null, error: null },
     [saved, assignments, blocks, clock, calendar.spans],
   );
 
+  const roundId = nextRound(clock).id;
+  const closedId = lastClosedRound(clock).id;
+  useEffect(() => { if (loaded) void refreshLeaderboard(); }, [loaded, roundId, closedId, refreshLeaderboard]);
+
+  const reportInFlight = useRef(new Set<string>());
+  useEffect(() => {
+    if (!saved || !config || saved.reports[closedId] || reportInFlight.current.has(closedId)) return;
+    const closed = lastClosedRound(clock);
+    const night = summarizeNight(closed, saved.sessions, clock);
+    if (!night) return;
+    const beforeRound = lastClosedRound(closed.opensAt - 1);
+    const before = summarizeNight(beforeRound, saved.sessions, clock);
+    const prior = saved.reports[beforeRound.id]?.suggestion ?? (PREVIEW && before ? pickSuggestion([before]) : null);
+    const checked = prior ? checkSuggestion(prior, night) : null;
+    const olderRound = lastClosedRound(beforeRound.opensAt - 1);
+    const older = summarizeNight(olderRound, saved.sessions, clock);
+    const history = [night, ...(before ? [{ ...before, suggestion: saved.reports[beforeRound.id]?.suggestion ?? null }] : []), ...(older ? [{ ...older, suggestion: saved.reports[olderRound.id]?.suggestion ?? null }] : [])];
+    const suggestion = pickSuggestion(history);
+    const local = nightReport(night);
+    const report: DailyReport = { win: local.win, experiment: checked ? (checked.tried ? 'You tried the experiment.' : 'The experiment was not tried yet.') : null, tonight: suggestion ? sentenceFor(suggestion) : null, suggestion, tried: checked?.tried ?? null };
+    reportInFlight.current.add(closedId);
+    commit((state) => ({ reports: { ...state.reports, [closedId]: report }, suggestionPending: prior && checked ? [...state.suggestionPending, { round: closedId, kind: prior.kind, tried: checked.tried }] : state.suggestionPending }));
+    const { facts, labels } = reportFacts(night, before, prior);
+    if (facts.suggestion && suggestion) {
+      let label = Object.keys(labels).find((key) => labels[key] === suggestion.course) ?? null;
+      if (!label && suggestion.course && Object.keys(labels).length < 8) {
+        label = `{${String.fromCharCode(65 + Object.keys(labels).length)}}`;
+        labels[label] = suggestion.course;
+      }
+      facts.suggestion = { kind: suggestion.kind, class: label, minutes: suggestion.minutes };
+    } else if (!suggestion) facts.suggestion = null;
+    void postReport(config, closedId, facts).then((reply) => {
+      const filled = fillReport(reply, labels);
+      commit((state) => ({ reports: { ...state.reports, [closedId]: { ...state.reports[closedId], win: filled.win ?? report.win, experiment: filled.experiment ?? report.experiment, tonight: filled.tonight ?? report.tonight } } }));
+    }).catch(() => {});
+  }, [saved, config, closedId, clock, commit]);
+
+  const sendingSuggestion = useRef(false);
+  const flushSuggestions = useCallback(async () => {
+    if (sendingSuggestion.current) return;
+    sendingSuggestion.current = true;
+    try {
+      while (configRef.current && savedRef.current?.suggestionPending.length) {
+        const item = savedRef.current.suggestionPending[0];
+        try { await postSuggestion(configRef.current, item.round, item.kind, item.tried); } catch { break; }
+        commit((state) => ({ suggestionPending: state.suggestionPending.filter((p) => p.round !== item.round) }));
+      }
+    } finally { sendingSuggestion.current = false; }
+  }, [commit]);
+  useEffect(() => {
+    if (!loaded) return;
+    void flushSuggestions();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') void flushSuggestions(); });
+    return () => sub.remove();
+  }, [loaded, saved?.suggestionPending, flushSuggestions]);
+
+  const setBedtime = useCallback((time: string) => {
+    if (!/^(?:2[1-3]:[03]0|0[0-7]:[03]0|08:00)$/.test(time)) return;
+    commit((state) => ({ planner: { ...state.planner, settings: { ...state.planner.settings, bedtime: time } } }));
+  }, [commit]);
+  const acceptSuggestion = useCallback(() => {
+    const state = savedRef.current;
+    const id = lastClosedRound(Date.now()).id;
+    const report = state?.reports[id];
+    if (!state || !report?.suggestion || report.accepted) return;
+    const suggestion = report.suggestion;
+    const round = nextRound(Date.now()).id;
+    const old = state.overrides[round] ?? { more: {} };
+    const override = { ...old, more: { ...old.more } };
+    let splits = state.splits;
+    if (suggestion.kind === 'more-time' && suggestion.course && suggestion.minutes) override.more[suggestion.course] = (override.more[suggestion.course] ?? 0) + suggestion.minutes;
+    if (suggestion.kind === 'stop-earlier') { const m = Math.max(21 * 60, suggestion.before - 20) % 1440; override.bedtime = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+    if (suggestion.kind === 'split') {
+      const task = assignmentsRef.current.filter((a) => a.status === 'open' && a.course === suggestion.course && !state.splits[a.id] && !state.sessions.some((s) => s.assignmentId === a.id)).sort((a, b) => (state.difficulty[b.id]?.minutes ?? 0) - (state.difficulty[a.id]?.minutes ?? 0))[0];
+      if (task) splits = { ...splits, [task.id]: 2 };
+    }
+    commit((current) => ({ reports: { ...current.reports, [id]: { ...report, accepted: true } }, overrides: { ...current.overrides, [round]: override }, splits }));
+  }, [commit]);
+
   if (!saved) return null;
 
   const resultFor = (session: FocusSession) => sessionResult(session, saved.sessions);
-  const today = localDate(clock);
   const todayResults = saved.sessions
-    .filter((s) => s.endedAt !== undefined && localDate(s.startedAt) === today)
+    .filter((s) => s.endedAt !== undefined && roundAt(s.startedAt)?.id === nextRound(clock).id)
     .map(resultFor)
     .filter((r): r is SessionResult => r !== null);
   const ratingToday = dailyRating(todayResults);
@@ -835,7 +960,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     group: saved.group,
     sessions: saved.sessions,
     current,
-    allowanceLeft: Math.max(0, DAILY_ALLOWANCE_MINUTES - usedOn(saved.sessions, localDate(clock))),
+    allowanceLeft: Math.max(0, DAILY_ALLOWANCE_MINUTES - usedOn(saved.sessions, clock)),
     difficulty: saved.difficulty,
     plan,
     planError,
@@ -843,6 +968,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     clearError,
     unsentCount: saved.pending.length,
     leaderboard,
+    lastBoard,
+    lastBoardLoading,
+    lastBoardError,
+    report: saved.reports[lastClosedRound(clock).id] ?? null,
+    acceptSuggestion,
+    bedtime: saved.planner.settings.bedtime,
+    nightlyCap: saved.planner.settings.dailyCapMinutes,
+    setBedtime,
     leaderboardLoading,
     leaderboardError,
     resultFor,
@@ -862,7 +995,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     refreshLeaderboard,
     setDisplayName,
     surveyCycle: pickCycle(saved.sessions, clock).cycle,
-    surveyDue: surveyDue(saved, clock),
+    surveyDue: PREVIEW ? null : surveyDue(saved, clock),
     submitSurvey,
     calendar,
     setCalendarOn,

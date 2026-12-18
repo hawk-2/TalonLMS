@@ -71,6 +71,7 @@ export type SessionSummary = {
   course: string;
   /** Local calendar date the session started on, YYYY-MM-DD. */
   date: string;
+  round?: string;
   difficulty: number;
   /** The scoring t0 in whole minutes (scoringMinutes, divided by the part count for a part). Used for ranking and the rating. */
   t0: number;
@@ -95,6 +96,8 @@ export type LeaderboardRow = {
   streak: number;
   qualifies: boolean;
   isMe?: boolean;
+  /** The rating includes the extra for trying the morning report's suggestion. */
+  bonus?: boolean;
 };
 
 export type Leaderboard = {
@@ -102,6 +105,8 @@ export type Leaderboard = {
   date: string;
   rows: LeaderboardRow[];
   formulasPending: boolean;
+  round?: string;
+  final?: boolean;
 };
 
 export type DifficultyEstimate = {

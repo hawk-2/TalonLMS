@@ -14,7 +14,7 @@ export type CalendarEventLike = {
 };
 
 /** A busy stretch of the day, local HH:MM. */
-export type CalendarSpan = { id: string; title: string; start: string; end: string };
+export type CalendarSpan = { id: string; title: string; start: string; end: string; date?: string };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const hhmm = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;

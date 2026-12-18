@@ -1,5 +1,6 @@
 // Reads the phone's calendars (Apple Calendar on iPhone, which includes any Google or Outlook
 // accounts added there). Events never leave the phone: they only feed the day planner.
+import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
 import { busySpans, dayStart, type CalendarSpan } from './calendar-spans';
@@ -10,11 +11,13 @@ let loaded: CalendarModule | null | undefined;
 
 /**
  * The native calendar module, or null. A build made before calendar support was added has no
- * native side, and loading the module there throws, so the feature hides instead of crashing.
+ * native side. Loading the package there ends the app even inside a try, because the module loader
+ * reports the error as fatal first, so ask for the native parts before loading it.
  */
 function calendarModule(): CalendarModule | null {
   if (loaded !== undefined) return loaded;
   if (Platform.OS === 'web') return (loaded = null);
+  if (!['ExpoCalendar', 'CalendarNext'].every((name) => requireOptionalNativeModule(name))) return (loaded = null);
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     loaded = require('expo-calendar') as CalendarModule;

@@ -168,7 +168,7 @@ test('never plans past bedtime', () => {
   for (const b of plan.blocks) assert.ok(b.end <= '22:30');
   assert.ok(workTotal(plan.blocks) <= 60);
   const late = planDay(input({ now: '23:00', tasks: [task('a', 30)] }));
-  assert.equal(late.blocks.length, 0);
+  assert.equal(workTotal(late.blocks), 30);
 });
 
 test('never runs past midnight when bedtime is late', () => {
@@ -448,4 +448,110 @@ test('calendar events are never planned over, and show on the day', () => {
 test('a calendar event that already ended is left off the day', () => {
   const plan = planDay(input({ now: '18:00', calendar: [{ id: 'e', title: 'Club', start: '15:00', end: '16:00' }] }));
   assert.equal(plan.blocks.filter((b) => b.kind === 'event').length, 0);
+});
+
+test('plans Sunday evening into Monday without crossing midnight', () => {
+  const plan = planDay(input({ date: '2026-12-20', now: '23:30', tasks: [task('a', 70)], state: stateWith({ bedtime: '01:30', dailyCapMinutes: 120 }) }));
+  assert.equal(workTotal(plan.blocks), 70);
+  assert.ok(work(plan.blocks).some((b) => b.date === '2026-12-21'));
+  assert.ok(plan.blocks.every((b) => b.end > b.start));
+  assert.equal(plan.next?.date, '2026-12-21');
+});
+
+test('respects deadlines before and after midnight and the remaining cap', () => {
+  const plan = planDay(input({ now: '23:20', tasks: [task('tonight', 60, { date: DATE }), task('morning', 60, { date: '2026-12-16', time: '00:40' })], state: stateWith({ bedtime: '01:00', dailyCapMinutes: 100 }), workedMinutesToday: 20 }));
+  assert.ok(work(plan.blocks, 'tonight').every((b) => b.date === DATE && b.end <= '23:59'));
+  assert.ok(work(plan.blocks, 'morning').every((b) => b.date === DATE || b.end <= '00:40'));
+  assert.ok(workTotal(plan.blocks) <= 80);
+  assert.ok(plan.atRisk.includes('tonight'));
+});
+
+test('uses the evening date after midnight and avoids next-day pinned, protected and calendar blocks', () => {
+  const date = '2026-12-16';
+  const state = stateWith({ bedtime: '03:00' }, { protectedBlocks: [{ id: 'd', date, start: '00:30', end: '01:30', label: 'Dinner' }] });
+  const plan = planDay(input({ date, eveningDate: DATE, now: '00:30', tasks: [task('a', 30)], state, pinned: [{ id: 'p', date, start: '01:30', end: '02:00' }], calendar: [{ id: 'c', date, title: 'Event', start: '02:00', end: '02:30' }] }));
+  assert.equal(plan.now?.title, 'Dinner');
+  assert.equal(plan.next?.start, '02:30');
+  assert.equal(plan.next?.date, date);
+});
+
+test('a five-minute sliver before the round closes is left empty', () => {
+  const plan = planDay(input({ date: '2026-12-16', eveningDate: DATE, now: '07:55', tasks: [task('a', 30)], state: stateWith({ bedtime: '08:00' }) }));
+  assert.deepEqual(work(plan.blocks), []);
+});
+
+test('a change at 00:30 starts immediately and a late change spans both dates', () => {
+  const state = applyPlanEvent(stateWith({ bedtime: '03:00' }), { type: 'break', minutes: 60, label: 'Dinner' }, { date: '2026-12-16', now: '00:30' });
+  const plan = planDay(input({ date: '2026-12-16', eveningDate: DATE, now: '00:30', tasks: [task('a', 30)], state }));
+  assert.equal(plan.now?.title, 'Dinner');
+  assert.equal(plan.next?.start, '01:30');
+  const crossing = applyPlanEvent(state, { type: 'break', minutes: 60 }, { date: DATE, now: '23:30' });
+  assert.ok(crossing.protectedBlocks.some((b) => b.date === '2026-12-16' && b.start === '00:00' && b.end === '00:30'));
+});
+
+test('hour quality uses the clock hour after midnight', () => {
+  const plan = planDay(input({ now: '23:00', tasks: [{ ...task('easy', 50), difficulty: 1 }, { ...task('hard', 50), difficulty: 9 }], state: stateWith({ bedtime: '02:00' }), hourQuality: { 23: 1, 0: 3, 1: 1 } }));
+  assert.equal(work(plan.blocks, 'hard')[0].date, '2026-12-16');
+});
+
+test('the default bedtime is midnight and a break stays reserved across it', () => {
+  assert.equal(DEFAULT_PLAN_SETTINGS.bedtime, '00:00');
+  const plan = planDay(input({ now: '23:29', tasks: [task('a', 60)], state: stateWith({ bedtime: '01:00', maxBlockMinutes: 30, shortBreakMinutes: 5 }) }));
+  const blocks = work(plan.blocks);
+  assert.equal(blocks[0].end, '23:59');
+  assert.equal(blocks[1].start, '00:04');
+});
+
+test('pins replace only the assignment minutes they cover', () => {
+  const pinned = [{ id: 'essay', assignmentId: 'a', date: DATE, start: '17:00', end: '17:35' }];
+  const plan = planDay(input({ tasks: [task('a', 60), task('b', 25)], pinned }));
+  assert.equal(workTotal(plan.blocks, 'a'), 25);
+  assert.equal(workTotal(plan.blocks, 'b'), 25);
+  assert.ok(plan.blocks.every((block) => block.id !== 'essay'));
+  const finished = planDay(input({ tasks: [task('a', 20, { date: DATE })], pinned }));
+  assert.equal(workTotal(finished.blocks, 'a'), 0);
+  assert.deepEqual(finished.atRisk, []);
+});
+
+test('next morning pins count before midnight, even beyond bedtime, and stop at 8 am', () => {
+  const date = '2026-12-16';
+  const pins = [
+    { id: 'early', assignmentId: 'a', date, start: '01:00', end: '01:25' },
+    { id: 'late', assignmentId: 'a', date, start: '08:00', end: '08:20' },
+    { id: 'previous-evening', assignmentId: 'a', date: DATE, start: '07:00', end: '07:20' },
+  ];
+  const before = planDay(input({ tasks: [task('a', 50)], pinned: pins }));
+  assert.equal(workTotal(before.blocks, 'a'), 25);
+  const after = planDay(input({
+    date,
+    eveningDate: DATE,
+    now: '01:00',
+    state: stateWith({ bedtime: '03:00' }),
+    tasks: [task('a', 50)],
+    pinned: pins,
+  }));
+  assert.equal(workTotal(after.blocks, 'a'), 25);
+  assert.equal(work(after.blocks)[0].start, '01:25');
+});
+
+test('a labeled pin credits its own part before an unlabeled pin', () => {
+  const tasks = splitTask({ assignmentId: 'essay', title: 'Essay', course: 'ENG' }, 120, 3,
+    () => ({ logged: 0, done: false }));
+  const pinned = [
+    { id: 'generic', assignmentId: 'essay', date: DATE, start: '18:00', end: '18:15' },
+    { id: 'part', assignmentId: 'essay', title: 'Essay, part 2 of 3', date: DATE, start: '18:15', end: '18:55' },
+  ];
+  const plan = planDay(input({ tasks, pinned }));
+  assert.deepEqual(work(plan.blocks).map((block) => [block.part?.index, length(block)]), [[1, 25], [3, 40]]);
+  assert.deepEqual(tasks.map((part) => part.remainingMinutes), [40, 40, 40]);
+});
+
+test('counts a pin that ends at midnight without occupying the following date', () => {
+  const state = stateWith({ bedtime: '02:00' });
+  const pinned = [{ id: 'midnight', date: DATE, start: '23:30', end: '00:00', assignmentId: 'a' }];
+  const plan = planDay(input({ now: '23:30', tasks: [task('a', 50)], pinned, state }));
+  const mine = work(plan.blocks, 'a');
+  assert.equal(workTotal(mine), 20);
+  assert.equal(mine[0].date, '2026-12-16');
+  assert.equal(mine[0].start, '00:00');
 });

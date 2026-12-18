@@ -116,7 +116,7 @@ export function hourQualityFor(profile: HourProfile): Record<number, number> | u
 
 const clock12 = (hour: number) => String(hour % 12 || 12);
 
-/** "7–9 pm" for hours 19 and 20; separate runs join with "and". */
+/** "7 to 9 pm" for hours 19 and 20; separate runs join with "and". */
 export function describeHours(hours: number[]): string {
   const sorted = [...new Set(hours)].sort((a, b) => a - b);
   const runs: [number, number][] = [];
@@ -128,7 +128,7 @@ export function describeHours(hours: number[]): string {
   return runs
     .map(([from, to]) => {
       const suffix = to + 1 >= 12 && to + 1 < 24 ? 'pm' : 'am';
-      return `${clock12(from)}–${clock12(to + 1)} ${suffix}`;
+      return `${clock12(from)} to ${clock12(to + 1)} ${suffix}`;
     })
     .join(' and ');
 }

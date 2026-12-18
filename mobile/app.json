@@ -2,11 +2,11 @@
   "expo": {
     "name": "Talon",
     "slug": "talon",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "talon",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "com.hawk2.talon"
     },
@@ -29,7 +29,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#344b80",
+          "backgroundColor": "#0b1428",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }

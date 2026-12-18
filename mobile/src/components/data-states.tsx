@@ -1,78 +1,48 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { oldRecordsSince } from '@/data/refresh';
 import { useStore } from '@/data/store';
 import { space } from '@/theme/tokens';
-import { useColors } from '@/theme/use-colors';
 
+import { SoaringHawk } from './scene/hawk';
 import { Text } from './text';
-import { Button, Card, Screen } from './ui';
+import { Button, Screen } from './ui';
 
-type Area = 'home' | 'classroom' | 'planner' | 'intelligence';
+type Area = 'home' | 'classroom';
 
-const COPY: Record<Area, { loading: string; title: string; detail: string; retry: string }> = {
-  home: {
-    loading: 'Refreshing assignments…',
-    title: 'Your classes could not load',
-    detail: 'Nothing has been read yet, so no work is shown as done or missing. Talon keeps trying.',
-    retry: 'Try again',
-  },
-  classroom: {
-    loading: 'Refreshing assignments…',
-    title: 'Assignments could not load',
-    detail: 'Nothing has been read yet. Do not treat missing records as completed. Talon keeps trying.',
-    retry: 'Retry sync',
-  },
-  planner: {
-    loading: 'Loading study blocks…',
-    title: 'Planner could not load',
-    detail: 'Your schedule is unavailable. No free time is suggested until it can be checked.',
-    retry: 'Retry loading',
-  },
-  intelligence: {
-    loading: 'Checking assignments and study blocks…',
-    title: 'Study plan unavailable',
-    detail: 'The assignments or schedule could not be read. Saved blocks are kept.',
-    retry: 'Try again',
-  },
-};
+const HEADING: Record<Area, string> = { home: 'Tonight', classroom: 'Classes' };
 
 /** Shows the loading or error state for an area in place of its content. */
 export function DataGate({ area, children }: { area: Area; children: ReactNode }) {
   const { status, refresh, signInNeeded } = useStore();
-  const colors = useColors();
+  const { width, height } = useWindowDimensions();
   if (status === 'ready') return children;
-  const copy = COPY[area];
+  const sceneHeight = Math.round(height * 0.36);
   return (
     <Screen>
+      <View style={[styles.scene, { height: sceneHeight }]}>
+        <SoaringHawk size={Math.min(width * 0.56, sceneHeight * 0.74)} />
+      </View>
       {status === 'loading' ? (
-        <Card>
-          <Text variant="item" accessibilityLiveRegion="polite">
-            {copy.loading}
-          </Text>
-          {[0, 1, 2].map((row) => (
-            <View key={row} style={styles.row}>
-              <View style={[styles.bar, styles.long, { backgroundColor: colors.divider }]} />
-              <View style={[styles.bar, styles.short, { backgroundColor: colors.divider }]} />
-            </View>
-          ))}
-        </Card>
+        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading your classes" style={styles.state}>
+          <Text variant="hero">{HEADING[area]}</Text>
+          <Text>Loading your classes…</Text>
+        </View>
+      ) : signInNeeded ? (
+        <View style={styles.state}>
+          <Text variant="hero" accessibilityRole="header">Sign in again</Text>
+          <Text>Your Blackbaud sign-in ran out, so Talon can’t load your classes.</Text>
+          <Button label="Go to Settings" full onPress={() => router.navigate('/settings')} />
+        </View>
       ) : (
-        <Card>
-          <Text variant="heading" color="error" accessibilityRole="header">
-            {copy.title}
-          </Text>
-          <Text color="textMuted">
-            {signInNeeded
-              ? 'Your Blackbaud sign-in ran out. Sign in again from Settings to load your classes.'
-              : copy.detail}
-          </Text>
-          {signInNeeded ? null : <Button label={copy.retry} outline onPress={refresh} />}
-        </Card>
+        <View style={styles.state}>
+          <Text variant="hero" accessibilityRole="header">Can’t load your classes</Text>
+          <Text>Talon hasn’t seen your assignments yet, so check Blackbaud for anything due. It keeps trying on its own.</Text>
+          <Button label="Try again" full onPress={refresh} />
+        </View>
       )}
-      <Button label="Connected sources" outline onPress={() => router.navigate('/settings')} />
     </Screen>
   );
 }
@@ -84,7 +54,7 @@ export function syncLabel(time: string | undefined) {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  });
+  }).replace(/[AP]M/, (period) => period.toLowerCase());
 }
 
 const currentTime = () => Date.now();
@@ -99,7 +69,7 @@ export function StaleNotice() {
   const since = oldRecordsSince(sources, currentTime());
   if (!since) return null;
   return (
-    <Text variant="meta" color="textMuted">
+    <Text variant="meta">
       Last updated {syncLabel(since)}.{' '}
       {signInNeeded ? 'Sign in again in Settings to refresh.' : 'Talon keeps trying.'}
     </Text>
@@ -114,23 +84,21 @@ export function EmptyState({
 }: {
   title: string;
   detail: string;
-  action: string;
-  onPress: () => void;
+  action?: string;
+  onPress?: () => void;
 }) {
   return (
-    <Card>
+    <View style={styles.state}>
       <Text variant="heading" accessibilityRole="header">
         {title}
       </Text>
-      <Text color="textMuted">{detail}</Text>
-      <Button label={action} outline onPress={onPress} />
-    </Card>
+      <Text>{detail}</Text>
+      {action && onPress ? <Button label={action} outline onPress={onPress} /> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.md, paddingVertical: space.sm },
-  bar: { height: 8, borderRadius: 4 },
-  long: { flex: 2 },
-  short: { flex: 1 },
+  state: { gap: space.md },
+  scene: { justifyContent: 'center', alignItems: 'center' },
 });

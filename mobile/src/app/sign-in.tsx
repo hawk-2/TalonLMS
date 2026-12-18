@@ -5,11 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionCheck } from '@/components/connection-check';
 import { canEmbedSignIn, SignInBrowser } from '@/components/sign-in-browser';
+import { Sunrise } from '@/components/scene/sunrise';
 import { Text } from '@/components/text';
 import { Button, Screen } from '@/components/ui';
 import { AccountError, finishSignIn, startSignIn } from '@/data/account';
 import { GATEWAY, useStore } from '@/data/store';
 import { openSignInPopup, showSignIn, waitForCallback } from '@/data/web-sign-in';
+import { space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
 // A browser can't embed Blackbaud's page, so the web build signs in through a popup instead.
@@ -148,19 +150,17 @@ export default function SignInScreen() {
   return (
     <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <Screen>
-        <Text variant="title" accessibilityRole="header">
-          Signing in as {username || 'your account'}
-        </Text>
+        <Sunrise />
+        <Text variant="hero" accessibilityRole="header">{working ? 'Signing in' : 'Sign in'}</Text>
+        {username ? <Text variant="heading">{username}</Text> : null}
         {onWeb ? (
-          <Text color="textMuted">
-            Blackbaud&apos;s sign-in opens in a new window. Finish there and this page continues by itself.
-          </Text>
+          <Text>Blackbaud&apos;s sign-in opens in a new window. Finish there and this page continues by itself.</Text>
         ) : canEmbedSignIn ? null : (
           <Text color="error" accessibilityRole="alert">
             This copy of Talon can&apos;t show the sign-in page. Install the latest version.
           </Text>
         )}
-        {working && (canEmbedSignIn || onWeb) ? <Text color="textMuted">Working. This takes a moment.</Text> : null}
+        {working && (canEmbedSignIn || onWeb) ? <Text>This can take a moment.</Text> : null}
         {error ? (
           <Text color="error" accessibilityRole="alert">
             {error}
@@ -168,13 +168,17 @@ export default function SignInScreen() {
         ) : null}
         <ConnectionCheck attempted={unavailable} />
         {!working && canEmbedSignIn ? (
-          <>
-            <Button label="Try again" onPress={() => void begin()} />
-            <Button label="Choose another username" outline onPress={leave} />
-          </>
+          <View style={styles.actions}>
+            <Button label="Try again" full onPress={() => void begin()} />
+            <Button label="Choose another username" full outline onPress={leave} />
+          </View>
         ) : null}
-        {onWeb && !working ? <Button label="Open Blackbaud sign-in" onPress={beginInPopup} /> : null}
-        {!canEmbedSignIn ? <Button label="Back" outline onPress={leave} /> : null}
+        {!canEmbedSignIn ? (
+          <View style={styles.actions}>
+            {onWeb && !working ? <Button label="Open Blackbaud sign-in" full onPress={beginInPopup} /> : null}
+            <Button label="Choose another username" full outline onPress={leave} />
+          </View>
+        ) : null}
         <Text variant="subtitle" color="textMuted">
           Your sign-in stays on this phone and goes to the Talon service with each refresh. The
           service does not store it or your classes. Talon does not read or store your Google
@@ -187,4 +191,5 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  actions: { gap: space.sm },
 });

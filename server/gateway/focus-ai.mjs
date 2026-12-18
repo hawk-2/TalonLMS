@@ -4,6 +4,7 @@
 // without it.
 
 import { DEFAULT_MODEL, keyedLimiter, MODELS } from './ai.mjs';
+import { parseReportReply } from './report.mjs';
 
 /** Complexity and volume used when the model can't answer: the middle of each 1 to 10 scale. */
 export const FALLBACK_COMPLEXITY = 5;
@@ -288,6 +289,17 @@ export function createFocusAi({
   };
 
   return {
+    async report(facts, { student } = {}) {
+      const fallback = { win: null, experiment: null, tonight: null, source: 'code' };
+      if (!apiKey || !allowed(student)) return reply(200, fallback);
+      const messages = [
+        { role: 'system', content: 'Write a daily report for a high school student using only the supplied facts. Lead with a win, never scold, use plain words, no exclamation marks or generic advice. bestHour is an hour from 0 to 23, so write 20 as 8 pm. Do not invent numbers or labels, and do no arithmetic. Return only JSON with win, experiment and tonight, each a sentence at most 160 characters. experiment must be null when previous is null; tonight must be null when suggestion is null.' },
+        { role: 'user', content: JSON.stringify(facts) },
+      ];
+      const { value } = await attempt('report', messages, 300, (content) => parseReportReply(content, facts));
+      return reply(200, value ? { ...value, source: 'model' } : fallback);
+    },
+
     async difficulty(assignment, { student } = {}) {
       if (!apiKey) return reply(200, fallback(assignment.id));
       if (!allowed(student)) return reply(429, { error: TOO_MANY });

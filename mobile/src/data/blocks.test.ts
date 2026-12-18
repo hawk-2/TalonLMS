@@ -26,7 +26,7 @@ test('keeps usable blocks and drops the rest', () => {
 
 test('card facts read like the rest of the app', () => {
   const card = { id: 'A1', title: 'Lab', course: 'Physics' };
-  assert.equal(cardFacts({ ...card, due: '2026-12-15 23:59', status: 'open', points: 20 }, '2026-12-15'), 'Due Today, 11:59 PM · 20 pts');
+  assert.equal(cardFacts({ ...card, due: '2026-12-15 23:59', status: 'open', points: 20 }, '2026-12-15'), 'Due Today, 11:59 pm · 20 pts');
   assert.equal(cardFacts({ ...card, status: 'submitted' }, '2026-12-15'), 'No due date · Submitted');
   assert.equal(cardFacts({ ...card, due: 'soon' }, '2026-12-15'), 'No due date');
 });

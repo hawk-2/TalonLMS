@@ -4,9 +4,29 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 ### Added
 
+- The phone app has a new look on every page. The sky follows the time of day, your hawk climbs as you focus, and each finished session leaves a feather.
+- Morning results: a replay of last night's work, your place in the flock, a short report and one thing to try tonight. Trying it adds 5% to that night's rating.
+- Planner blocks can be dragged, resized and dropped in from a tray of unplanned work. Talon plans around the blocks you move.
+- The planner can work around events in the phone's calendar. This needs a new install.
+- Vibration on taps and drags. This needs a new install.
 - The mobile app runs in a browser: Blackbaud sign-in opens in a popup through the sign-in proxy page, and a hosted copy can reach the service through its own address (`EXPO_PUBLIC_TALON_GATEWAY=same-origin`).
+
+### Changed
+
+- A competition night runs from 3 pm to 8 am the next day, and from 9 am on weekends.
+- Longer answers from the study helper on the web, with tighter rules for numbers.
+
+### Removed
+
+- Chat on the phone. The website keeps it.
+
+### Fixed
+
+- The app no longer closes on older installs that lack the calendar part.
 
 ## [0.2.2] - 2026-12-16
 
@@ -68,7 +88,8 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.0
 [0.2.2]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.2
 [0.2.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.1
 [0.2.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.0

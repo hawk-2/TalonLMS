@@ -1,3 +1,4 @@
+import { PREVIEW, PREVIEW_STATE, previewSaved } from './preview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
@@ -10,6 +11,7 @@ import {
 } from 'react';
 import { AppState, Platform } from 'react-native';
 
+// Preview mode moves the clock on the web, so it loads before anything reads the time.
 import { HiddenSignInBrowser, canEmbedSignIn } from '@/components/sign-in-browser';
 
 import {
@@ -23,10 +25,7 @@ import {
 import type { Estimates } from './intelligence';
 import { keepCached, proposeBlocks, withProgress, type AssignmentCapabilities, type LoadStatus, type Snapshot, type SourceStatus } from './snapshot';
 import { withoutBlock } from './planner';
-import { openingMessages, type Message } from './chat';
-import { clearChatHistory } from './chat-history-storage';
-import { initialContext, type ChatContext } from './chat-context';
-import type { LiveMessage } from './chat-live';
+import { clearOldChats } from './old-chats';
 import {
   latestSync,
   mayTrySilentSignIn,
@@ -117,6 +116,8 @@ type Store = {
   announcements: Announcement[];
   /** What teachers shared with each class. Empty until the gateway sends any. */
   materials: Material[];
+  /** Every class the student has. Class colors come from this list, so a class looks the same on every page. */
+  courses: string[];
   refresh: () => Promise<void>;
   /** Records a progress change Blackbaud has accepted, and the status that follows from it. */
   setProgress: (id: string, progress: AssignmentProgress) => void;
@@ -138,17 +139,10 @@ type Store = {
   resetAll: () => Promise<void>;
   seen: string[];
   markSeen: (ids: string[]) => void;
-  /** Chat threads by class, kept until the app closes. */
-  chats: Record<string, Message[]>;
-  setChat: (course: string, messages: Message[]) => void;
-  /** Real conversations with the study helper, by class, kept until the app closes. */
-  liveChats: Record<string, LiveMessage[]>;
-  /** Which classes Smart Chat draws on, and what is pinned to the conversation. */
-  chatContext: ChatContext;
-  setChatContext: (context: ChatContext) => void;
-  updateLiveChat: (course: string, change: (messages: LiveMessage[]) => LiveMessage[]) => void;
   blocks: StudyBlock[];
-  addBlock: (block: Omit<StudyBlock, 'id'>) => void;
+  addBlock: (block: Omit<StudyBlock, 'id'>) => string;
+  /** Changes a block. A block that isn't there leaves everything as it is. */
+  updateBlock: (id: string, change: Partial<Omit<StudyBlock, 'id'>>) => void;
   removeBlock: (id: string) => void;
   estimates: Estimates;
   setEstimate: (assignmentId: string, minutes: number) => void;
@@ -164,9 +158,12 @@ const localToday = () => {
 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [saved, setSaved] = useState<Saved | null>(null);
-  const [refreshError, setRefreshError] = useState('');
+  const [saved, setSaved] = useState<Saved | null>(() => (PREVIEW ? previewSaved(Date.now()) : null));
+  const [refreshError, setRefreshError] = useState(
+    PREVIEW_STATE === 'error' || PREVIEW_STATE === 'offline' ? 'Talon can’t reach the school server.' : '',
+  );
   const failed = refreshError !== '';
+  // Preview mode is signed in to nothing: it starts with its records and never asks the service.
   const [account, setAccountState] = useState<Account>({ teamCode: BUILT_IN_TEAM_CODE });
   const accountRef = useRef(account);
   // True when the keychain couldn't be read. Nothing may be written over what wasn't read.
@@ -197,19 +194,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const silentAttempt = useRef<string | null>(null);
   const silentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const [chats, setChats] = useState<Record<string, Message[]>>({ Physics: openingMessages });
-  const [chatContext, setChatContext] = useState<ChatContext>(initialContext);
-  const [liveChats, setLiveChats] = useState<Record<string, LiveMessage[]>>({});
-  const updateLiveChat = useCallback(
-    (course: string, change: (messages: LiveMessage[]) => LiveMessage[]) =>
-      setLiveChats((current) => ({ ...current, [course]: change(current[course] ?? []) })),
-    [],
-  );
-  const setChat = useCallback(
-    (course: string, messages: Message[]) =>
-      setChats((current) => ({ ...current, [course]: messages })),
-    [],
-  );
+  useEffect(() => void clearOldChats(), []);
 
   const applyStoredAccount = useCallback((stored: Account) => {
     const next = { ...stored, teamCode: BUILT_IN_TEAM_CODE || stored.teamCode };
@@ -220,6 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (PREVIEW) return;
     Promise.all([
       AsyncStorage.getItem(STORAGE_KEY),
       loadAccount().then(
@@ -238,6 +224,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applyStoredAccount]);
 
   useEffect(() => {
+    // Preview changes live for this run only.
+    if (PREVIEW) return;
     if (saved) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(() => {});
   }, [saved]);
 
@@ -342,6 +330,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setAccount = useCallback(
     (next: Account) => {
+      // Preview never signs in or out.
+      if (PREVIEW) return;
       const sameSignIn = accountRef.current.blackbaud?.renewal === next.blackbaud?.renewal;
       void commitAccount(next);
       if (sameSignIn) return;
@@ -353,9 +343,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   // A read starts when the phone signs in, and again on each launch that is already signed in.
-  const signedIn = Boolean(account.blackbaud);
+  const signedIn = PREVIEW || Boolean(account.blackbaud);
   useEffect(() => {
-    if (!signedIn) return;
+    if (PREVIEW || !signedIn) return;
     // The request only sets state after it settles.
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
@@ -365,7 +355,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // every 5 min, until one works. Nothing is shown meanwhile. A sign-in that needs the student
   // isn't retried, since asking again with the same renewal can't work.
   useEffect(() => {
-    if (!signedIn || failures === 0 || needsAuth || appState !== 'active') return;
+    if (PREVIEW || !signedIn || failures === 0 || needsAuth || appState !== 'active') return;
     const timer = setTimeout(() => void load(), retryDelay(failures - 1));
     return () => clearTimeout(timer);
   }, [signedIn, failures, needsAuth, appState, load]);
@@ -397,7 +387,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         );
       }
       // Back in the app: read again if the last read failed or was a while ago.
-      if (signedIn && (failures > 0 || Date.now() - lastLoadAt.current > REREAD_AFTER_MS)) {
+      if (!PREVIEW && signedIn && (failures > 0 || Date.now() - lastLoadAt.current > REREAD_AFTER_MS)) {
         void load();
       }
     });
@@ -503,7 +493,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store: Store = {
     // A keychain that can't be read yet (a phone just unlocked) keeps the saved records on screen
     // instead of the sign-in screen; the next read of the keychain brings the session back.
-    onboarded: signedIn || (keychainLocked && Boolean(cache)),
+    onboarded: PREVIEW || signedIn || (keychainLocked && Boolean(cache)),
     mode: 'live',
     today,
     status,
@@ -515,7 +505,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     assignments,
     announcements: data.announcements,
     materials: data.materials ?? [],
+    courses: [...new Set([...assignments, ...data.announcements, ...(data.materials ?? [])].map((item) => item.course))].sort(),
     refresh: async () => {
+      if (PREVIEW) return;
       // With records on screen the old ones stay until the new read lands.
       if (!cache) setRefreshError('');
       await loadAfter();
@@ -541,18 +533,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Signing out drops the Blackbaud sign-in and the cached school records from the device.
       // The team code and the remembered usernames stay.
       setAccount({ teamCode: accountRef.current.teamCode });
-      setLiveChats({});
-      setChatContext(initialContext);
-      void clearChatHistory();
+      void clearOldChats();
       update(() => ({ cache: null, liveBlocks: [], seen: [] }));
     },
     resetAll: async () => {
       setRefreshError('');
       { keychainUnread.current = false; setKeychainLocked(false); }
       resetSession();
-      setLiveChats({});
-      setChatContext(initialContext);
-      await clearChatHistory();
+      await clearOldChats();
       await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
       // Only a code that ships with the app survives; a typed one is dropped.
       setAccount({ teamCode: BUILT_IN_TEAM_CODE });
@@ -560,19 +548,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     seen: saved.seen,
     markSeen,
-    chats,
-    setChat,
-    liveChats,
-    updateLiveChat,
-    chatContext,
-    setChatContext,
     blocks,
-    addBlock: (block) =>
+    addBlock: (block) => {
+      const id = `block-${Date.now()}-${saved.liveBlocks.length}`;
+      update((current) => ({ liveBlocks: [...current.liveBlocks, { ...block, id }] }));
+      return id;
+    },
+    updateBlock: (id, change) =>
       update((current) => ({
-        liveBlocks: [
-          ...current.liveBlocks,
-          { ...block, id: `block-${Date.now()}-${current.liveBlocks.length}` },
-        ],
+        liveBlocks: current.liveBlocks.map((block) => (block.id === id ? { ...block, ...change } : block)),
       })),
     removeBlock: (id) =>
       update((current) => ({ liveBlocks: withoutBlock(current.liveBlocks, id) })),

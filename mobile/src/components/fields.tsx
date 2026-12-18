@@ -5,6 +5,7 @@ import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
 
 import { Text } from './text';
+import { Sheet } from './motion/sheet';
 
 function Label({ children }: { children: string }) {
   return (
@@ -31,7 +32,7 @@ export function SelectField({
   const colors = useColors();
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value)?.label ?? 'Choose one';
-  const box = { backgroundColor: colors.surface, borderColor: colors.outline };
+  const box = { backgroundColor: colors.raised, borderColor: colors.raised };
 
   return (
     <View style={styles.field}>
@@ -45,8 +46,7 @@ export function SelectField({
         style={[styles.box, box, disabled && { opacity: 0.5 }]}>
         <Text>{current}</Text>
       </Pressable>
-      {open && !disabled ? (
-        <View style={[styles.menu, box]}>
+      <Sheet open={open && !disabled} onClose={() => setOpen(false)} title={label}>
           {options.map((o) => (
             <Pressable
               key={o.value}
@@ -57,11 +57,10 @@ export function SelectField({
                 setOpen(false);
               }}
               style={[styles.option, o.value === value && { backgroundColor: colors.selected }]}>
-              <Text color={o.value === value ? 'onSelected' : 'text'}>{o.label}</Text>
+              <Text>{o.label}{o.value === value ? '  ✓' : ''}</Text>
             </Pressable>
           ))}
-        </View>
-      ) : null}
+      </Sheet>
     </View>
   );
 }
@@ -88,19 +87,17 @@ export function TextField({
   resetKey?: number;
 }) {
   const colors = useColors();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Label>{label}</Label>
-      {hint ? (
-        <Text variant="meta" color="textMuted">
-          {hint}
-        </Text>
-      ) : null}
       <TextInput
         key={resetKey}
         accessibilityLabel={label}
         defaultValue={defaultValue}
         onChangeText={onChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
         autoCapitalize="none"
@@ -111,9 +108,10 @@ export function TextField({
           styles.box,
           styles.input,
           multiline && styles.multiline,
-          { backgroundColor: colors.surface, borderColor: colors.outline, color: colors.text },
+          { backgroundColor: colors.raised, borderColor: focused ? colors.primary : colors.raised, color: colors.text },
         ]}
       />
+      {hint ? <Text variant="meta" color="textMuted">{hint}</Text> : null}
     </View>
   );
 }
@@ -130,6 +128,7 @@ export function TimeField({
   invalid?: boolean;
 }) {
   const colors = useColors();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={[styles.field, styles.half]}>
       <Label>{label}</Label>
@@ -140,16 +139,19 @@ export function TimeField({
         autoCapitalize="characters"
         autoCorrect={false}
         maxLength={10}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         style={[
           styles.box,
           styles.input,
           {
-            backgroundColor: colors.surface,
-            borderColor: invalid ? colors.error : colors.outline,
+            backgroundColor: colors.raised,
+            borderColor: invalid ? colors.error : focused ? colors.primary : colors.raised,
             color: colors.text,
           },
         ]}
       />
+      {invalid ? <Text color="error" variant="meta" accessibilityRole="alert">Enter a valid time.</Text> : null}
     </View>
   );
 }
@@ -161,12 +163,12 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: radius.card,
+    borderRadius: radius.control,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
   },
-  input: { fontFamily: fonts.body, fontSize: 14, minWidth: 0 },
+  input: { fontFamily: fonts.body, fontSize: 16, minWidth: 0 },
   multiline: { minHeight: 96, textAlignVertical: 'top' },
-  menu: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
+  menu: { borderWidth: 1, borderRadius: radius.control, overflow: 'hidden' },
   option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md },
 });

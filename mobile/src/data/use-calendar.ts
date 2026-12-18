@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { dayStart } from './calendar-spans';
 import type { CalendarSpan } from './calendar-spans';
 import { askCalendarAccess, calendarAccess, readCalendarDay, type CalendarAccess } from './device-calendar';
 
 // Events change while the app is in the background, so they're read again on return, and
 // every few minutes while it stays open.
+function nextDate(date: string) {
+  const day = dayStart(date);
+  day.setDate(day.getDate() + 1);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+}
+
 const RELOAD_MS = 5 * 60_000;
 
 export type CalendarState = {
@@ -49,10 +56,10 @@ export function useCalendarDay(date: string, wanted: boolean, setWanted: (on: bo
     if (!on) return;
     let live = true;
     const load = () =>
-      void readCalendarDay(date)
-        .then((next) => {
+      void Promise.all([readCalendarDay(date), readCalendarDay(nextDate(date))])
+        .then(([today, tomorrow]) => {
           if (!live) return;
-          setSpans(next);
+          setSpans([...today.map((span) => ({ ...span, date })), ...tomorrow.filter((span) => span.start < '08:00').map((span) => ({ ...span, end: span.end > '08:00' ? '08:00' : span.end, date: nextDate(date) }))]);
           setError(null);
         })
         .catch(() => {

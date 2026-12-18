@@ -17,7 +17,7 @@ import type {
 
 export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   workStart: '15:00',
-  bedtime: '22:30',
+  bedtime: '00:00',
   dailyCapMinutes: 180,
   minBlockMinutes: 25,
   maxBlockMinutes: 50,
@@ -35,6 +35,8 @@ export type PlanInput = {
   date: string;
   /** Local time to plan from, HH:MM. */
   now: string;
+  /** The date the evening started, when planning after midnight. */
+  eveningDate?: string;
   tasks: PlanTask[];
   /** Blocks the student placed by hand. The planner works around them. */
   pinned: StudyBlock[];
@@ -54,18 +56,74 @@ const LAST_MINUTE = 23 * 60 + 59;
 
 type Span = { start: number; end: number };
 
+export function pinnedPart(title: string | undefined) {
+  const match = title?.match(/, part (\d+) of (\d+)$/);
+  return match ? { index: Number(match[1]), count: Number(match[2]) } : undefined;
+}
+
+function subtractPinned(tasks: PlanTask[], pins: StudyBlock[]) {
+  const remaining = tasks.map((task) => ({ ...task }));
+  const byAssignment = new Map<string, PlanTask[]>();
+  for (const task of remaining) {
+    const group = byAssignment.get(task.assignmentId) ?? [];
+    group.push(task);
+    byAssignment.set(task.assignmentId, group);
+  }
+  for (const group of byAssignment.values()) {
+    group.sort((a, b) => (a.part?.index ?? 0) - (b.part?.index ?? 0));
+  }
+
+  // Match labeled parts before applying the remaining credit across the assignment.
+  const credit = new Map<string, number>();
+  for (const pin of pins) {
+    const id = pin.assignmentId;
+    if (!id) continue;
+    const minutes = pinMinutes(pin);
+    const part = pinnedPart(pin.title);
+    const match = part && byAssignment.get(id)?.find((task) =>
+      task.part?.index === part.index && task.part.count === part.count);
+    const used = match ? Math.min(minutes, Math.max(0, match.remainingMinutes)) : 0;
+    if (match) match.remainingMinutes -= used;
+    credit.set(id, (credit.get(id) ?? 0) + minutes - used);
+  }
+  for (const [id, minutes] of credit) {
+    let left = minutes;
+    for (const task of byAssignment.get(id) ?? []) {
+      const used = Math.min(left, Math.max(0, task.remainingMinutes));
+      task.remainingMinutes -= used;
+      left -= used;
+    }
+  }
+  return remaining;
+}
+
 function toMinutes(time: string) {
   return minutesBetween('00:00', time);
 }
 
+function pinMinutes(pin: StudyBlock) {
+  const start = toMinutes(pin.start);
+  const end = toMinutes(pin.end);
+  const boundary = start < 8 * 60 ? 8 * 60 : 1440;
+  return (end < start ? boundary : Math.min(end, boundary)) - start;
+}
+
 function toTime(minutes: number) {
-  const m = Math.max(0, Math.min(minutes, LAST_MINUTE));
+  const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
 function dayNumber(date: string) {
   const [y, m, d] = date.split('-').map(Number);
   return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
+}
+
+function addDays(date: string, days: number) {
+  return new Date((dayNumber(date) + days) * 86_400_000).toISOString().slice(0, 10);
+}
+
+function offset(date: string, evening: string, time: string) {
+  return (dayNumber(date) - dayNumber(evening)) * 1440 + toMinutes(time);
 }
 
 /** Minutes from `now` on `date` until the due moment; a due with no time means 23:59. */
@@ -187,12 +245,13 @@ function place(jobs: Job[], gaps: Span[], options: PlaceOptions): Placement {
       if (!slot) break;
 
       const end = start + length;
+      const blockDate = addDays(date, Math.floor(start / 1440));
       work.push({
-        id: `${task.assignmentId}-${date}-${toTime(start)}`,
+        id: `${task.assignmentId}-${blockDate}-${toTime(start)}`,
         assignmentId: task.assignmentId,
         ...(task.part ? { part: task.part } : {}),
         title: task.title,
-        date,
+        date: blockDate,
         start: toTime(start),
         end: toTime(end),
         kind: 'work',
@@ -204,6 +263,11 @@ function place(jobs: Job[], gaps: Span[], options: PlaceOptions): Placement {
       if (start > slot.start) pieces.push({ start: slot.start, end: start });
       if (held < slot.end) pieces.push({ start: held, end: slot.end });
       gaps.splice(gaps.indexOf(slot), 1, ...pieces);
+      if (end < 1440 && end + gap > 1440) {
+        for (const g of gaps) {
+          if (g.start === 1440) g.start = Math.min(g.end, end + gap);
+        }
+      }
       floors.set(task.assignmentId, end);
       left -= length;
       done += length;
@@ -220,7 +284,7 @@ function qualityOver(byHour: Record<number, number>, fallback: number, start: nu
   for (let t = start; t < end; ) {
     const hour = Math.floor(t / 60);
     const upTo = Math.min(end, (hour + 1) * 60);
-    total += (byHour[hour] ?? fallback) * (upTo - t);
+    total += (byHour[hour % 24] ?? fallback) * (upTo - t);
     t = upTo;
   }
   return end > start ? total / (end - start) : 0;
@@ -254,24 +318,39 @@ export function splitTask(
 }
 
 export function planDay(input: PlanInput): DayPlan {
-  const { date, state } = input;
+  const { state } = input;
+  const date = input.eveningDate ?? input.date;
   const { minBlockMinutes: min, maxBlockMinutes: max, shortBreakMinutes: gap } = state.settings;
-  const now = toMinutes(input.now);
-  const bedtime = Math.min(toMinutes(state.settings.bedtime), LAST_MINUTE);
-  // Nothing is planned before the work window opens, or before now.
+  const now = offset(input.date, date, input.now);
+  // Bedtimes from 00:00 through 08:00 mean the next morning; later times mean this evening.
+  const endTime = toMinutes(state.settings.bedtime);
+  const bedtime = endTime <= 8 * 60 ? 1440 + endTime : endTime;
   const from = Math.max(now, toMinutes(state.settings.workStart ?? DEFAULT_PLAN_SETTINGS.workStart));
   const longest = Math.max(max, 1);
-
-  const protectedToday = state.protectedBlocks.filter((b) => b.date === date);
+  const nextDate = addDays(date, 1);
+  const pins = input.pinned.filter((block) => block.date === date
+    ? toMinutes(block.start) >= 8 * 60
+    : block.date === nextDate && toMinutes(block.start) < 8 * 60);
+  const inWindow = (day: string) => day === date || (bedtime > 1440 && day === nextDate);
+  const spanOf = (b: { date: string; start: string; end: string }) => ({
+    start: offset(b.date, date, b.start), end: offset(b.date, date, b.end),
+  });
+  const protectedToday = state.protectedBlocks.filter((b) => inWindow(b.date));
+  const events = (input.calendar ?? []).map((e) => ({ ...e, date: e.date ?? input.date })).filter((e) => inWindow(e.date));
   const busy: Span[] = [
-    ...input.pinned.filter((b) => b.date === date).map((b) => ({ start: toMinutes(b.start), end: toMinutes(b.end) })),
-    ...protectedToday.map((b) => ({ start: toMinutes(b.start), end: toMinutes(b.end) })),
-    ...(input.calendar ?? []).map((e) => ({ start: toMinutes(e.start), end: toMinutes(e.end) })),
+    ...pins.map((pin) => {
+      const start = offset(pin.date, date, pin.start);
+      return { start, end: start + pinMinutes(pin) };
+    }),
+    ...protectedToday.map(spanOf),
+    ...events.map(spanOf),
+    { start: LAST_MINUTE, end: 1440 },
   ].filter((s) => s.end > s.start);
   const freshGaps = () => freeGaps(from, bedtime, busy);
 
   const skipped = new Set(state.skipped);
-  const open = input.tasks.filter((t) => t.remainingMinutes > 0 && !skipped.has(t.assignmentId));
+  const open = subtractPinned(input.tasks, pins)
+    .filter((t) => t.remainingMinutes > 0 && !skipped.has(t.assignmentId));
   // Parts of one assignment sort together, by part number, on the assignment's total slack.
   const owed = new Map<string, number>();
   for (const t of open) owed.set(t.assignmentId, (owed.get(t.assignmentId) ?? 0) + t.remainingMinutes);
@@ -289,7 +368,8 @@ export function planDay(input: PlanInput): DayPlan {
   // Work for a task due today has to end by its due time.
   const limitOf = (task: PlanTask) => {
     const due = task.due;
-    return due?.date === date ? Math.min(bedtime, due.time ? toMinutes(due.time) : LAST_MINUTE) : bedtime;
+    if (!due || due.date < date) return bedtime;
+    return Math.min(bedtime, offset(due.date, date, due.time ?? '23:59'));
   };
 
   // The first pass fills the day in due order and fixes how much of each task fits under the cap.
@@ -326,7 +406,7 @@ export function planDay(input: PlanInput): DayPlan {
     // Reordering only: the tuned day must start no later and end no later than the first plan, so the
     // student is never left idle now while hard work waits for a better hour.
     const span = (blocks: PlannedBlock[]) =>
-      blocks.length ? [Math.min(...blocks.map((b) => toMinutes(b.start))), Math.max(...blocks.map((b) => toMinutes(b.end)))] : [0, 0];
+      blocks.length ? [Math.min(...blocks.map((b) => offset(b.date, date, b.start))), Math.max(...blocks.map((b) => offset(b.date, date, b.end)))] : [0, 0];
     const [baseStart, baseEnd] = span(result.work);
     const [tunedStart, tunedEnd] = span(tuned.work);
     const packed = tunedStart <= baseStart && tunedEnd <= baseEnd;
@@ -336,40 +416,40 @@ export function planDay(input: PlanInput): DayPlan {
   const atRisk: string[] = [];
   for (const job of jobs) {
     const due = job.task.due;
-    const dueToday = due?.date === date;
-    const late = Boolean(due && (due.date < date || (dueToday && (result.placed.get(job) ?? 0) < job.total)));
+    const dueInWindow = due && offset(due.date, date, due.time ?? '23:59') <= bedtime;
+    const late = Boolean(due && (due.date < date || (dueInWindow && (result.placed.get(job) ?? 0) < job.total)));
     if (late && !atRisk.includes(job.task.assignmentId)) atRisk.push(job.task.assignmentId);
   }
 
   const { work, breaks } = result;
   // A break only shows when another block follows it straight away.
-  const starts = new Set(work.map((b) => toMinutes(b.start)));
+  const starts = new Set(work.map((b) => offset(b.date, date, b.start)));
   const breakBlocks: PlannedBlock[] = breaks
-    .filter((b) => starts.has(b.end))
+    .filter((b) => starts.has(b.end) && Math.floor(b.start / 1440) === Math.floor(b.end / 1440))
     .map((b) => ({
-      id: `break-${date}-${toTime(b.start)}`,
+      id: `break-${addDays(date, Math.floor(b.start / 1440))}-${toTime(b.start)}`,
       title: 'Break',
-      date,
+      date: addDays(date, Math.floor(b.start / 1440)),
       start: toTime(b.start),
       end: toTime(b.end),
       kind: 'break',
     }));
 
   const protectedBlocks: PlannedBlock[] = protectedToday
-    .filter((b) => toMinutes(b.end) > now && toMinutes(b.end) > toMinutes(b.start))
-    .map((b) => ({ id: b.id, title: b.label, date, start: b.start, end: b.end, kind: 'protected' }));
+    .filter((b) => spanOf(b).end > now && spanOf(b).end > spanOf(b).start)
+    .map((b) => ({ id: b.id, title: b.label, date: b.date, start: b.start, end: b.end, kind: 'protected' }));
 
-  const eventBlocks: PlannedBlock[] = (input.calendar ?? [])
-    .filter((e) => toMinutes(e.end) > now && toMinutes(e.end) > toMinutes(e.start))
-    .map((e) => ({ id: `cal-${e.id}`, title: e.title, date, start: e.start, end: e.end, kind: 'event' }));
+  const eventBlocks: PlannedBlock[] = events
+    .filter((e) => spanOf(e).end > now && spanOf(e).end > spanOf(e).start)
+    .map((e) => ({ id: `cal-${e.id}-${e.date}`, title: e.title, date: e.date, start: e.start, end: e.end, kind: 'event' }));
 
   const blocks = [...work, ...breakBlocks, ...protectedBlocks, ...eventBlocks].sort(
-    (a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id),
+    (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id),
   );
 
-  const current = blocks.find((b) => toMinutes(b.start) <= now && now < toMinutes(b.end));
-  const after = current ? toMinutes(current.end) : now;
-  const next = blocks.find((b) => b.kind === 'work' && toMinutes(b.start) >= after);
+  const current = blocks.find((b) => offset(b.date, date, b.start) <= now && now < offset(b.date, date, b.end));
+  const after = current ? offset(current.date, date, current.end) : now;
+  const next = blocks.find((b) => b.kind === 'work' && offset(b.date, date, b.start) >= after);
 
   return { blocks, atRisk, now: current, next };
 }
@@ -387,13 +467,13 @@ export function applyPlanEvent(state: PlannerState, event: PlanEvent, at: { date
   switch (event.type) {
     case 'break': {
       if (!(event.minutes > 0)) break;
-      addBlock({
-        id: `break-${at.date}-${at.now}`,
-        date: at.date,
-        start: at.now,
-        end: addMinutes(at.now, Math.round(event.minutes)),
-        label: event.label?.trim() || 'Break',
-      });
+      const end = toMinutes(at.now) + Math.round(event.minutes);
+      const label = event.label?.trim() || 'Break';
+      addBlock({ id: `break-${at.date}-${at.now}`, date: at.date, start: at.now, end: addMinutes(at.now, Math.round(event.minutes)), label });
+      if (end > 1440) {
+        const date = addDays(at.date, 1);
+        addBlock({ id: `break-${date}-00:00`, date, start: '00:00', end: toTime(Math.min(end, 1440 + LAST_MINUTE)), label });
+      }
       break;
     }
     case 'protect': {
