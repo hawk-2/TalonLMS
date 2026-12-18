@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppUpdates } from '@/components/app-updates';
 import { ConnectionCheck } from '@/components/connection-check';
+import { CalendarSettings } from '@/components/focus/calendar-settings';
 import { FocusSettings } from '@/components/focus/focus-settings';
 import { ForgetBrowserSession } from '@/components/forget-browser';
 import { syncLabel } from '@/components/data-states';
@@ -111,6 +112,7 @@ export default function SettingsScreen() {
       </Card>
 
       <FocusSettings />
+      <CalendarSettings />
 
       <AppUpdates />
       <Button label="Back to overview" outline onPress={() => router.navigate('/')} />

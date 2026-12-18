@@ -1,6 +1,7 @@
 // Deterministic day planner. The AI never writes the schedule; it only turns
 // chat requests into PlanEvents that applyPlanEvent folds into PlannerState.
 
+import type { CalendarSpan } from './calendar-spans.ts';
 import { addMinutes } from './intelligence.ts';
 import { minutesBetween } from './logic.ts';
 import type { StudyBlock } from './types.ts';
@@ -45,6 +46,8 @@ export type PlanInput = {
    * differ, the hardest work goes into the best ones. Absent or flat: work goes in as early as it fits.
    */
   hourQuality?: Record<number, number>;
+  /** Today's events from the student's calendar, when they turned that on. Never planned over. */
+  calendar?: CalendarSpan[];
 };
 
 const LAST_MINUTE = 23 * 60 + 59;
@@ -263,6 +266,7 @@ export function planDay(input: PlanInput): DayPlan {
   const busy: Span[] = [
     ...input.pinned.filter((b) => b.date === date).map((b) => ({ start: toMinutes(b.start), end: toMinutes(b.end) })),
     ...protectedToday.map((b) => ({ start: toMinutes(b.start), end: toMinutes(b.end) })),
+    ...(input.calendar ?? []).map((e) => ({ start: toMinutes(e.start), end: toMinutes(e.end) })),
   ].filter((s) => s.end > s.start);
   const freshGaps = () => freeGaps(from, bedtime, busy);
 
@@ -355,7 +359,11 @@ export function planDay(input: PlanInput): DayPlan {
     .filter((b) => toMinutes(b.end) > now && toMinutes(b.end) > toMinutes(b.start))
     .map((b) => ({ id: b.id, title: b.label, date, start: b.start, end: b.end, kind: 'protected' }));
 
-  const blocks = [...work, ...breakBlocks, ...protectedBlocks].sort(
+  const eventBlocks: PlannedBlock[] = (input.calendar ?? [])
+    .filter((e) => toMinutes(e.end) > now && toMinutes(e.end) > toMinutes(e.start))
+    .map((e) => ({ id: `cal-${e.id}`, title: e.title, date, start: e.start, end: e.end, kind: 'event' }));
+
+  const blocks = [...work, ...breakBlocks, ...protectedBlocks, ...eventBlocks].sort(
     (a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id),
   );
 

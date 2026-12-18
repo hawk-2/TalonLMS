@@ -152,7 +152,8 @@ export type PlannedBlock = {
   date: string;
   start: string;
   end: string;
-  kind: 'work' | 'break' | 'protected';
+  /** 'event' comes from the student's own calendar; the planner only works around it. */
+  kind: 'work' | 'break' | 'protected' | 'event';
 };
 
 export type PlanSettings = {

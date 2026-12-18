@@ -428,3 +428,24 @@ test('with no hour data the plan equals today\'s', () => {
   assert.deepEqual(planDay(input({ tasks, hourQuality: { 19: 1, 20: 1 } })), plain);
   assert.deepEqual(hours(plain.blocks)[0], '15');
 });
+
+test('calendar events are never planned over, and show on the day', () => {
+  const plan = planDay(
+    input({
+      tasks: [task('a', 120)],
+      calendar: [{ id: 'practice', title: 'Swim practice', start: '15:30', end: '17:00' }],
+    }),
+  );
+  const event = plan.blocks.find((b) => b.kind === 'event');
+  assert.equal(event?.title, 'Swim practice');
+  for (const b of work(plan.blocks)) {
+    assert.ok(b.end <= '15:30' || b.start >= '17:00', `${b.start}-${b.end} runs into practice`);
+  }
+  assert.equal(workTotal(plan.blocks, 'a'), 120);
+  assertNoOverlap(plan.blocks.filter((b) => b.kind !== 'break'));
+});
+
+test('a calendar event that already ended is left off the day', () => {
+  const plan = planDay(input({ now: '18:00', calendar: [{ id: 'e', title: 'Club', start: '15:00', end: '16:00' }] }));
+  assert.equal(plan.blocks.filter((b) => b.kind === 'event').length, 0);
+});

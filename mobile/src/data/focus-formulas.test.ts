@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import {
@@ -312,6 +313,6 @@ test('an assignment split into parts is one completed assignment with the parts 
 });
 
 test('scoring never references the daily allowance', () => {
-  const source = readFileSync(new URL('./focus-formulas.ts', import.meta.url), 'utf8');
+  const source = readFileSync(fileURLToPath(new URL('./focus-formulas.ts', import.meta.url).href), 'utf8');
   assert.equal(/DAILY_ALLOWANCE/.test(source), false);
 });

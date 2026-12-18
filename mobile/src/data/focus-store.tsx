@@ -11,6 +11,9 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 
+import type { CalendarSpan } from './calendar-spans';
+import { useCalendarDay, type CalendarState } from './use-calendar';
+
 import {
   estimateDifficulty,
   fetchExtensionUnlocks,
@@ -100,6 +103,8 @@ type Saved = {
   surveysAnswered: string[];
   /** Surveys the gateway hasn't accepted yet. */
   surveyPending: PendingSurvey[];
+  /** The student chose to plan around their calendar. */
+  calendar: boolean;
 };
 
 type Focus = {
@@ -157,6 +162,10 @@ type Focus = {
   surveyDue: string | null;
   /** Saves the survey as answered and sends it, or keeps it to retry. Resolves true when the gateway took it. */
   submitSurvey: (cycle: string, answers: SurveyAnswers) => Promise<boolean>;
+  /** Planning around the phone's calendar: whether it is on, allowed, and today's events. */
+  calendar: CalendarState;
+  /** Turning it on asks for calendar access first, and stays off if it is refused. */
+  setCalendarOn: (on: boolean) => Promise<void>;
 };
 
 const FocusContext = createContext<Focus | null>(null);
@@ -206,6 +215,7 @@ function freshSaved(): Saved {
     splits: {},
     surveysAnswered: [],
     surveyPending: [],
+    calendar: false,
   };
 }
 
@@ -235,6 +245,7 @@ function restore(text: string | null): Saved {
     splits: validSplits(old.splits),
     surveysAnswered: readCycles(old.surveysAnswered),
     surveyPending: readPending(old.surveyPending),
+    calendar: old.calendar === true,
   };
 }
 
@@ -287,9 +298,10 @@ type PlanInputs = {
   difficulty: Record<string, DifficultyEstimate>;
   splits: Record<string, number>;
   now: number;
+  calendar: CalendarSpan[];
 };
 
-function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now }: PlanInputs) {
+function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now, calendar }: PlanInputs) {
   try {
     const date = localDate(now);
     const history = completedPoints(sessions, completedChecker(sessions, assignments));
@@ -325,6 +337,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits,
       state: planner,
       workedMinutesToday,
       hourQuality: hourQualityFor(hourProfile(sessions)),
+      calendar,
     });
     return { plan, error: null };
   } catch (caught) {
@@ -786,6 +799,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const clearError = useCallback(() => setActionError(null), []);
 
+  const setCalendarWanted = useCallback((on: boolean) => commit(() => ({ calendar: on })), [commit]);
+  const { calendar, setCalendarOn } = useCalendarDay(localDate(clock), saved?.calendar ?? false, setCalendarWanted);
+
   const { plan, error: planError } = useMemo(
     () =>
       saved
@@ -797,9 +813,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             difficulty: saved.difficulty,
             splits: saved.splits,
             now: clock,
+            calendar: calendar.spans,
           })
         : { plan: null, error: null },
-    [saved, assignments, blocks, clock],
+    [saved, assignments, blocks, clock, calendar.spans],
   );
 
   if (!saved) return null;
@@ -847,6 +864,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     surveyCycle: pickCycle(saved.sessions, clock).cycle,
     surveyDue: surveyDue(saved, clock),
     submitSurvey,
+    calendar,
+    setCalendarOn,
   };
 
   return <FocusContext value={value}>{children}</FocusContext>;

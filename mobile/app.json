@@ -34,7 +34,13 @@
           "imageWidth": 200
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Talon reads your calendar so study time isn't planned on top of your plans. Your events stay on this phone."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

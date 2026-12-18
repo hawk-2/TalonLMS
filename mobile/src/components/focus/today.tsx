@@ -19,7 +19,7 @@ type Item = {
   title: string;
   start: string;
   end: string;
-  kind: 'work' | 'break' | 'protected';
+  kind: 'work' | 'break' | 'protected' | 'event';
   assignmentId?: string;
   /** Set on work for one part of a split assignment. */
   part?: SessionPart;
@@ -146,7 +146,7 @@ function NowNext() {
               <Text variant="heading">{titled(now)}</Text>
               <Text variant="subtitle" color="textMuted">
                 {timeRange(now.start, now.end)} · {minutesBetween(now.start, now.end)} min
-                {now.kind === 'break' ? ' break' : now.pinned ? ' · scheduled by you' : ''}
+                {now.kind === 'break' ? ' break' : now.kind === 'event' ? ' · from your calendar' : now.pinned ? ' · scheduled by you' : ''}
               </Text>
               {!current && startable(now) ? <Button label="Start" onPress={() => begin(now)} /> : null}
               {splittable(now) ? <SplitControl assignmentId={now.assignmentId} /> : null}
