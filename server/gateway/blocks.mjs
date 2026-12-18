@@ -6,7 +6,8 @@
 
 const MAX_BLOCKS = 6;
 const L = {
-  text: 700,
+  // Room for a 20-line poem or a full worked example when the student asks for one.
+  text: 2400,
   title: 80,
   note: 120,
   stepTitle: 90,

@@ -136,7 +136,7 @@ test('a direct answer takes one round and returns the cited records', async () =
   assert.deepEqual(body.usage, { rounds: 1, toolCalls: 0, inputTokens: 100, outputTokens: 20 });
   assert.equal(calls[0].init.headers.authorization, 'Bearer KEY');
   assert.equal(calls[0].body.model, 'z-ai/glm-5.3-flash');
-  assert.equal(calls[0].body.max_tokens, 600);
+  assert.equal(calls[0].body.max_tokens, 1600);
   assert.deepEqual(calls[0].body.reasoning, { effort: 'low' });
   assert.deepEqual(calls[0].body.provider, { data_collection: 'deny' });
   assert.equal(calls[0].body.tool_choice, 'auto');

@@ -92,7 +92,7 @@ test('a reply that is not the format becomes one short text block', () => {
   assert.equal(plain.fallback, true);
   assert.equal(plain.blocks.length, 1);
   assert.match(plain.blocks[0].text, /due \*\*Wednesday\*\* \[A1\]\.\n\n- Graph it/);
-  assert.equal(parseBlocks('x'.repeat(5000), workspace).blocks[0].text.length, 700);
+  assert.equal(parseBlocks('x'.repeat(5000), workspace).blocks[0].text.length, 2400);
   assert.deepEqual(parseBlocks('', workspace).blocks, []);
   assert.equal(parseBlocks('{not json}', workspace).fallback, true);
   // JSON with nothing usable is empty, not shown as raw JSON.
