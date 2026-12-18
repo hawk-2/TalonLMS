@@ -40,6 +40,8 @@ case "$mode" in
     desktop)
         mkdir -p web/dist
         cp -R "$frontend/." web/dist/
+        # Bazel outputs are read-only, which would stop the cleanup above from deleting this copy.
+        chmod -R u+w web/dist
         cargo test --locked --manifest-path desktop/crates/talon-store/Cargo.toml
         cargo test --locked --manifest-path desktop/crates/talon-grpc/Cargo.toml
         cargo check --locked --manifest-path desktop/src-tauri/Cargo.toml
