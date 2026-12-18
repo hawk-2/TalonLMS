@@ -17,14 +17,14 @@ import { palette } from '@/theme/tokens';
 
 import { mixHex, seeded } from './sky';
 
-// Two skylines from the generator in mockups/results/flight.html, drawn twice over so they can slide forever.
+// Two skylines from the generator in mockups/results/flight.html, repeated side by side so they can slide forever.
 const WORLD = 2600;
 const BASE = 294;
 const LEVELS = 4;
 
 type Window = [across: number, down: number, on: number, off: number];
-type Building = { x: number; w: number; h: number; top: number; windows: Window[] };
-type Layer = { buildings: Building[]; silhouette: string; speed: number; alpha: number };
+type Building = { x: number; w: number; h: number; windows: Window[] };
+type Layer = { buildings: Building[]; tower?: Building; speed: number; alpha: number };
 
 const rect = (x: number, y: number, w: number, h: number) =>
   `M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}v${h.toFixed(1)}h${(-w).toFixed(1)}z`;
@@ -42,28 +42,24 @@ function generate(near: boolean): Building[] {
         if (random() < 0.5) windows.push([a, b, 960 + random() * 260, 1290 + random() * 260]);
       }
     }
-    out.push({ x, w, h, top: random(), windows });
+    out.push({ x, w, h, windows });
+    random(); // Unused, but it keeps every later building where it was.
     x += w + (random() > 0.8 ? 10 : 0);
   }
   return out;
 }
 
-function outline(buildings: Building[]): string {
+function outline({ buildings, tower }: Layer, copies: number): string {
   let d = '';
-  for (const shift of [0, WORLD]) {
-    for (const b of buildings) {
-      const x = b.x + shift;
-      const y = BASE - b.h;
-      d += rect(x, y, b.w + 0.6, b.h);
-      if (b.top > 0.72) {
-        // A water tower on the roof.
-        const c = x + b.w * 0.5;
-        d += rect(c - 7, y - 19, 14, 12);
-        d += `M${(c - 8).toFixed(1)} ${(y - 19).toFixed(1)}L${c.toFixed(1)} ${(y - 26).toFixed(1)}L${(c + 8).toFixed(1)} ${(y - 19).toFixed(1)}z`;
-        d += rect(c - 6, y - 8, 1.6, 8) + rect(c + 4.4, y - 8, 1.6, 8);
-      } else if (b.top < 0.12) {
-        d += rect(x + b.w * 0.5 - 1, y - 34, 2, 34);
-      }
+  for (let copy = 0; copy < copies; copy++) {
+    const shift = copy * WORLD;
+    for (const b of buildings) d += rect(b.x + shift, BASE - b.h, b.w + 0.6, b.h);
+    if (tower) {
+      const c = tower.x + shift + tower.w * 0.5;
+      const y = BASE - tower.h;
+      d += rect(c - 7, y - 19, 14, 12);
+      d += `M${(c - 8).toFixed(1)} ${(y - 19).toFixed(1)}L${c.toFixed(1)} ${(y - 26).toFixed(1)}L${(c + 8).toFixed(1)} ${(y - 19).toFixed(1)}z`;
+      d += rect(c - 6, y - 8, 1.6, 8) + rect(c + 4.4, y - 8, 1.6, 8);
     }
   }
   return d;
@@ -71,14 +67,19 @@ function outline(buildings: Building[]): string {
 
 const LAYERS: Layer[] = [false, true].map((near) => {
   const buildings = generate(near);
-  return { buildings, silhouette: outline(buildings), speed: near ? 1 : 0.35, alpha: near ? 0.85 : 0.42 };
+  // One water tower in the whole city, on a tall far roof, so even a wide window shows only a few.
+  const tower = near
+    ? undefined
+    : buildings.filter((b) => b.x > 500 && b.x < 1000).reduce((tallest, b) => (b.h > tallest.h ? b : tallest));
+  return { buildings, tower, speed: near ? 1 : 0.35, alpha: near ? 0.85 : 0.42 };
 });
 
 /** Windows are lit for a while after their switch-on time, and go dark again at their switch-off time. */
-function litWindows(buildings: Building[], minute: number): string[] {
+function litWindows(buildings: Building[], minute: number, copies: number): string[] {
   const out: string[] = Array.from({ length: LEVELS }, () => '');
   const time = minute < 480 ? minute + 1440 : minute;
-  for (const shift of [0, WORLD]) {
+  for (let copy = 0; copy < copies; copy++) {
+    const shift = copy * WORLD;
     for (const b of buildings) {
       for (const [a, c, on, off] of b.windows) {
         const k = Math.min(1, (time - on) / 25) * Math.min(1, (off - time) / 40);
@@ -127,6 +128,7 @@ export function City({ minute, offset, width, height }: Props) {
           layer={layer}
           minute={day}
           scale={scale}
+          width={width}
           offset={offset}
           color={colors[i]}
           glow={glow}
@@ -140,28 +142,32 @@ type SkylineProps = {
   layer: Layer;
   minute: number;
   scale: number;
+  width: number;
   offset: SharedValue<number>;
   color: string;
   glow: AnimatedStyle<ViewStyle>;
 };
 
-function Skyline({ layer, minute, scale, offset, color, glow }: SkylineProps) {
-  const windows = useMemo(() => litWindows(layer.buildings, minute), [layer, minute]);
-  // One skyline is drawn twice side by side, so sliding by the length of one never shows an edge.
-  const span = WORLD * 2 * scale;
+function Skyline({ layer, minute, scale, width, offset, color, glow }: SkylineProps) {
+  const one = WORLD * scale;
+  // Enough copies to cover the width after sliding by the length of one, so an edge never shows.
+  const copies = Math.max(2, Math.ceil(width / one) + 1);
+  const span = one * copies;
+  const viewBox = `0 0 ${WORLD * copies} ${BASE}`;
+  const silhouette = useMemo(() => outline(layer, copies), [layer, copies]);
+  const windows = useMemo(() => litWindows(layer.buildings, minute, copies), [layer, minute, copies]);
   const slide = useAnimatedStyle(() => {
     const moved = offset.get() * layer.speed;
-    const one = span / 2;
     return { transform: [{ translateX: -(((moved % one) + one) % one) }] };
   });
 
   return (
     <Animated.View style={[styles.layer, { width: span }, slide]}>
-      <Svg width={span} height={BASE * scale} viewBox={`0 0 ${WORLD * 2} ${BASE}`}>
-        <Path d={layer.silhouette} fill={color} />
+      <Svg width={span} height={BASE * scale} viewBox={viewBox}>
+        <Path d={silhouette} fill={color} />
       </Svg>
       <Animated.View style={[StyleSheet.absoluteFill, glow]} pointerEvents="none">
-        <Svg width={span} height={BASE * scale} viewBox={`0 0 ${WORLD * 2} ${BASE}`}>
+        <Svg width={span} height={BASE * scale} viewBox={viewBox}>
           {windows.map((d, level) =>
             d ? (
               <Path

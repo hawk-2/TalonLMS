@@ -4,6 +4,17 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-18
+
+### Changed
+
+- The city skyline has one water tower instead of one on every few roofs, and no antennas.
+
+### Fixed
+
+- The skyline fills wide browser windows without a gap on the right.
+- Chat on the website gets class materials again.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
@@ -88,7 +99,8 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.1
 [0.3.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.0
 [0.2.2]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.2
 [0.2.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.1
