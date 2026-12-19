@@ -6,7 +6,7 @@ const accounts = JSON.parse(process.env.TALON_ACCOUNTS ?? "[]");
 const provider = providerFromEnv(process.env);
 const origins = (
   process.env.TALON_ORIGINS ??
-  "http://localhost:5173,http://127.0.0.1:5173,http://tauri.localhost,tauri://localhost,https://tauri.localhost"
+  "http://localhost:5173,http://127.0.0.1:5173,http://tauri.localhost,tauri://localhost,https://tauri.localhost,http://localhost:8081"
 ).split(",");
 createTalon({ accounts, provider, read: readWork, origins }).listen(
   8790,
