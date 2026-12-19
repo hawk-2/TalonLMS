@@ -4,6 +4,20 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+### Added
+
+- The gateway can keep class snapshots and planner backups in Postgres, and the leaderboard in Redis.
+- `tools/deploy-web.sh` builds the web app and deploys it.
+
+### Changed
+
+- The website is now the web app, built on Alula, instead of the phone app in a browser. Sign in again there. The focus timer, leaderboard and travel settings are only in the phone app.
+- The leaderboard shows tonight's round only.
+
+### Fixed
+
+- The web app builds from a folder whose path has a space in it.
+
 ## [0.3.2] - 2026-12-18
 
 ### Added

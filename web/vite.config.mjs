@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 
@@ -88,7 +89,7 @@ function signinProxyAssets() {
 
 // Compile shared mobile sources with the web settings, even without Expo installed.
 export default defineConfig(({ mode }) => {
-  const { VITE_TALON_GATEWAY = "https://talon-hawk2.fly.dev" } = loadEnv(mode, new URL(".", import.meta.url).pathname);
+  const { VITE_TALON_GATEWAY = "https://talon-hawk2.fly.dev" } = loadEnv(mode, fileURLToPath(new URL(".", import.meta.url)));
   const proxy = { target: VITE_TALON_GATEWAY, changeOrigin: true };
   return {
     esbuild: {
@@ -98,8 +99,8 @@ export default defineConfig(({ mode }) => {
     build: {
       rollupOptions: {
         input: {
-          main: new URL("./index.html", import.meta.url).pathname,
-          signinProxy: new URL("./signin-proxy/index.html", import.meta.url).pathname,
+          main: fileURLToPath(new URL("./index.html", import.meta.url)),
+          signinProxy: fileURLToPath(new URL("./signin-proxy/index.html", import.meta.url)),
         },
       },
     },

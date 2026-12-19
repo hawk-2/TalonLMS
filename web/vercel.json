@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://talon-hawk2.fly.dev/api/:path*" },
+    { "source": "/(lmspec\\..*)", "destination": "https://talon-hawk2.fly.dev/$1" },
+    { "source": "/((?!signin-proxy/|assets/).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/signin-proxy/(.*)",
+      "headers": [
+        { "key": "service-worker-allowed", "value": "/" },
+        { "key": "cache-control", "value": "no-store" }
+      ]
+    }
+  ]
+}

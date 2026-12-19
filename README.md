@@ -29,6 +29,8 @@ In the **Blackbaud** card on the right in **Settings**, enter your school userna
 
 The web client defaults to the Talon gateway at `https://talon-hawk2.fly.dev`. Vite proxies gateway calls during development. Set `VITE_TALON_GATEWAY` to use another trusted gateway. For a production web build on a separate origin, [configure that origin on the gateway](server/README.md#hosted-corvus-gateway-on-flyio).
 
+Run `tools/deploy-web.sh` to build the web app and deploy it to https://talon-mock.vercel.app. It needs a Vercel login with access to the project. The site forwards gateway calls through its own address ([web/vercel.json](web/vercel.json)), so it doesn't need a gateway origin entry. Set `TALON_VERCEL_PROJECT` and `TALON_VERCEL_SCOPE` to deploy somewhere else.
+
 ## Mobile
 
 [Expo app, direct gRPC and gRPC-Web](mobile/README.md) — run the mobile commands from `mobile/`.
