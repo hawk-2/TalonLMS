@@ -4,6 +4,7 @@
 import type { CalendarSpan } from './calendar-spans.ts';
 import { addMinutes } from './intelligence.ts';
 import { minutesBetween } from './logic.ts';
+import { planTrips, schoolEndFor, type Places, type Trip } from './travel.ts';
 import type { StudyBlock } from './types.ts';
 import type {
   DayPlan,
@@ -50,9 +51,13 @@ export type PlanInput = {
   hourQuality?: Record<number, number>;
   /** Today's events from the student's calendar, when they turned that on. Never planned over. */
   calendar?: CalendarSpan[];
+  /** Home, school and how long trips take. Without it no trips are planned and school doesn't set the start. */
+  places?: Places;
 };
 
 const LAST_MINUTE = 23 * 60 + 59;
+/** Saturdays and Sundays have no school, so work may start at the round's opening time. */
+const WEEKEND_START = '09:00';
 
 type Span = { start: number; end: number };
 
@@ -320,12 +325,13 @@ export function splitTask(
 export function planDay(input: PlanInput): DayPlan {
   const { state } = input;
   const date = input.eveningDate ?? input.date;
+  const weekend = [0, 6].includes(new Date(dayNumber(date) * 86_400_000).getUTCDay());
   const { minBlockMinutes: min, maxBlockMinutes: max, shortBreakMinutes: gap } = state.settings;
   const now = offset(input.date, date, input.now);
   // Bedtimes from 00:00 through 08:00 mean the next morning; later times mean this evening.
   const endTime = toMinutes(state.settings.bedtime);
   const bedtime = endTime <= 8 * 60 ? 1440 + endTime : endTime;
-  const from = Math.max(now, toMinutes(state.settings.workStart ?? DEFAULT_PLAN_SETTINGS.workStart));
+  const from = Math.max(now, weekend ? toMinutes(WEEKEND_START) : toMinutes(state.settings.workStart ?? DEFAULT_PLAN_SETTINGS.workStart));
   const longest = Math.max(max, 1);
   const nextDate = addDays(date, 1);
   const pins = input.pinned.filter((block) => block.date === date
@@ -337,6 +343,11 @@ export function planDay(input: PlanInput): DayPlan {
   });
   const protectedToday = state.protectedBlocks.filter((b) => inWindow(b.date));
   const events = (input.calendar ?? []).map((e) => ({ ...e, date: e.date ?? input.date })).filter((e) => inWindow(e.date));
+  // Trips to and from the day's events. They're busy, and on a school day nothing starts before home.
+  const located = events.filter((e) => e.location).map((e) => ({ id: e.id, start: offset(e.date, date, e.start), end: offset(e.date, date, e.end), location: e.location }));
+  const travel = input.places ? planTrips({ date, schoolEnd: schoolEndFor(date, input.places), places: input.places, events: located }) : null;
+  const trips: Trip[] = travel?.trips ?? [];
+  const dayStart = Math.max(from, travel?.homeBy ?? from);
   const busy: Span[] = [
     ...pins.map((pin) => {
       const start = offset(pin.date, date, pin.start);
@@ -344,9 +355,10 @@ export function planDay(input: PlanInput): DayPlan {
     }),
     ...protectedToday.map(spanOf),
     ...events.map(spanOf),
+    ...trips.map(spanOf),
     { start: LAST_MINUTE, end: 1440 },
   ].filter((s) => s.end > s.start);
-  const freshGaps = () => freeGaps(from, bedtime, busy);
+  const freshGaps = () => freeGaps(dayStart, bedtime, busy);
 
   const skipped = new Set(state.skipped);
   const open = subtractPinned(input.tasks, pins)
@@ -443,7 +455,12 @@ export function planDay(input: PlanInput): DayPlan {
     .filter((e) => spanOf(e).end > now && spanOf(e).end > spanOf(e).start)
     .map((e) => ({ id: `cal-${e.id}-${e.date}`, title: e.title, date: e.date, start: e.start, end: e.end, kind: 'event' }));
 
-  const blocks = [...work, ...breakBlocks, ...protectedBlocks, ...eventBlocks].sort(
+  // Trips are fixed like events, and Tonight lists them the same way.
+  const tripBlocks: PlannedBlock[] = trips
+    .filter((t) => offset(t.date, date, t.end) > now)
+    .map((t) => ({ id: t.id, title: t.title, date: t.date, start: t.start, end: t.end, kind: 'event' }));
+
+  const blocks = [...work, ...breakBlocks, ...protectedBlocks, ...eventBlocks, ...tripBlocks].sort(
     (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id),
   );
 

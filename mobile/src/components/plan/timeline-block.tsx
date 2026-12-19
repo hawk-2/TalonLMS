@@ -80,7 +80,7 @@ export function TimelineBlock(props: BlockProps) {
       exiting={FadeOut.duration(FADE.duration ?? 150)}
       pointerEvents="box-none"
       style={[styles.position, { height: touchTop + height + tail }, placement]}>
-      <View pointerEvents="box-none" style={[styles.visual, { top: touchTop, height }]}>
+      <View pointerEvents="box-none" style={[styles.visual, { top: touchTop + (item.kind === 'event' || item.kind === 'protected' ? 1 : 0), height: item.kind === 'event' || item.kind === 'protected' ? Math.max(0, height - 2) : height }]}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.fromTop, panelStyle]}>
           <BlockPanel item={item} color={color} />
         </Animated.View>
@@ -176,12 +176,9 @@ export function BlockPanel({ item, color, floating = false }: { item: PlanItem; 
         styles.panel,
         {
           backgroundColor: work ? mixHex(colors.surface, color, floating ? 0.4 : item.id ? 0.34 : 0.11) : colors.surface,
-          borderColor: floating || item.id ? color : colors.outline,
-          borderWidth: work ? StyleSheet.hairlineWidth : 0,
-          borderStyle: work && !item.id && !floating ? 'dashed' : 'solid',
         },
       ]}>
-      {!work ? (
+      {!work && !item.id?.startsWith('travel-') ? (
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
           <Defs>
             <Pattern id={id} width="8" height="8" patternUnits="userSpaceOnUse">
@@ -208,7 +205,7 @@ export function BlockWords({ item, color, floating = false }: { item: PlanItem; 
   if (!work) {
     return (
       <View pointerEvents="none" style={styles.fixedWords} accessible accessibilityLabel={itemLabel(item)}>
-        <Text variant="meta" color={item.kind === 'break' ? 'textMuted' : 'text'} numberOfLines={1}>
+        <Text variant="meta" color={item.kind === 'break' || item.id?.startsWith('travel-') ? 'textMuted' : 'text'} numberOfLines={1}>
           {item.title}
         </Text>
       </View>

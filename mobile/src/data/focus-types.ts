@@ -109,7 +109,10 @@ export type Leaderboard = {
   final?: boolean;
 };
 
+export const RATING_VERSION = 2;
+
 export type DifficultyEstimate = {
+  version?: number;
   assignmentId: string;
   /** 1 to 10, one decimal place. */
   difficulty: number;

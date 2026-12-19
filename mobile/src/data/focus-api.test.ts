@@ -165,7 +165,7 @@ test('estimateDifficulty sends only the fields the route reads', async () => {
 });
 
 test('estimateDifficulty accepts a decimal difficulty with complexity and volume', async () => {
-  const reply = { assignmentId: 'a1', difficulty: 6.4, minutes: 61, complexity: 7, volume: 5, reason: 'x', fallback: false };
+  const reply = { assignmentId: 'a1', difficulty: 6.4, minutes: 61, complexity: 7, volume: 5, reason: 'x', fallback: false, version: 2 };
   const { config } = setup(json(200, reply));
   assert.deepEqual(await estimateDifficulty(config, assignment), reply);
 });
@@ -189,7 +189,7 @@ test('estimateDifficulty leaves out instructions and resources that are absent',
 
 test('estimateDifficulty rejects a malformed estimate', async () => {
   const ok = { assignmentId: 'a1', difficulty: 7, minutes: 80, reason: 'x', fallback: false };
-  for (const bad of [{ ...ok, difficulty: 11 }, { ...ok, difficulty: '7' }, { ...ok, fallback: undefined }, { ...ok, reason: 3 }, { ...ok, complexity: 0 }, { ...ok, complexity: 6.5 }, { ...ok, volume: 11 }, { ...ok, volume: '4' }, {}]) {
+  for (const bad of [{ ...ok, difficulty: 11 }, { ...ok, difficulty: '7' }, { ...ok, fallback: undefined }, { ...ok, reason: 3 }, { ...ok, complexity: 0 }, { ...ok, complexity: 6.5 }, { ...ok, volume: 11 }, { ...ok, volume: '4' }, { ...ok, version: '2' }, { ...ok, version: 0 }, {}]) {
     const { config } = setup(json(200, bad));
     await assert.rejects(estimateDifficulty(config, assignment), /unexpected answer/, JSON.stringify(bad));
   }

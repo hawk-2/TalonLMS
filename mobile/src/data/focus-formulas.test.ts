@@ -21,6 +21,8 @@ import {
   fitPersonal,
   formatDifficulty,
   partMinutes,
+  planningMinutes,
+  MIN_PLANNED_MINUTES,
   personalMinutes,
   scaleFocus,
   scoringMinutes,
@@ -315,4 +317,16 @@ test('an assignment split into parts is one completed assignment with the parts 
 test('scoring never references the daily allowance', () => {
   const source = readFileSync(fileURLToPath(new URL('./focus-formulas.ts', import.meta.url).href), 'utf8');
   assert.equal(/DAILY_ALLOWANCE/.test(source), false);
+});
+
+
+test('planning ignores short sessions and rounds without crossing either floor', () => {
+  assert.equal(MIN_PLANNED_MINUTES, 15);
+  assert.equal(planningMinutes(1, []), 15);
+  assert.equal(planningMinutes(5, [{ difficulty: 5, taskMinutes: 4.99 }]), planningMinutes(5, []));
+  const points = Array.from({ length: 100 }, () => ({ difficulty: 10, taskMinutes: 5 }));
+  const result = planningMinutes(10, points);
+  assert.ok(result >= 0.6 * defaultMinutes(10));
+  assert.equal(result % 5, 0);
+  assert.ok(planningMinutes(5, [{ difficulty: 5, taskMinutes: 200 }]) > planningMinutes(5, []));
 });

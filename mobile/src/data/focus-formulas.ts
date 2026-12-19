@@ -21,6 +21,7 @@ export const MIN_BASE = 0.5;
 export const MAX_BASE = 60;
 /** Weight of the default curve in the blend: T̂ = n/(n+PRIOR_WEIGHT)·personal + PRIOR_WEIGHT/(n+PRIOR_WEIGHT)·default. */
 export const PRIOR_WEIGHT = 5;
+export const MIN_PLANNED_MINUTES = 15;
 // Score = T̂·(1 + DIFFICULTY_BONUS·D/D_avg)·scale_focus·clamp(PACE_OFFSET − T_leaderboard/T̂).
 export const DIFFICULTY_BONUS = 0.25;
 export const PACE_OFFSET = 2;
@@ -33,7 +34,7 @@ export const MIN_FOCUS_SCALE = 0.4;
 export const UNLOCK_PENALTY_MINUTES = 2;
 // Anti-sandbagging: the t0 posted for scoring is T_default(D) until the student has
 // SCORING_WARMUP completed assignments. After that it is T̂ clamped to
-// [SCORING_MIN_RATIO, SCORING_MAX_RATIO] × T_default(D). The scheduler keeps the unclamped T̂.
+// [SCORING_MIN_RATIO, SCORING_MAX_RATIO] × T_default(D). Planning uses its own floor.
 export const SCORING_WARMUP = 5;
 export const SCORING_MIN_RATIO = 0.67;
 export const SCORING_MAX_RATIO = 1.5;
@@ -116,6 +117,13 @@ export function expectedMinutes(difficulty: number, points: CompletedPoint[]): n
   const n = completedCount(points);
   const personal = fit.base * Math.pow(difficulty, fit.scaling);
   return (n / (n + PRIOR_WEIGHT)) * personal + (PRIOR_WEIGHT / (n + PRIOR_WEIGHT)) * fallback;
+}
+
+/** Time reserved in the plan, protected from short test sessions. */
+export function planningMinutes(difficulty: number, points: CompletedPoint[]): number {
+  const floor = Math.max(MIN_PLANNED_MINUTES, 0.6 * defaultMinutes(difficulty));
+  const estimate = expectedMinutes(difficulty, points.filter((point) => point.taskMinutes >= 5));
+  return Math.max(Math.ceil(floor / 5) * 5, Math.round(estimate / 5) * 5);
 }
 
 const isUsable = (p: CompletedPoint) => p.difficulty > 0 && p.taskMinutes > 0 && Number.isFinite(p.taskMinutes);

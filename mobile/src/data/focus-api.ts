@@ -205,12 +205,14 @@ export async function estimateDifficulty(config: FocusApiConfig, assignment: Ass
     !isString(data.reason) ||
     typeof data.fallback !== 'boolean' ||
     !isOptionalRating(data.complexity) ||
-    !isOptionalRating(data.volume)
+    !isOptionalRating(data.volume) ||
+    !(data.version === undefined || (isNumber(data.version) && Number.isInteger(data.version) && data.version > 0))
   ) {
     return unexpected('difficulty estimate');
   }
   return {
     assignmentId: data.assignmentId,
+    ...(data.version === undefined ? {} : { version: data.version as number }),
     difficulty: data.difficulty,
     minutes: data.minutes,
     ...(data.complexity === undefined ? {} : { complexity: data.complexity as number }),

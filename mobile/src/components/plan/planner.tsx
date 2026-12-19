@@ -194,7 +194,7 @@ export function Planner({ initialDate, initialAdd, onRouteClose }: Props) {
     <View
       ref={root}
       collapsable={false}
-      style={[styles.page, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + TAB_SPACE }]}>
+      style={[styles.page, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + TAB_SPACE + space.sm }]}>
       <LandGroup>
         <Land order={0} style={styles.header}>
           <View style={styles.heading}>

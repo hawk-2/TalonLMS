@@ -1,7 +1,8 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useNavigation, usePreventRemove } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Land } from '@/components/motion/land';
+import { Sheet } from '@/components/motion/sheet';
 import { Press } from '@/components/motion/press';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -54,7 +55,14 @@ export default function SurveyScreen() {
   const [step, setStep] = useState(0);
   const [back, setBack] = useState(false);
   const [sending, setSending] = useState(false);
+  const navigation = useNavigation();
+  const [pending, setPending] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const [result, setResult] = useState<'sent' | 'queued' | null>(null);
+
+  const answered = Object.values(choices).some((value) => value !== undefined && value !== '');
+  usePreventRemove(answered && !result && !confirmed, ({ data }) => setPending(data.action));
+  useEffect(() => { if (confirmed && pending) navigation.dispatch(pending); }, [confirmed, pending, navigation]);
 
   // The text boxes keep their own text, so typing here never feeds back into them.
   const answers = completeAnswers(choices);
@@ -106,7 +114,7 @@ export default function SurveyScreen() {
             <Land key={step} order={0} from={back ? 'left' : 'right'}>
             {step === 0 ? <Choice label="How many Talon sessions did you do yesterday?" options={SESSIONS} value={choices.sessions} onChange={(sessions) => setChoices({ ...choices, sessions })} /> : null}
             {step === 1 ? <Choice label="How close was Talon's time estimate to how long the work took?" options={ESTIMATE} value={choices.estimate} onChange={(estimate) => setChoices({ ...choices, estimate })} /> : null}
-            {step === 2 ? <Choice label="Did you tap Take 5/10/15 every time you used your phone for something else?" note="This answer is anonymous." options={HONESTY} value={choices.honesty} onChange={(honesty) => setChoices({ ...choices, honesty })} /> : null}
+            {step === 2 ? <Choice label="Did you tap Unlock before using your phone for something else?" note="This answer is anonymous." options={HONESTY} value={choices.honesty} onChange={(honesty) => setChoices({ ...choices, honesty })} /> : null}
             {step === 3 ? <Choice label="How much did the leaderboard push you to keep working?" note="1 is not at all, 5 is a lot." options={PUSH} value={choices.push} onChange={(push) => setChoices({ ...choices, push })} /> : null}
             {step === 4 ? <TextField key="fair" label="Did your score feel fair? Why or why not?" multiline defaultValue={choices.fair} onChange={typed('fair')} /> : null}
             {step === 5 ? <TextField key="timing" label="Did Talon plan your work at times that suited you?" multiline defaultValue={choices.timing} onChange={typed('timing')} /> : null}
@@ -121,6 +129,11 @@ export default function SurveyScreen() {
           </>
         )}
       </Screen>
+      <Sheet open={pending !== null && !confirmed} onClose={() => setPending(null)} title="Leave the survey?">
+        <Text>Your answers won&apos;t be saved.</Text>
+        <Button label="Keep going" full onPress={() => setPending(null)} />
+        <Button label="Leave" outline full onPress={() => setConfirmed(true)} />
+      </Sheet>
     </View>
   );
 }
@@ -158,7 +171,7 @@ function Choice<T extends string | number>({
             <Press
               key={String(o.value)}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              accessibilityState={{ checked: selected }}
               onPress={() => onChange(o.value)}
               style={[
                 styles.option,

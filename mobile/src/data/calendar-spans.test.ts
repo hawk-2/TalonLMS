@@ -48,3 +48,17 @@ test('events running past midnight are clipped to the day, and untitled ones rea
 test('broken dates are skipped instead of throwing', () => {
   assert.deepEqual(busySpans([{ startDate: 'nope', endDate: at('10:00') }, { startDate: at('11:00'), endDate: at('10:00') }], '2026-12-16'), []);
 });
+
+test('a place is carried on the span, and a blank one is left out', () => {
+  const spans = busySpans(
+    [
+      { id: 'a', title: 'Practice', startDate: at('18:00'), endDate: at('20:00'), location: ' Riverside Gym ' },
+      { id: 'b', title: 'Call', startDate: at('20:00'), endDate: at('21:00'), location: '  ' },
+      { id: 'c', title: 'Nothing', startDate: at('21:00'), endDate: at('22:00'), location: null },
+    ],
+    '2026-12-16',
+  );
+  assert.equal(spans[0].location, 'Riverside Gym');
+  assert.equal('location' in spans[1], false);
+  assert.equal('location' in spans[2], false);
+});

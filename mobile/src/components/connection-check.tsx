@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react';
 import { Platform, View } from 'react-native';
 
 import { Text } from '@/components/text';
-import { Button, Card } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { verdict } from '@/data/connection-check';
 import { useConnectionStatus } from '@/data/connection-status';
+import { space } from '@/theme/tokens';
 import { GATEWAY } from '@/data/store';
 
 const host = GATEWAY.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -34,7 +35,7 @@ export function ConnectionCheck({ attempted = false }: { attempted?: boolean }) 
   if (!failed && !attempted) return null;
 
   return (
-    <Card title="Connection check">
+    <View style={{ gap: space.sm }}><Text variant="heading" accessibilityRole="header">Connection check</Text>
       <Text variant="meta" color="textMuted">
         Talon talks to {host}. This tried it, Expo and the internet from the app itself.
       </Text>
@@ -49,6 +50,6 @@ export function ConnectionCheck({ attempted = false }: { attempted?: boolean }) 
         </View>
       ) : null}
       <Button label={running ? 'Checking' : 'Check again'} outline onPress={() => void recheck()} disabled={running} />
-    </Card>
+    </View>
   );
 }

@@ -2,8 +2,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { summarizeNight } from './night.ts';
-import { previewPlanEvent, previewReply, previewSessions } from './preview.ts';
+import { previewCalendar, previewPlanEvent, previewReply, previewSessions, PREVIEW_PLACES } from './preview.ts';
 import { lastClosedRound } from './rounds.ts';
+import { planTrips } from './travel.ts';
+
+test('the preview has a place to get to on school nights, and the trips can be worked out', () => {
+  const monday = new Date(2026, 11, 21).getTime();
+  const event = previewCalendar(monday);
+  assert.equal(event.length, 1);
+  const { trips } = planTrips({
+    date: '2026-12-21',
+    schoolEnd: 15 * 60,
+    places: PREVIEW_PLACES,
+    events: [{ id: event[0].id, start: 17 * 60, end: 18 * 60, location: event[0].location }],
+  });
+  assert.deepEqual(trips.map((trip) => [trip.title, trip.start, trip.end]), [
+    ['Head home', '15:00', '15:30'],
+    ['Go to Riverside Gym', '16:35', '17:00'],
+    ['Head home', '18:00', '18:25'],
+  ]);
+  assert.deepEqual(previewCalendar(new Date(2026, 11, 19).getTime()), []);
+  assert.deepEqual(previewCalendar(new Date(2026, 11, 20).getTime()), []);
+});
 
 test('the last closed preview round has the mockup sessions across the day', () => {
   for (const day of [17, 21]) {

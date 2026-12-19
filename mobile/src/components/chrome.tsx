@@ -19,8 +19,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Press } from './motion/press';
 import { Text } from './text';
-import { FADE, HEAVY } from '@/theme/motion';
-import { fonts, palette, space } from '@/theme/tokens';
+import { FADE, FIRM } from '@/theme/motion';
+import { fonts, palette } from '@/theme/tokens';
 
 /** Pages have no header bar now: the sky is their backdrop. Kept so current screens compile. */
 export function Header() {
@@ -36,7 +36,6 @@ export const TABS = [
   { name: 'settings', label: 'Settings', Icon: Settings2 },
 ] as const;
 
-const INSET = space.sm;
 const SHIFT_PER_TAB = 18;
 
 export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
@@ -44,7 +43,8 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const thumb = useSharedValue(0);
-  const cell = (width - INSET * 2 - 2) / TABS.length;
+  const opacity = useSharedValue(1);
+  const cell = width / TABS.length;
   const index = Math.max(
     0,
     TABS.findIndex(({ name }) => state.routes[state.index]?.name === name),
@@ -54,21 +54,28 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 
   useEffect(() => {
     cancelAnimation(thumb);
-    thumb.set(reduce ? withTiming(index * cell, FADE) : withSpring(index * cell, HEAVY));
-  }, [thumb, index, cell, reduce]);
+    if (reduce) {
+      thumb.set(index * cell);
+      opacity.set(0);
+      opacity.set(withTiming(1, FADE));
+    } else {
+      opacity.set(1);
+      thumb.set(withSpring(index * cell, FIRM));
+    }
+  }, [thumb, opacity, index, cell, reduce]);
 
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: thumb.get() }] }));
+  const slide = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateX: thumb.get() }] }));
 
   return (
     <View
       accessibilityRole="tablist"
-      onLayout={onLayout}
-      style={[styles.dock, { bottom: insets.bottom + space.sm, backgroundColor: palette.dark.surface }]}>
+      style={[styles.dock, { paddingBottom: insets.bottom }]} >
+      <View onLayout={onLayout} style={styles.items}>
       {width > 0 ? (
         <Animated.View
           pointerEvents="none"
-          style={[styles.thumb, { width: cell, backgroundColor: palette.dark.raised }, slide]}
-        />
+          style={[styles.thumb, { width: cell }, slide]}
+        ><View style={styles.indicator} /></Animated.View>
       ) : null}
       {TABS.map(({ name, label, Icon }, i) => {
         const selected = i === index;
@@ -96,6 +103,7 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
           </Press>
         );
       })}
+      </View>
     </View>
   );
 }
@@ -106,19 +114,13 @@ export const tabShift = (name: string | undefined) =>
 
 const styles = StyleSheet.create({
   dock: {
-    flexDirection: 'row',
-    height: 64,
-    // Floats over the page, so a list scrolls under it.
-    position: 'absolute',
-    left: space.lg,
-    right: space.lg,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: palette.dark.divider,
-    paddingHorizontal: INSET,
-    overflow: 'hidden',
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: palette.dark.surface, borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.dark.divider, alignItems: 'center',
   },
-  thumb: { position: 'absolute', top: INSET, bottom: INSET, left: INSET, borderRadius: 20 },
+  items: { flexDirection: 'row', height: 64, width: '100%', maxWidth: 520 },
+  thumb: { position: 'absolute', top: 0, left: 0, height: 4, alignItems: 'center' },
+  indicator: { width: 28, height: 4, backgroundColor: palette.dark.primary },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   tabLabel: { fontFamily: fonts.semibold, fontSize: 11.5, lineHeight: 15 },
 });

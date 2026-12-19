@@ -1,16 +1,15 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Sunrise } from '@/components/scene/sunrise';
+import { Sunrise, useSunriseHeight } from '@/components/scene/sunrise';
 import { HEAVY, FADE } from '@/theme/motion';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionCheck } from '@/components/connection-check';
 import { Sheet } from '@/components/motion/sheet';
 import { TextField } from '@/components/fields';
 import { Text } from '@/components/text';
-import { Button, Card, Divider, Screen, TextLink } from '@/components/ui';
+import { Button, Divider, Screen, TextLink } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { fonts, radius, space } from '@/theme/tokens';
 import { useColors } from '@/theme/use-colors';
@@ -19,7 +18,7 @@ import { useColors } from '@/theme/use-colors';
 export default function ConnectScreen() {
   const store = useStore();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const sunrise = useSunriseHeight();
   const motion = useSharedValue(0);
   const reduce = useReducedMotion();
   const [step, setStep] = useState(0);
@@ -53,13 +52,12 @@ export default function ConnectScreen() {
   };
 
   return (
-    <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <Screen>
-        <Sunrise />
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      <Screen scene={<Sunrise />} sceneHeight={sunrise}>
         <Text color="primary" style={styles.wordmark}>talon</Text>
-        <Text variant="heading">Homework, with your friends in the air.</Text>
+        <Text variant="heading">Sign in with your school account to see tonight&apos;s homework.</Text>
         <Animated.View style={slide}>
-        <Card title={usernames.length ? 'Your usernames' : 'Your school username'}>
+        <View style={styles.form}>{usernames.length ? <Text variant="heading" accessibilityRole="header">Your usernames</Text> : null}
           <View style={step !== 0 && styles.hidden}>
           {usernames.map((name, index) => {
             const on = !adding && name === selected;
@@ -120,7 +118,7 @@ export default function ConnectScreen() {
           ) : null}
           {step === 1 ? <TextLink label="Back" onPress={() => setStep(0)} /> : null}
           <Button label="Continue" full onPress={next} />
-        </Card>
+        </View>
         </Animated.View>
 
         {error ? (
@@ -129,15 +127,14 @@ export default function ConnectScreen() {
           </Text>
         ) : null}
         <Text variant="subtitle" color="textMuted">
-          Talon does not submit assignments to Blackbaud or change grades. Your sign-in stays on
-          this phone.
+          Talon does not submit assignments to Blackbaud or change grades. Your sign-in stays on {Platform.OS === 'web' ? 'this browser' : 'this phone'}.
         </Text>
         <ConnectionCheck />
-        <TextLink label="Having trouble? Reset Talon on this phone" onPress={() => setConfirming(true)} />
+        <TextLink label="Having trouble? Reset Talon" onPress={() => setConfirming(true)} />
       </Screen>
       <Sheet open={confirming} onClose={() => setConfirming(false)} title="Reset Talon?">
         <Text color="textMuted">
-          This clears your usernames, sign-in and saved work from this phone. Blackbaud keeps your
+          This clears your usernames, sign-in and saved work from this {Platform.OS === 'web' ? 'browser' : 'phone'}. Blackbaud keeps your
           assignments and grades.
         </Text>
         <Button
@@ -163,6 +160,7 @@ export default function ConnectScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  form: { gap: space.sm },
   hidden: { display: 'none' },
   wordmark: { fontFamily: fonts.display, fontSize: 36, lineHeight: 44 },
   entry: { gap: space.xs },

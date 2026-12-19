@@ -48,3 +48,11 @@ test('displays a midnight endpoint on its opening date', () => {
   assert.deepEqual(evening.items.map(({ start, end }) => [start, end]), [[1410, 1440]]);
   assert.equal(evening.total, 30);
 });
+
+
+test('keeps event and trip identities without treating automatic work as pinned', () => {
+  const trip = work('18:00', '18:15', { id: 'travel-home', kind: 'event', title: 'Head home' });
+  const event = work('18:15', '19:00', { id: 'calendar-event', kind: 'event', title: 'Practice' });
+  const evening = buildEvening(date, [], [trip, event, work('19:00', '19:30')], byId, '00:00', {});
+  assert.deepEqual(evening.items.map(({ id }) => id), ['travel-home', 'calendar-event', undefined]);
+});

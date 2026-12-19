@@ -7,7 +7,9 @@ import { defaultMinutes, difficultyOf } from './focus-formulas.ts';
 import type { DifficultyEstimate, FocusSession, LeaderboardRow, PlanEvent, PlanEventReply } from './focus-types.ts';
 import type { Estimates } from './intelligence.ts';
 import type { SourceStatus } from './snapshot.ts';
+import type { CalendarSpan } from './calendar-spans.ts';
 import { lastClosedRound, type Round } from './rounds.ts';
+import { DEFAULT_PLACES, type Places } from './travel.ts';
 import type { Announcement, Assignment, StudyBlock } from './types.ts';
 
 export const PREVIEW = process.env.EXPO_PUBLIC_TALON_PREVIEW === '1';
@@ -490,6 +492,22 @@ const FLOCK: Omit<LeaderboardRow, 'isMe'>[] = [
 ];
 
 const WORDS: Record<string, number> = { 'an hour': 60, 'a hour': 60, 'half an hour': 30, 'a half hour': 30 };
+
+/** The made-up student's places: a 20 minute commute and practice after school on weekdays. */
+export const PREVIEW_PLACES: Places = {
+  ...DEFAULT_PLACES,
+  home: '48 Maple Street',
+  school: 'Corvus High School',
+  commute: 20,
+  saved: { 'riverside gym': 15 },
+};
+
+/** Tonight's made-up event with a place, so trips can be looked at. Weekends have none. */
+export function previewCalendar(now: number): CalendarSpan[] {
+  const weekday = new Date(now).getDay();
+  if (weekday === 0 || weekday === 6) return [];
+  return [{ id: 'preview-practice', title: 'Basketball practice', start: '17:00', end: '18:00', location: 'Riverside Gym, 900 Riverside Ave', date: dateOf(now) }];
+}
 
 /** Turns "dinner for an hour" or "practice ran 40 minutes late" into a break from now. */
 export function previewPlanEvent(text: string, context: { date: string; now: string }): PlanEventReply {

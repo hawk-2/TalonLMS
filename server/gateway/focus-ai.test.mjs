@@ -12,6 +12,7 @@ import {
   defaultMinutes,
   difficultyMessages,
   difficultyOf,
+  floorSparseRating,
   FALLBACK_COMPLEXITY,
   FALLBACK_DIFFICULTY,
   FALLBACK_VOLUME,
@@ -490,7 +491,7 @@ test('over HTTP: difficulty is rated once per assignment and the model is not as
     const first = await send('/v1/difficulty', body);
     assert.deepEqual(first, {
       status: 200,
-      json: { assignmentId: 'corvus:77', difficulty: 8, complexity: 10, volume: 5, minutes: 92, reason: 'Long proof.', fallback: false },
+      json: { version: 2, assignmentId: 'corvus:77', difficulty: 8, complexity: 10, volume: 5, minutes: 92, reason: 'Long proof.', fallback: false },
     });
     assert.deepEqual(await send('/v1/difficulty', body, 'another-student-0002'), first);
     assert.equal(model.calls.length, 1);
@@ -512,9 +513,9 @@ test('over HTTP: a dead model gives the average difficulty, and the next request
     assert.equal(down.json.volume, 5);
     assert.equal(down.json.fallback, true);
     const back = await send('/v1/difficulty', body);
-    assert.equal(back.json.difficulty, 3);
+    assert.equal(back.json.difficulty, 4);
     assert.equal(back.json.fallback, false);
-    assert.equal((await send('/v1/difficulty', body)).json.difficulty, 3);
+    assert.equal((await send('/v1/difficulty', body)).json.difficulty, 4);
     assert.equal(model.calls.length, 2);
   } finally {
     await close();
@@ -540,4 +541,21 @@ test('over HTTP: plan events are validated, and a garbage reply is event null wi
   } finally {
     await close();
   }
+});
+
+
+test('sparse instructions floor both ratings except clear errands', async () => {
+  const low = { complexity: 1, volume: 2, difficulty: 1.4, reason: 'Short.' };
+  for (const instructions of [undefined, '', '  see packet  ', 'x'.repeat(59)]) {
+    const result = floorSparseRating({ title: 'Worksheet', instructions }, low);
+    assert.deepEqual([result.complexity, result.volume, result.difficulty], [4, 4, 4]);
+  }
+  assert.equal(floorSparseRating({ title: 'Worksheet', instructions: 'x'.repeat(60) }, low), low);
+  for (const title of ['Sign the form', 'Bring a signed form', 'Return permission slip', 'Pay fee', 'RSVP']) {
+    assert.equal(floorSparseRating({ title }, low), low);
+  }
+  assert.equal(floorSparseRating({ title: 'Return to chapter 4' }, low).difficulty, 4);
+  const model = scripted(asJson(low));
+  const reply = await make(model).difficulty(assignment({ instructions: 'see packet' }));
+  assert.deepEqual([reply.body.complexity, reply.body.volume, reply.body.difficulty, reply.body.minutes], [4, 4, 4, Math.round(defaultMinutes(4))]);
 });

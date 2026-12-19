@@ -5,8 +5,9 @@ import { FIRM, FADE } from '@/theme/motion';
 import { useColors } from '@/theme/use-colors';
 
 import { Text } from '@/components/text';
-import { Button, Card } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { useFocus } from '@/data/focus-store';
+import { space } from '@/theme/tokens';
 import { plural } from '@/data/logic';
 
 /**
@@ -36,7 +37,7 @@ export function CalendarSettings() {
   const today = calendar.spans.length;
 
   return (
-    <Card title="Calendar">
+    <View style={{ gap: space.sm }}><Text variant="heading" accessibilityRole="header">Calendar</Text>
       <Text color="textMuted">
         Talon plans study time around the events in your phone&apos;s calendar, including Google or
         Outlook calendars added to it. Your events stay on this phone.
@@ -61,7 +62,7 @@ export function CalendarSettings() {
           <Button label="Open Settings" outline onPress={() => void Linking.openSettings()} />
         </>
       ) : null}
-    </Card>
+    </View>
   );
 }
 

@@ -1,7 +1,8 @@
-import { Children, useEffect, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Children, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, View, type LayoutChangeEvent, type RefreshControlProps } from 'react-native';
 import Animated, {
   cancelAnimation,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -18,19 +19,27 @@ import { Land, LandGroup } from './motion/land';
 import { Press } from './motion/press';
 import { Text } from './text';
 
-/** Room a screen leaves under its last row so the floating tab bar never covers it. */
-export const TAB_SPACE = 96;
+/** Room a screen leaves under its last row so the bottom tab bar never covers it. */
+export const TAB_SPACE = 64;
 const GROUPS = 6;
 
 /** A page. Each direct child lands in turn, and all of them land again when the page regains focus. */
-export function Screen({ children }: { children: ReactNode }) {
+export function Screen({ children, scene, sceneHeight = 0 }: { children: ReactNode; /** A picture across the top, which moves with the page. */ scene?: ReactNode; sceneHeight?: number }) {
   const insets = useSafeAreaInsets();
+  const scrolled = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => { scrolled.set(event.contentOffset.y); });
+  const follow = useAnimatedStyle(() => ({ transform: [{ translateY: -scrolled.get() }] }));
   return (
-    <ScrollView
+    <View style={styles.screen}>
+    {/* Behind the scrolling part: iOS shades whatever scrolls under the clock, which would lay a dark band over the sky. */}
+    {scene ? <Animated.View pointerEvents="none" style={[styles.scene, follow]}>{scene}</Animated.View> : null}
+    <Animated.ScrollView
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       style={styles.screen}
       contentContainerStyle={[
         styles.screenContent,
-        { paddingTop: insets.top + space.xxxl, paddingBottom: insets.bottom + TAB_SPACE },
+        { paddingTop: scene ? sceneHeight + space.md : insets.top + space.xxxl, paddingBottom: insets.bottom + TAB_SPACE },
       ]}
       // Keeps fields and their buttons usable while the keyboard is up.
       automaticallyAdjustKeyboardInsets
@@ -42,7 +51,8 @@ export function Screen({ children }: { children: ReactNode }) {
           </Land>
         ))}
       </LandGroup>
-    </ScrollView>
+    </Animated.ScrollView>
+    </View>
   );
 }
 
@@ -53,11 +63,12 @@ export function Ground({ children, bottom = 0 }: { children: ReactNode; /** Room
 }
 
 /** A page whose heading stands in the sky, with everything else on solid ground. */
-export function Page({ heading, children }: { heading: ReactNode; children: ReactNode }) {
+export function Page({ heading, children, refreshControl }: { heading: ReactNode; children: ReactNode; refreshControl?: ReactElement<RefreshControlProps> }) {
   const insets = useSafeAreaInsets();
   return (
     <ScrollView
       style={styles.screen}
+      refreshControl={refreshControl}
       contentContainerStyle={[styles.page, { paddingTop: insets.top + space.xl }]}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled">
@@ -231,6 +242,7 @@ export function SubNav<T extends string>({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  scene: { position: 'absolute', top: 0, left: 0, right: 0 },
   screenContent: { paddingHorizontal: space.lg, gap: space.md },
   page: { flexGrow: 1, gap: space.xl },
   pageHeading: { paddingHorizontal: space.lg, gap: space.sm },

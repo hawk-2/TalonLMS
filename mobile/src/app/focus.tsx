@@ -72,7 +72,7 @@ export default function FocusScreen() {
     <ScrollView contentContainerStyle={[styles.content, { minHeight: Math.max(0, height - insets.top - insets.bottom) }]}>
       <View style={styles.top}>
         <Press accessibilityRole="button" accessibilityLabel="Back to Talon. The timer keeps running." onPress={leave} style={styles.hide}><ChevronDown color={palette.dark.text} size={26} /></Press>
-        {session ? <View style={styles.title}><Text variant="label" numberOfLines={1} style={styles.center}>{session.course}</Text><Text variant="subtitle" numberOfLines={1} style={styles.center}>{session.title}</Text></View> : <View style={styles.title} />}
+        {session ? <View style={styles.title}><Text variant="label" numberOfLines={1} style={styles.center}>{session.course}</Text><Text variant="subtitle" numberOfLines={3} style={styles.center}>{session.title}</Text></View> : <View style={styles.title} />}
         <View style={styles.topSpacer} />
       </View>
       {current ? <>

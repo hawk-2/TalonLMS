@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionCheck } from '@/components/connection-check';
 import { canEmbedSignIn, SignInBrowser } from '@/components/sign-in-browser';
-import { Sunrise } from '@/components/scene/sunrise';
+import { Sunrise, useSunriseHeight } from '@/components/scene/sunrise';
 import { Text } from '@/components/text';
 import { Button, Screen } from '@/components/ui';
 import { AccountError, finishSignIn, startSignIn } from '@/data/account';
@@ -21,6 +21,7 @@ const onWeb = Platform.OS === 'web';
 export default function SignInScreen() {
   const store = useStore();
   const colors = useColors();
+  const sunrise = useSunriseHeight();
   const insets = useSafeAreaInsets();
   const { username: param, team } = useLocalSearchParams<{ username?: string; team?: string }>();
   const username = (param ?? store.lastUsername).trim();
@@ -148,9 +149,8 @@ export default function SignInScreen() {
   }
 
   return (
-    <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <Screen>
-        <Sunrise />
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      <Screen scene={<Sunrise />} sceneHeight={sunrise}>
         <Text variant="hero" accessibilityRole="header">{working ? 'Signing in' : 'Sign in'}</Text>
         {username ? <Text variant="heading">{username}</Text> : null}
         {onWeb ? (
@@ -180,7 +180,7 @@ export default function SignInScreen() {
           </View>
         ) : null}
         <Text variant="subtitle" color="textMuted">
-          Your sign-in stays on this phone and goes to the Talon service with each refresh. The
+          Your sign-in stays on this {onWeb ? 'browser' : 'phone'} and goes to the Talon service with each refresh. The
           service does not store it or your classes. Talon does not read or store your Google
           password, and the sign-in page keeps nothing once you finish.
         </Text>

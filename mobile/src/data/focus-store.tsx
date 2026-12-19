@@ -32,7 +32,7 @@ import {
 } from './focus-api';
 import {
   completedPoints,
-  expectedMinutes,
+  planningMinutes,
   sessionResult,
   sessionTimes,
   dailyRating,
@@ -52,6 +52,7 @@ import {
   DAILY_ALLOWANCE_MINUTES,
   MAX_PARTS,
   MIN_PARTS,
+  RATING_VERSION,
   type DayPlan,
   type DifficultyEstimate,
   type EndReason,
@@ -74,7 +75,8 @@ import {
 import { sortByDue } from './logic';
 import { hourProfile, hourQualityFor } from './focus-hours';
 import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine';
-import { PREVIEW, previewDifficulty, previewSessions } from './preview';
+import { PREVIEW, previewCalendar, previewDifficulty, previewSessions, PREVIEW_PLACES } from './preview';
+import { DEFAULT_PLACES, readPlaces, type Places } from './travel';
 import { GATEWAY, useStore } from './store';
 import type { Assignment, StudyBlock } from './types';
 
@@ -114,6 +116,8 @@ type Saved = {
   surveyPending: PendingSurvey[];
   /** The student chose to plan around their calendar. */
   calendar: boolean;
+  /** Home, school and trip times. Missing on phones with older data. */
+  places: Places;
   reports: Record<string, DailyReport>;
   suggestionPending: PendingSuggestion[];
   bedtimeMigrated: boolean;
@@ -188,6 +192,9 @@ type Focus = {
   calendar: CalendarState;
   /** Turning it on asks for calendar access first, and stays off if it is refused. */
   setCalendarOn: (on: boolean) => Promise<void>;
+  /** Home, school, trip times and when school ends. Never leaves this phone. */
+  places: Places;
+  setPlaces: (next: Places) => void;
 };
 
 const FocusContext = createContext<Focus | null>(null);
@@ -238,6 +245,7 @@ function freshSaved(): Saved {
     surveysAnswered: [],
     surveyPending: [],
     calendar: false,
+    places: DEFAULT_PLACES,
     reports: {},
     suggestionPending: [],
     bedtimeMigrated: true,
@@ -256,6 +264,8 @@ function previewSaved(assignments: Assignment[]): Saved {
     sessions,
     difficulty: previewDifficulty(assignments.filter((a) => a.status === 'open')),
     surveysAnswered: [...new Set(sessions.map((s) => localDate(s.startedAt)).filter((date) => date < today))],
+    calendar: true,
+    places: PREVIEW_PLACES,
   };
 }
 
@@ -286,6 +296,7 @@ function restore(text: string | null): Saved {
     surveysAnswered: readCycles(old.surveysAnswered),
     surveyPending: readPending(old.surveyPending),
     calendar: old.calendar === true,
+    places: readPlaces(old.places),
     reports: old.reports && typeof old.reports === 'object' && !Array.isArray(old.reports) ? Object.fromEntries(Object.entries(old.reports).filter(([, r]) => r && typeof r.win === 'string' && (r.tonight === null || typeof r.tonight === 'string'))) : {},
     suggestionPending: Array.isArray(old.suggestionPending) ? old.suggestionPending.filter((p) => p && /^\d{4}-\d{2}-\d{2}$/.test(p.round) && ['phone-away', 'more-time', 'start-earlier', 'split', 'stop-earlier'].includes(p.kind) && typeof p.tried === 'boolean') : [],
     bedtimeMigrated: true,
@@ -337,10 +348,11 @@ type PlanInputs = {
   splits: Record<string, number>;
   now: number;
   calendar: CalendarSpan[];
+  places: Places;
   override?: { more: Record<string, number>; bedtime?: string };
 };
 
-function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now, calendar, override }: PlanInputs) {
+function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits, now, calendar, places, override }: PlanInputs) {
   try {
     const date = localDate(now);
     const round = nextRound(now);
@@ -351,7 +363,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits,
         const own = sessions.filter((s) => s.assignmentId === a.id);
         const logged = own.reduce((sum, s) => sum + sessionMinutes(s, now), 0);
         const level = difficulty[a.id]?.difficulty ?? DEFAULT_DIFFICULTY;
-        const expected = expectedMinutes(level, history) + (override?.more?.[a.course] ?? 0);
+        const expected = planningMinutes(level, history) + (override?.more?.[a.course] ?? 0);
         const base = { assignmentId: a.id, title: a.title, course: a.course, due: a.due, difficulty: level };
         const count = splits[a.id];
         if (count) {
@@ -379,6 +391,7 @@ function buildPlan({ assignments, blocks, sessions, planner, difficulty, splits,
       workedMinutesToday,
       hourQuality: hourQualityFor(hourProfile(sessions)),
       calendar,
+      places,
     });
     return { plan, error: null };
   } catch (caught) {
@@ -563,7 +576,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       .slice(0, PREFETCH_LIMIT)
       .filter((a) => {
         const known = savedRef.current?.difficulty[a.id];
-        return !attempted.current.has(a.id) && (!known || known.fallback);
+        return !attempted.current.has(a.id) && (!known || known.fallback || known.version !== RATING_VERSION);
       });
     // The requests only change state after they settle.
     const timer = setTimeout(() => todo.forEach(rate), 0);
@@ -658,7 +671,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         return false;
       }
       const known = snapshot.difficulty[assignment.id];
-      if (!known || known.fallback) rate(assignment);
+      if (!known || known.fallback || known.version !== RATING_VERSION) rate(assignment);
       let session: FocusSession;
       try {
         session = startSession(
@@ -847,6 +860,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const setCalendarWanted = useCallback((on: boolean) => commit(() => ({ calendar: on })), [commit]);
   const { calendar, setCalendarOn } = useCalendarDay(nextRound(clock).id, saved?.calendar ?? false, setCalendarWanted);
+  const setPlaces = useCallback((next: Places) => commit(() => ({ places: readPlaces(next) })), [commit]);
 
   const { plan, error: planError } = useMemo(
     () =>
@@ -859,7 +873,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             difficulty: saved.difficulty,
             splits: saved.splits,
             now: clock,
-            calendar: calendar.spans,
+            calendar: PREVIEW ? [...calendar.spans, ...previewCalendar(clock)] : calendar.spans,
+            places: saved.places,
             override: saved.overrides[nextRound(clock).id],
           })
         : { plan: null, error: null },
@@ -999,6 +1014,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     submitSurvey,
     calendar,
     setCalendarOn,
+    places: saved.places,
+    setPlaces,
   };
 
   return <FocusContext value={value}>{children}</FocusContext>;

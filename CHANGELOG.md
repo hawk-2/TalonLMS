@@ -4,6 +4,27 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-18
+
+### Added
+
+- Travel time. Set your home, your school, the trip between them and when school ends each weekday (or "No school"). Talon plans no homework until you'd be home, adds trips to and from calendar events that have a location, and leaves at least 10 extra minutes on every trip. Locations stay on the phone.
+- Talon refreshes by itself: when it opens, every 5 minutes while it's open, and when you come back to it.
+- Announcements start collapsed. Tap one to read all of it.
+- Leaving a half-finished survey asks first.
+
+### Changed
+
+- New app icon and opening animation. The icon needs a new install.
+- The tab bar runs along the bottom edge. The Classes page has one filter button, and Settings groups have no boxes.
+- Long assignment titles show in full on Tonight.
+
+### Fixed
+
+- Homework with few or no instructions no longer gets a 5-minute estimate. Every planned assignment takes at least 15 minutes, and old estimates are made again. This needs the server update.
+- The iPhone sign-in page has no dark band behind the clock.
+- A link that won't open says so.
+
 ## [0.3.1] - 2026-12-18
 
 ### Changed
@@ -99,7 +120,8 @@ The first prototype release, for the December 16 test run.
 - In-app survey for the test run, and a script that summarizes the answers.
 - Server checks that refuse implausible sessions, and leaderboard storage on a Fly volume.
 
-[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/hawk-2/TalonLMS/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.2
 [0.3.1]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.1
 [0.3.0]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.3.0
 [0.2.2]: https://github.com/hawk-2/TalonLMS/releases/tag/v0.2.2

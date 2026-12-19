@@ -401,6 +401,8 @@ export function calibrate(estimate, totals) {
 
 // Version 2 added `surveys`. A version 1 file is read as it is, with no surveys, and written as 2.
 const VERSION = 2;
+export const RATING_VERSION = 2;
+
 const empty = () => ({ version: VERSION, students: {}, difficulty: {}, surveys: {} });
 // The file can't grow without bound: the oldest posts and ratings go first.
 export const MAX_POSTS_PER_STUDENT = 500;
@@ -702,7 +704,7 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
           ? { ...result, body: calibrate(result.body, await store.assignmentTotals(assignment.id)) }
           : result;
       const cached = await store.difficulty(assignment.id);
-      if (cached) return calibrated({ status: 200, body: cached });
+      if (cached?.version === RATING_VERSION) return calibrated({ status: 200, body: cached });
       // Two students asking about the same assignment share one call. A fallback isn't kept, so
       // the next request asks the model again.
       let pending = rating.get(assignment.id);
@@ -710,8 +712,10 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
         pending = ai
           .difficulty(assignment, { student })
           .then(async (result) => {
-            if (result.status === 200 && !result.body.fallback) await store.setDifficulty(assignment.id, result.body);
-            return result;
+            if (result.status !== 200) return result;
+            const versioned = { ...result, body: { ...result.body, version: RATING_VERSION } };
+            if (!versioned.body.fallback) await store.setDifficulty(assignment.id, versioned.body);
+            return versioned;
           })
           .finally(() => rating.delete(assignment.id));
         rating.set(assignment.id, pending);

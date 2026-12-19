@@ -96,6 +96,7 @@ export function buildEvening(
       part: block.part,
       course: assignment?.course ?? '',
       kind: block.kind,
+      id: block.kind === 'work' ? undefined : block.id,
       ...itemSpan(block, date),
     });
   }

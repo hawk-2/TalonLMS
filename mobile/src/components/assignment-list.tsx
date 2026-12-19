@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { SectionList, StyleSheet, View } from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, View } from 'react-native';
 
 import { Land } from '@/components/motion/land';
 import { classColor } from '@/data/class-colors';
@@ -8,11 +8,15 @@ import { useStore } from '@/data/store';
 import type { Assignment } from '@/data/types';
 import { palette, radius, space } from '@/theme/tokens';
 import { Text } from './text';
+import { usePullRefresh } from './use-pull-refresh';
+import { useColors } from '@/theme/use-colors';
 import { Press } from './motion/press';
 import { Dot, TAB_SPACE } from './ui';
 
 export function AssignmentList({ items }: { items: Assignment[] }) {
   const { today, seen, courses: names } = useStore();
+  const { refreshing, pull } = usePullRefresh();
+  const colors = useColors();
   const sections: { title: string; data: Assignment[] }[] = [];
   for (const item of sortByDue(items)) {
     let title = 'No date';
@@ -30,6 +34,7 @@ export function AssignmentList({ items }: { items: Assignment[] }) {
   sections.forEach((section) => section.data.forEach((item) => order.set(item.id, row++)));
   return (
     <SectionList
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={colors.primary} />}
       sections={sections}
       keyExtractor={(item) => item.id}
       stickySectionHeadersEnabled
@@ -42,7 +47,7 @@ export function AssignmentList({ items }: { items: Assignment[] }) {
             <View accessible={false} style={[styles.bar, { backgroundColor: classColor(item.course, names) }]} />
             <View style={styles.name}>
               <View style={styles.title}>{item.status === 'returned' && !seen.includes(item.id) ? <Dot /> : null}<Text variant="item" numberOfLines={2} style={styles.flex}>{item.title}</Text></View>
-              <Text variant="meta" color="textMuted" numberOfLines={1}>{item.course}{item.status === 'open' ? '' : item.status === 'submitted' ? ' · Submitted' : ' · Returned'}</Text>
+              <Text variant="meta" color="textMuted" numberOfLines={1}>{item.course}{item.status === 'open' ? '' : item.status === 'submitted' ? ', submitted' : ', returned'}</Text>
             </View>
             <Text variant="meta" color="textMuted" style={styles.right}>{item.status === 'submitted' ? '✓ ' : ''}{item.due && item.status === 'open' && item.due.date < today ? `Due ${shortDate(item.due.date)}` : item.due?.time ? timeLabel(item.due.time) : item.points != null ? `${item.points} points` : ''}</Text>
           </View>

@@ -29,7 +29,7 @@ import { clearOldChats } from './old-chats';
 import {
   latestSync,
   mayTrySilentSignIn,
-  retryDelay,
+  nextRefreshDelay,
   signInNeeded as needsPerson,
   SILENT_SIGN_IN_MS,
   singleFlight,
@@ -56,8 +56,6 @@ export const BUILT_IN_TEAM_CODE = process.env.EXPO_PUBLIC_TALON_TEAM_CODE ?? '';
 const STORAGE_KEY = 'talon/v1';
 // Longer than the gateway's own limit, so its per-source result arrives first.
 const GATEWAY_TIMEOUT_MS = 120_000;
-// Coming back to the app after this long reads again even if the last read worked.
-const REREAD_AFTER_MS = 10 * 60 * 1000;
 const MAX_USERNAMES = 5;
 
 /** Kept so screens written when demo mode existed keep compiling. It is always live. */
@@ -186,6 +184,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [epoch, setEpoch] = useState(0);
   const [appState, setAppState] = useState<string>(AppState.currentState ?? 'active');
   const lastLoadAt = useRef(0);
+  const [loadCount, setLoadCount] = useState(0);
+  const [visible, setVisible] = useState(() => Platform.OS !== 'web' || typeof document === 'undefined' || document.visibilityState === 'visible');
 
   const [silentUrl, setSilentUrl] = useState<string | null>(null);
   const [silentTried, setSilentTried] = useState(false);
@@ -231,7 +231,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const update = useCallback(
     (change: (current: Saved) => Partial<Saved>) =>
-      setSaved((current) => (current ? { ...current, ...change(current) } : current)),
+      setSaved((current) => {
+        if (!current) return current;
+        const next = change(current);
+        return Object.keys(next).length ? { ...current, ...next } : current;
+      }),
     [],
   );
 
@@ -303,7 +307,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } finally {
       clearTimeout(timer);
       if (inflight.current === controller) inflight.current = null;
-      lastLoadAt.current = Date.now();
+      if (generation.current === mine) {
+        lastLoadAt.current = Date.now();
+        setLoadCount((count) => count + 1);
+      }
     }
   }, [update, commitAccount]);
 
@@ -326,6 +333,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSilentTried(false);
     setNeedsAuth(false);
     setFailures(0);
+    lastLoadAt.current = 0;
   }, [flight]);
 
   const setAccount = useCallback(
@@ -342,28 +350,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [commitAccount, resetSession],
   );
 
-  // A read starts when the phone signs in, and again on each launch that is already signed in.
+  // Reads on sign-in and launch, every 5 min while Talon is open, and on returning after a minute
+  // away. A failed read is retried sooner. A sign-in that needs the student isn't retried.
   const signedIn = PREVIEW || Boolean(account.blackbaud);
+  const wasActive = useRef(false);
   useEffect(() => {
-    if (PREVIEW || !signedIn) return;
-    // The request only sets state after it settles.
-    const timer = setTimeout(() => void load(), 0);
+    const active = appState === 'active' && visible;
+    const returning = active && !wasActive.current;
+    wasActive.current = active;
+    const delay = nextRefreshDelay({ active, signedIn, preview: PREVIEW, needsAuth, failures, lastRead: lastLoadAt.current, now: Date.now(), returning });
+    if (delay === null) return;
+    const timer = setTimeout(() => void load(), lastLoadAt.current ? delay : 0);
     return () => clearTimeout(timer);
-  }, [signedIn, epoch, load]);
+  }, [signedIn, epoch, failures, needsAuth, appState, visible, load, loadCount]);
 
-  // A read that failed is tried again quietly while the app is open: 30 s, 1 min, 2 min, then
-  // every 5 min, until one works. Nothing is shown meanwhile. A sign-in that needs the student
-  // isn't retried, since asking again with the same renewal can't work.
   useEffect(() => {
-    if (PREVIEW || !signedIn || failures === 0 || needsAuth || appState !== 'active') return;
-    const timer = setTimeout(() => void load(), retryDelay(failures - 1));
-    return () => clearTimeout(timer);
-  }, [signedIn, failures, needsAuth, appState, load]);
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const changed = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setAppState(state);
       if (state !== 'active') {
+        // A read in progress is left to finish: Blackbaud renews the sign-in on every read, and
+        // dropping the answer would lose the new one.
         // The hidden sign-in only runs in the foreground. A run that gets cut off starts over
         // the next time the app is open.
         if (silentAttempt.current) {
@@ -386,13 +399,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           () => {},
         );
       }
-      // Back in the app: read again if the last read failed or was a while ago.
-      if (!PREVIEW && signedIn && (failures > 0 || Date.now() - lastLoadAt.current > REREAD_AFTER_MS)) {
-        void load();
-      }
     });
     return () => subscription.remove();
-  }, [signedIn, failures, load, applyStoredAccount]);
+  }, [applyStoredAccount]);
 
   const lastUsername = saved?.usernames[0] ?? '';
 

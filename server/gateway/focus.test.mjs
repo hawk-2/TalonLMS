@@ -778,7 +778,7 @@ test('POST /v1/difficulty rates an assignment once and answers repeats from the 
     const body = { assignment: { id: 'corvus:9', title: 'Essay', course: 'English', instructions: 'Write 500 words.', resources: ['Rubric'] } };
     const first = await api('POST', '/v1/difficulty', { body });
     assert.equal(first.status, 200);
-    assert.deepEqual(first.json, { assignmentId: 'corvus:9', difficulty: 7, minutes: 45, reason: 'Long.', fallback: false });
+    assert.deepEqual(first.json, { assignmentId: 'corvus:9', difficulty: 7, minutes: 45, reason: 'Long.', fallback: false, version: 2 });
     const again = await api('POST', '/v1/difficulty', { body, student: OTHER });
     assert.deepEqual(again.json, first.json);
     assert.equal(calls.difficulty.length, 1);
@@ -792,20 +792,20 @@ test('POST /v1/difficulty rates an assignment once and answers repeats from the 
   });
 });
 
-test('POST /v1/difficulty serves a cached rating that has no complexity or volume, and a new one with both', async () => {
+test('old cached ratings are refreshed once and saved with a rating version', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'talon-focus-'));
   const file = join(dir, 'focus-data.json');
-  const old = { assignmentId: 'old:1', difficulty: 6, minutes: 45, reason: 'Before C and V.', fallback: false };
+  const old = { assignmentId: 'old:1', difficulty: 1, minutes: 5, reason: 'Old.', fallback: false };
   await writeFile(file, JSON.stringify({ version: 1, students: {}, difficulty: { 'old:1': old } }));
-  const modern = { assignmentId: 'new:1', difficulty: 7.2, complexity: 8, volume: 6, minutes: 79, reason: 'r', fallback: false };
-  const ai = { difficulty: async () => ({ status: 200, body: modern }), planEvent: async () => ({ status: 200, body: {} }) };
-  const { api, close } = await setup({ ai, store: openFocusStore(file) });
+  const { api, close, calls } = await setup({ store: openFocusStore(file) });
   try {
-    const cached = await api('POST', '/v1/difficulty', { body: { assignment: { id: 'old:1', title: 't', course: 'c' } } });
-    assert.deepEqual(cached.json, old);
-    const fresh = await api('POST', '/v1/difficulty', { body: { assignment: { id: 'new:1', title: 't', course: 'c' } } });
-    assert.deepEqual(fresh.json, modern);
-    assert.deepEqual((await api('POST', '/v1/difficulty', { body: { assignment: { id: 'new:1', title: 't', course: 'c' } } })).json, modern);
+    const body = { assignment: { id: 'old:1', title: 'Worksheet', course: 'Math' } };
+    const fresh = await api('POST', '/v1/difficulty', { body });
+    assert.equal(fresh.json.difficulty, 7);
+    assert.equal(fresh.json.version, 2);
+    assert.deepEqual((await api('POST', '/v1/difficulty', { body })).json, fresh.json);
+    assert.equal(calls.difficulty.length, 1);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).difficulty['old:1'].version, 2);
   } finally {
     await close();
     await rm(dir, { recursive: true, force: true });
@@ -1462,4 +1462,32 @@ test('survey-results summarizes each cycle and never puts a name next to the hon
   assert.ok(summarize(data).includes('Cycle 2026-12-17: 1 response\n'));
   assert.equal(summarize({}), 'No survey responses.');
   assert.match(summarize(data, '2030-01-01'), /0 responses/);
+});
+
+test('rating versions refresh old files without an HTTP listener', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'talon-focus-version-'));
+  const file = join(dir, 'focus-data.json');
+  const old = { assignmentId: 'a', difficulty: 1, minutes: 5, reason: 'Old.', fallback: false };
+  await writeFile(file, JSON.stringify({ version: 1, students: {}, difficulty: { a: old } }));
+  const store = openFocusStore(file);
+  let calls = 0;
+  const ai = { difficulty: async () => {
+    calls += 1;
+    return { status: 200, body: { ...old, difficulty: 5, minutes: 48 } };
+  } };
+  const focus = createFocus({ store, ai });
+  const request = { method: 'POST', student: ME, body: JSON.stringify({ assignment: { id: 'a', title: 'Worksheet', course: 'Math' } }) };
+  try {
+    const first = await focus('/v1/difficulty', request);
+    assert.equal(first.body.version, 2);
+    assert.equal(first.body.difficulty, 5);
+    assert.deepEqual(await focus('/v1/difficulty', request), first);
+    assert.equal(calls, 1);
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).difficulty.a.version, 2);
+    const reopened = createFocus({ store: openFocusStore(file), ai });
+    assert.deepEqual(await reopened('/v1/difficulty', request), first);
+    assert.equal(calls, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

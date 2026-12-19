@@ -11,10 +11,12 @@ export type CalendarEventLike = {
   /** 'free' events, like a reminder to themselves, don't block study time. */
   availability?: string;
   status?: string;
+  /** Where it happens. It stays on the phone. */
+  location?: string | null;
 };
 
 /** A busy stretch of the day, local HH:MM. */
-export type CalendarSpan = { id: string; title: string; start: string; end: string; date?: string };
+export type CalendarSpan = { id: string; title: string; start: string; end: string; date?: string; location?: string };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const hhmm = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
@@ -43,11 +45,13 @@ export function busySpans(events: CalendarEventLike[], date: string): CalendarSp
     const from = Math.max(0, Math.floor((start - midnight) / 60_000));
     const to = Math.min(DAY - 1, Math.ceil((end - midnight) / 60_000));
     if (to <= from) continue;
+    const place = event.location?.trim();
     spans.push({
       id: event.id || `event-${index}`,
       title: event.title?.trim() || 'Busy',
       start: hhmm(from),
       end: hhmm(to),
+      ...(place ? { location: place } : {}),
     });
   }
   return spans.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));

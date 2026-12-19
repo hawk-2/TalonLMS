@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ArrowUp from 'lucide-react-native/icons/arrow-up';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
+import { usePullRefresh } from '@/components/use-pull-refresh';
+import { useColors } from '@/theme/use-colors';
 import { StaleNotice } from '@/components/data-states';
 import { clockText, useNow } from '@/components/focus/use-now';
 import { Land, LandGroup } from '@/components/motion/land';
@@ -47,6 +49,8 @@ const gap = (a: LeaderboardRow, b: LeaderboardRow) => Math.max(0, Math.round((a.
 
 export function Tonight() {
   const { assignments, announcements, blocks, courses: names, seen, today } = useStore();
+  const { refreshing, pull } = usePullRefresh();
+  const colors = useColors();
   const { plan, planError, error, current, sessions, startFocus, surveyDue, leaderboard } = useFocus();
   const nowMs = useNow(current ? 1000 : 30000);
   const { width, height } = useWindowDimensions();
@@ -78,7 +82,7 @@ export function Tonight() {
   const hawkStyle = useAnimatedStyle(() => ({ transform: [{ translateY: hawkY.get() }] }));
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.flex} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top }}>
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={colors.primary} />} style={styles.flex} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top }}>
         <LandGroup>
           <View style={[styles.scene, { height: sceneHeight }]}>
             <Animated.View accessible={false} aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={[styles.hawk, hawkStyle]}><SoaringHawk size={hawkSize} /></Animated.View>
@@ -98,7 +102,7 @@ export function Tonight() {
                 {startable && !featured.pinned && featured.assignmentId ? <Split assignmentId={featured.assignmentId} /> : null}
               </> : now ? <>
                 {assignment ? <View style={styles.course}><View style={[styles.chip, { backgroundColor: classColor(assignment.course, names) }]} /><Text variant="label">{assignment.course}</Text></View> : null}
-                <Text variant={titleOf(now).length > 26 ? 'title' : 'hero'} numberOfLines={3} accessibilityRole="header">{titleOf(now)}</Text>
+                <Text variant={titleOf(now).length > 26 ? 'title' : 'hero'} accessibilityRole="header">{titleOf(now)}</Text>
                 <Text>{now.kind === 'work' ? `${minutesBetween(now.start, now.end)} min, until ${timeLabel(now.end)}${assignment?.due ? `. ${dueText(assignment.due.date, dueLabel(assignment.due, today), today)}` : ''}` : `Until ${timeLabel(now.end)}${next ? `, next: ${titleOf(next)}` : ''}`}</Text>
                 {startable && assignment ? <Button label="Start" full onPress={() => { if (startFocus(assignment, now.part)) router.push('/focus'); }} /> : null}
                 {startable && !now.pinned && now.assignmentId ? <Split assignmentId={now.assignmentId} /> : null}
@@ -127,7 +131,7 @@ export function Tonight() {
             </Land>
             <Land order={5} style={styles.section}>
               {unseen.length ? <Text variant="heading" accessibilityRole="header">Announcements</Text> : null}
-              {unseen.map((a) => <Press key={a.id} accessibilityRole="link" accessibilityLabel={`${a.course}: ${a.text}`} onPress={() => router.navigate({ pathname: '/classroom', params: { view: 'announcements' } })} style={styles.quietRow}><Text variant="item">{a.course}</Text><Text color="textMuted" numberOfLines={2}>{a.text}</Text></Press>)}
+              {unseen.map((a) => <Press key={a.id} accessibilityRole="link" accessibilityLabel={`${a.course}: ${a.text}`} onPress={() => router.navigate({ pathname: '/classroom', params: { view: 'announcements', announcement: a.id } })} style={styles.quietRow}><Text variant="item">{a.course}</Text><Text color="textMuted" numberOfLines={2}>{a.text}</Text></Press>)}
               {surveyDue ? <Press accessibilityRole="link" accessibilityLabel="How did last night go? Take the survey" onPress={() => router.push('/survey')} style={styles.quietRow}><Text variant="item">How did last night go?</Text><Text color="textMuted">Take the survey</Text></Press> : null}
             </Land>
           </Ground>
@@ -169,5 +173,5 @@ function ChangePlan() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 }, scene: { justifyContent: 'center', alignItems: 'center' }, last: { position: 'absolute', right: space.lg, zIndex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.xs }, course: { flexDirection: 'row', alignItems: 'center', gap: space.sm }, chip: { width: 12, height: 12, borderRadius: 3 }, hawk: { alignItems: 'center' }, hero: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl }, section: { gap: space.md }, standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.lg, backgroundColor: palette.dark.surface, borderRadius: radius.control }, metric: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm }, row: { flexDirection: 'row', alignItems: 'center', gap: space.md }, grow: { flex: 1, minWidth: 0 }, dot: { width: 9, height: 9, borderRadius: 5 }, time: { width: 76 }, laterRow: { minHeight: 44, justifyContent: 'center' }, assignmentRow: { minHeight: 56, justifyContent: 'center', paddingVertical: space.sm }, quietRow: { minHeight: 44, justifyContent: 'center', paddingVertical: space.sm }, choice: { minHeight: 48, justifyContent: 'center' }, inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: palette.dark.surface, borderRadius: radius.control, paddingHorizontal: space.md, minHeight: 56 }, input: { flex: 1, minWidth: 0, color: palette.dark.text, fontFamily: fonts.body, fontSize: 16, minHeight: 48 }, send: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.dark.primary },
+  flex: { flex: 1 }, scene: { justifyContent: 'center', alignItems: 'center' }, last: { position: 'absolute', right: space.lg, zIndex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.xs }, course: { flexDirection: 'row', alignItems: 'center', gap: space.sm }, chip: { width: 12, height: 12, borderRadius: 3 }, hawk: { alignItems: 'center' }, hero: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl }, section: { gap: space.md }, standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 }, metric: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm }, row: { flexDirection: 'row', alignItems: 'center', gap: space.md }, grow: { flex: 1, minWidth: 0 }, dot: { width: 9, height: 9, borderRadius: 5 }, time: { width: 76 }, laterRow: { minHeight: 44, justifyContent: 'center' }, assignmentRow: { minHeight: 56, justifyContent: 'center', paddingVertical: space.sm }, quietRow: { minHeight: 44, justifyContent: 'center', paddingVertical: space.sm }, choice: { minHeight: 48, justifyContent: 'center' }, inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: palette.dark.surface, borderRadius: radius.control, paddingHorizontal: space.md, minHeight: 56 }, input: { flex: 1, minWidth: 0, color: palette.dark.text, fontFamily: fonts.body, fontSize: 16, minHeight: 48 }, send: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.dark.primary },
 });

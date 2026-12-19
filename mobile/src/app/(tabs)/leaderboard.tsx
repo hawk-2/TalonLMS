@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AppState, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { LinearTransition, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,7 +30,12 @@ export default function LeaderboardScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [pulling, setPulling] = useState(false);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
-  useFocusEffect(useCallback(() => { setNow(Date.now()); void refreshLeaderboard(); }, [refreshLeaderboard]));
+  useFocusEffect(useCallback(() => {
+    setNow(Date.now());
+    if (AppState.currentState === 'active') void refreshLeaderboard();
+    const timer = setInterval(() => { if (AppState.currentState === 'active' && (typeof document === 'undefined' || document.visibilityState === 'visible')) void refreshLeaderboard(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [refreshLeaderboard]));
   const pull = async () => { setPulling(true); try { await refreshLeaderboard(); } finally { setPulling(false); } };
   const between = !roundAt(now);
   const board = between ? lastBoard : leaderboard;
@@ -72,7 +77,7 @@ export default function LeaderboardScreen() {
 
 function Entry({ row }: { row: LeaderboardRow }) {
   const colors = useColors();
-  const details = `${row.minutesWorked} min${row.focusPercent === null ? '' : ` · ${Math.round(row.focusPercent)}% focus`}`;
+  const details = `${row.minutesWorked} min${row.focusPercent === null ? '' : `, ${Math.round(row.focusPercent)}% focus`}`;
   const bonus = Boolean(row.bonus);
   return <View accessible accessibilityLabel={`${row.rating === null ? 'Not ranked' : `Rank ${row.rank}`}, ${row.name}${row.isMe ? ', you' : ''}, ${details}${row.rating === null ? '' : `, rating ${Math.round(row.rating)}`}${bonus ? ', plus 5% for trying last night’s tip' : ''}`} style={[styles.row, row.isMe && { backgroundColor: colors.raised }]}>
     <View style={styles.rank}>{row.rating === null ? <Text variant="heading">–</Text> : <Roll text={String(row.rank)} size={18} />}</View>

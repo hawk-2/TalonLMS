@@ -132,3 +132,13 @@ export function signInNeeded(
   if (unable) return true;
   return silent.attempted && !silent.running;
 }
+
+/** Milliseconds until the next foreground read, or null when reads are paused. */
+export function nextRefreshDelay(options: { active: boolean; signedIn: boolean; preview: boolean; needsAuth: boolean; failures: number; lastRead: number; now: number; returning: boolean }): number | null {
+  const { active, signedIn, preview, needsAuth, failures, lastRead, now, returning } = options;
+  if (!active || !signedIn || preview || needsAuth) return null;
+  const elapsed = Math.max(0, now - lastRead);
+  if (returning && elapsed > 60_000 && failures === 0) return 0;
+  const interval = failures > 0 ? retryDelay(failures - 1) : 300_000;
+  return Math.max(0, interval - elapsed);
+}

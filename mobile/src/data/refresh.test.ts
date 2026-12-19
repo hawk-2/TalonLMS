@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   latestSync,
+  nextRefreshDelay,
   mayTrySilentSignIn,
   OLD_AFTER_MS,
   oldRecordsSince,
@@ -152,4 +153,13 @@ test('the student is asked only after the hidden attempt fails, or when it could
   assert.equal(signInNeeded(true, { attempted: false, running: false }, { ...can, username: '' }), true);
   assert.equal(signInNeeded(true, { attempted: false, running: false }, { ...can, platform: 'web' }), true);
   assert.equal(signInNeeded(true, { attempted: false, running: false }, { ...can, canEmbed: false }), true);
+});
+
+test('foreground refresh timing respects return, retry and paused states', () => {
+  const base = { active: true, signedIn: true, preview: false, needsAuth: false, failures: 0, lastRead: 1_000, now: 31_000, returning: false };
+  assert.equal(nextRefreshDelay(base), 270_000);
+  assert.equal(nextRefreshDelay({ ...base, returning: true, now: 61_001 }), 0);
+  assert.equal(nextRefreshDelay({ ...base, returning: true, now: 61_000 }), 240_000);
+  assert.equal(nextRefreshDelay({ ...base, failures: 2, returning: true }), 30_000);
+  for (const change of [{ active: false }, { signedIn: false }, { preview: true }, { needsAuth: true }]) assert.equal(nextRefreshDelay({ ...base, ...change }), null);
 });

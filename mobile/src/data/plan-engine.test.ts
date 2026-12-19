@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { applyPlanEvent, DEFAULT_PLAN_SETTINGS, initialPlannerState, planDay, splitTask } from './plan-engine.ts';
 import type { PlanInput } from './plan-engine.ts';
 import type { PlanTask, PlannedBlock, PlannerState } from './focus-types.ts';
+import { DEFAULT_PLACES, type Places } from './travel.ts';
 
 const DATE = '2026-12-15';
 
@@ -554,4 +555,80 @@ test('counts a pin that ends at midnight without occupying the following date', 
   assert.equal(workTotal(mine), 20);
   assert.equal(mine[0].date, '2026-12-16');
   assert.equal(mine[0].start, '00:00');
+});
+
+// Places and trips
+
+const placesWith = (changes: Partial<Places> = {}): Places => ({ ...DEFAULT_PLACES, schoolEnd: { ...DEFAULT_PLACES.schoolEnd }, saved: {}, ...changes });
+const GYM = { id: 'gym', title: 'Practice', start: '18:00', end: '20:00', location: 'Riverside Gym, 900 Riverside Ave' };
+const fixed = (blocks: PlannedBlock[]) => blocks.filter((b) => b.kind === 'event').map((b) => [b.id, b.title, b.start, b.end]);
+
+test('no work is planned before the student is home from school, and the trip is a fixed block', () => {
+  const plan = planDay(input({ tasks: [task('a', 60)], places: placesWith() }));
+  assert.deepEqual(fixed(plan.blocks), [['travel-home-school', 'Head home', '15:00', '15:40']]);
+  assert.equal(work(plan.blocks)[0].start, '15:40');
+  assert.equal(plan.next?.start, '15:40');
+});
+
+test('a later school end and a longer commute move the start', () => {
+  const schoolEnd = { mon: '14:00', tue: '16:30', wed: '15:00', thu: '15:00', fri: '15:00' };
+  const plan = planDay(input({ tasks: [task('a', 60)], places: placesWith({ commute: 60, schoolEnd }) }));
+  assert.equal(work(plan.blocks)[0].start, '17:45');
+  // Monday ends early: the trip still runs past 3 pm, so work waits for it.
+  const monday = planDay(input({ date: '2026-12-14', tasks: [task('a', 60)], places: placesWith({ commute: 60, schoolEnd }) }));
+  assert.equal(work(monday.blocks)[0].start, '15:15');
+  assert.deepEqual(fixed(monday.blocks), [['travel-home-school', 'Head home', '14:00', '15:15']]);
+});
+
+test('a day off has no trip and keeps the usual start', () => {
+  const schoolEnd = { mon: '15:00', tue: null, wed: '15:00', thu: '15:00', fri: '15:00' };
+  const plan = planDay(input({ tasks: [task('a', 60)], places: placesWith({ schoolEnd }) }));
+  assert.equal(work(plan.blocks)[0].start, '15:00');
+  assert.deepEqual(plan.blocks.filter((b) => b.kind === 'event'), []);
+});
+
+test('weekends start at 9 am with no school trip', () => {
+  const plan = planDay(input({ date: '2026-12-20', now: '08:00', tasks: [task('a', 60)], places: placesWith() }));
+  assert.equal(work(plan.blocks)[0].start, '09:00');
+  assert.equal(plan.blocks.filter((b) => b.kind === 'event').length, 0);
+  const without = planDay(input({ date: '2026-12-19', now: '08:00', tasks: [task('a', 60)] }));
+  assert.equal(work(without.blocks)[0].start, '09:00');
+});
+
+test('trips to an event are busy time, end when it starts, and are never planned over', () => {
+  const plan = planDay(
+    input({ tasks: [task('a', 150)], calendar: [GYM], state: stateWith({ dailyCapMinutes: 300 }), places: placesWith() }),
+  );
+  assert.deepEqual(fixed(plan.blocks), [
+    ['travel-home-school', 'Head home', '15:00', '15:40'],
+    ['travel-gym', 'Go to Riverside Gym', '17:20', '18:00'],
+    ['cal-gym-2026-12-15', 'Practice', '18:00', '20:00'],
+    ['travel-home-gym', 'Head home', '20:00', '20:40'],
+  ]);
+  assert.equal(workTotal(plan.blocks), 150);
+  for (const b of work(plan.blocks)) assert.ok(b.start >= '15:40' && (b.end <= '17:20' || b.start >= '20:40'), `${b.start}-${b.end} runs into a trip`);
+  assertNoOverlap(plan.blocks.filter((b) => b.kind !== 'break'));
+});
+
+test('trips that already ended are left off the day, like events', () => {
+  const plan = planDay(input({ date: '2026-12-16', eveningDate: DATE, now: '00:10', tasks: [task('a', 60)], state: stateWith({ bedtime: '02:00' }), places: placesWith() }));
+  assert.deepEqual(plan.blocks.filter((b) => b.kind === 'event'), []);
+  assert.equal(work(plan.blocks)[0].start, '00:10');
+});
+
+test('without places the planner plans no trips and school sets no start', () => {
+  const plan = planDay(input({ tasks: [task('a', 60)], calendar: [GYM] }));
+  assert.equal(work(plan.blocks)[0].start, '15:00');
+  assert.deepEqual(plan.blocks.filter((b) => b.kind === 'event').map((b) => b.id), ['cal-gym-2026-12-15']);
+});
+
+test('an event at home or online adds no trip', () => {
+  const home = placesWith({ home: '12 Oak St' });
+  const plan = planDay(
+    input({ tasks: [task('a', 60)], places: home, calendar: [{ ...GYM, location: '12 Oak Street' }, { ...GYM, id: 'call', title: 'Call', start: '20:00', end: '20:30', location: 'Zoom' }] }),
+  );
+  assert.deepEqual(fixed(plan.blocks).filter(([id]) => id.startsWith('travel-')), [
+    ['travel-home-school', 'Head home', '15:00', '15:40'],
+    ['travel-gym', 'Head home', '17:50', '18:00'],
+  ]);
 });

@@ -1,17 +1,21 @@
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useState } from 'react';
+import { View } from 'react-native';
+import { space } from '@/theme/tokens';
 
 import { Text } from '@/components/text';
-import { Button, Card } from '@/components/ui';
+import { Button } from '@/components/ui';
 
 /** Lets a tester pull the latest changes without a cable. Hidden where updates don't run. */
 export function AppUpdates() {
+  const { isUpdatePending } = Updates.useUpdates();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
 
   const check = async () => {
+    if (isUpdatePending) { setMessage('Update ready. It opens next time you start Talon.'); return; }
     setBusy(true);
     setMessage(null);
     try {
@@ -33,16 +37,16 @@ export function AppUpdates() {
   };
 
   return (
-    <Card title="About">
+    <View style={{ gap: space.sm }}><Text variant="heading" accessibilityRole="header">About</Text>
       <Text>Talon {releaseLabel(Constants.expoConfig?.version)}</Text>
       {Updates.updateId ? (
         <Text variant="meta" color="textMuted">
           Update {Updates.updateId.slice(0, 8)}, runtime {Updates.runtimeVersion ?? 'unknown'}
         </Text>
       ) : null}
-      {message ? <Text accessibilityRole="alert">{message}</Text> : null}
+      {isUpdatePending ? <Text>Update ready. It opens next time you start Talon.</Text> : message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {Updates.isEnabled ? <Button label={busy ? 'Checking' : 'Check for updates'} outline onPress={check} disabled={busy} /> : null}
-    </Card>
+    </View>
   );
 }
 
