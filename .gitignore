@@ -1,7 +1,7 @@
 node_modules/
 dist/
 target/
-src-tauri/gen/
+/desktop/src-tauri/gen/
 test-results/
 
 /bazel-*
