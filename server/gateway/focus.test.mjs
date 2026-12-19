@@ -133,6 +133,7 @@ async function withServer(options, run) {
 test('every focus route needs the team code', async () => {
   await withServer({}, async ({ api }) => {
     for (const [method, path, body] of [
+      ['PUT', '/v1/focus/profile', { displayName: 'Mia' }],
       ['POST', '/v1/focus/sessions', {}],
       ['PUT', '/v1/focus/current', { session: null }],
       ['GET', '/v1/focus/current'],
@@ -177,6 +178,8 @@ test('the install ID the app makes is accepted', async () => {
 test('a method a route does not take is a 405', async () => {
   await withServer({}, async ({ api }) => {
     for (const [method, path] of [
+      ['GET', '/v1/focus/profile'],
+      ['POST', '/v1/focus/profile'],
       ['GET', '/v1/focus/sessions'],
       ['DELETE', '/v1/focus/current'],
       ['POST', '/v1/leaderboard'],
@@ -257,6 +260,50 @@ test('a summary with t0, focusedMinutes and wastedMinutes null is accepted while
   await withServer({}, async ({ post }) => {
     const response = await post('s1', '2026-12-15', { t0: null, focusedMinutes: null, wastedMinutes: null });
     assert.equal(response.status, 204);
+  });
+});
+
+test('PUT /v1/focus/profile updates the leaderboard name before another session is posted', async () => {
+  await withServer({}, async ({ api, post, board, file }) => {
+    await post('a', '2026-12-15', {}, { displayName: 'Old Name' });
+    assert.equal((await board()).json.rows[0].name, 'Old Name');
+
+    const saved = await api('PUT', '/v1/focus/profile', { body: { displayName: '  River  ' } });
+    assert.equal(saved.status, 204);
+    assert.equal(saved.text, '');
+    assert.equal((await board()).json.rows[0].name, 'River');
+
+    // The profile is stored independently of posts and survives a restart.
+    const stored = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(stored.students[ME].displayName, 'River');
+    assert.equal(stored.students[ME].posts[0].displayName, 'Old Name');
+    assert.equal((await api('PUT', '/v1/focus/profile', { body: { displayName: 'Solo Name' }, student: OTHER })).status, 204);
+
+    // The saved profile is authoritative; a post with an older device name doesn't undo it.
+    await post('b', '2026-12-15', {}, { displayName: 'River R.' });
+    assert.equal((await board()).json.rows[0].name, 'River');
+  });
+});
+
+test('PUT /v1/focus/profile refuses malformed bodies and empty names', async () => {
+  await withServer({}, async ({ api }) => {
+    for (const body of [
+      'not json',
+      '[]',
+      'null',
+      {},
+      { displayName: '' },
+      { displayName: '   ' },
+      { displayName: '\u0000\t' },
+      { displayName: 7 },
+      { displayName: 'Mia', extra: true },
+    ]) {
+      const response = await api('PUT', '/v1/focus/profile', { body });
+      assert.equal(response.status, 400, JSON.stringify(body));
+      assert.equal(typeof response.json.error, 'string');
+    }
+    const long = await api('PUT', '/v1/focus/profile', { body: { displayName: `  ${'Wolfgang '.repeat(10)}` } });
+    assert.equal(long.status, 204);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   parsePlanEvent,
   postSession,
   postSurvey,
+  putProfile,
   setCurrentSession,
   type FocusApiConfig,
 } from './focus-api.ts';
@@ -82,6 +83,15 @@ test('every call sends the team code, the student ID and a JSON content type', a
   assert.equal(headers.get('x-talon-student'), 'install-1');
   assert.equal(headers.get('content-type'), 'application/json');
   assert.ok(calls[0].init.signal instanceof AbortSignal);
+});
+
+test('putProfile puts the display name with the usual headers', async () => {
+  const { config, calls } = setup(empty());
+  await putProfile(config, 'Ada');
+  assert.equal(calls[0].url, 'https://talon.example/v1/focus/profile');
+  assert.equal(calls[0].init.method, 'PUT');
+  assert.deepEqual(bodyOf(calls[0]), { displayName: 'Ada' });
+  assert.equal(calls[0].init.signal instanceof AbortSignal, true);
 });
 
 test('postSession posts the summary, name and group', async () => {

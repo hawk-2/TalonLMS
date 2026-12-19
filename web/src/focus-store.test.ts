@@ -13,9 +13,16 @@ function setup() {
   };
   let now = new Date(2026, 11, 18, 16).getTime();
   let failPost = false;
+  let failProfile = false;
+  const profiles: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input);
     if (url.includes("/sessions") && failPost) return new Response("", { status: 500 });
+    if (url.includes("/focus/profile")) {
+      if (failProfile) return new Response("", { status: 500 });
+      profiles.push(JSON.parse(String(init?.body)).displayName);
+      return new Response(null, { status: 204 });
+    }
     if (url.includes("/current") && init?.method === "GET") return Response.json({ session: null });
     if (url.includes("/difficulty"))
       return Response.json({
@@ -45,6 +52,10 @@ function setup() {
     fail: (value: boolean) => {
       failPost = value;
     },
+    failProfile: (value: boolean) => {
+      failProfile = value;
+    },
+    profiles,
   };
 }
 test("sessions and queued posts survive a restart", async () => {
@@ -138,4 +149,33 @@ test("stopping silences a late difficulty reply", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(changes, 0);
   assert.equal(store.difficulty.a, undefined);
+});
+
+test("saves a display name to the gateway and retries an offline save", async () => {
+  const env = setup();
+  const store = env.make();
+  store.start();
+  store.setDisplayName("Taylor");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(env.profiles, ["Taylor"]);
+  assert.equal(JSON.parse(env.data.get("one")!).profilePending, null);
+  store.stop();
+
+  env.failProfile(true);
+  const offline = env.make();
+  offline.start();
+  offline.setDisplayName("River");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(offline.displayName, "River");
+  assert.deepEqual(env.profiles, ["Taylor"]);
+  assert.equal(JSON.parse(env.data.get("one")!).profilePending, "River");
+  offline.stop();
+
+  env.failProfile(false);
+  const online = env.make();
+  online.start();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(env.profiles, ["Taylor", "River"]);
+  assert.equal(JSON.parse(env.data.get("one")!).profilePending, null);
+  online.stop();
 });

@@ -30,6 +30,7 @@ import {
   postSession,
   postReport,
   postSuggestion,
+  putProfile,
   setCurrentSession,
   type FocusApiConfig,
 } from "../../mobile/src/data/focus-api.ts";
@@ -66,6 +67,8 @@ export type FocusAccount = { key: string; gateway: string; teamCode: string; fet
 type Saved = {
   installId: string;
   displayName: string;
+  /** A saved name the gateway hasn't accepted yet. */
+  profilePending: string | null;
   group: string;
   sessions: FocusSession[];
   currentId: string | null;
@@ -93,6 +96,7 @@ function fresh(): Saved {
   return {
     installId,
     displayName: `Student ${installId.slice(0, 4)}`,
+    profilePending: null,
     group: DEFAULT_GROUP,
     sessions: [],
     currentId: null,
@@ -161,11 +165,21 @@ function restore(text: string | null): Saved {
     }
     if (!old.bedtimeMigrated && safeSettings.bedtime === "22:30")
       safeSettings.bedtime = DEFAULT_PLAN_SETTINGS.bedtime;
+    const displayName =
+      typeof old.displayName === "string" && old.displayName.trim() ? old.displayName : base.displayName;
+    const profilePending =
+      typeof old.profilePending === "string" && old.profilePending.trim()
+        ? old.profilePending.trim().slice(0, MAX_NAME_LENGTH)
+        : old.profilePending === undefined &&
+            typeof old.displayName === "string" &&
+            old.displayName.trim()
+          ? displayName.trim().slice(0, MAX_NAME_LENGTH)
+          : null;
     return {
       ...base,
       installId: typeof old.installId === "string" && old.installId ? old.installId : base.installId,
-      displayName:
-        typeof old.displayName === "string" && old.displayName.trim() ? old.displayName : base.displayName,
+      displayName,
+      profilePending,
       group: typeof old.group === "string" && old.group ? old.group : base.group,
       sessions,
       currentId:
@@ -259,6 +273,7 @@ export class FocusStore extends EventTarget {
   private attempted = new Set<string>();
   private rating = false;
   private flushing = false;
+  private profileFlushing = false;
   private suggestionFlushing = false;
   private boardRound: string | null = null;
   private boardAt = 0;
@@ -334,6 +349,7 @@ export class FocusStore extends EventTarget {
   private onVisibility = (): void => {
     if (this.visible()) {
       this.tick();
+      void this.flushProfile();
       void this.flush();
       void this.flushSuggestions();
       void this.refreshLeaderboard();
@@ -352,6 +368,7 @@ export class FocusStore extends EventTarget {
     this.timer = setInterval(() => this.tick(), CLOCK_MS);
     this.tick();
     void this.rateNext();
+    void this.flushProfile();
     void this.flush();
     void this.flushSuggestions();
   }
@@ -662,7 +679,13 @@ export class FocusStore extends EventTarget {
   }
   setDisplayName(name: string): void {
     const next = name.trim().slice(0, MAX_NAME_LENGTH);
-    if (next) this.commit(() => ({ displayName: next }));
+    if (!next) return;
+    this.commit((s) => ({
+      displayName: next,
+      profilePending: next,
+      pending: s.pending.map((post) => ({ ...post, displayName: next })),
+    }));
+    if (this.active) void this.flushProfile();
   }
   setStudentId(id: string): boolean {
     this.reload();
@@ -745,6 +768,37 @@ export class FocusStore extends EventTarget {
     } finally {
       this.rating = false;
       if (this.active && generation !== this.generation) void this.rateNext();
+    }
+  }
+  private async flushProfile(): Promise<void> {
+    if (!this.active || this.profileFlushing) return;
+    this.profileFlushing = true;
+    const generation = this.generation;
+    try {
+      while (this.active && generation === this.generation) {
+        this.reload();
+        const name = this.saved.profilePending;
+        if (!name) break;
+        try {
+          await putProfile(this.api, name);
+        } catch (error) {
+          if (this.active && generation === this.generation) {
+            this.syncError = `Talon couldn't save your name (${message(error)}). It will try again when the service is reachable.`;
+            this.emit();
+          }
+          return;
+        }
+        if (!this.active || generation !== this.generation) return;
+        this.reload();
+        if (this.saved.profilePending !== name) continue;
+        this.syncError = null;
+        this.commit(() => ({ profilePending: null }));
+        void this.refreshLeaderboard();
+        return;
+      }
+    } finally {
+      this.profileFlushing = false;
+      if (this.active && generation !== this.generation) void this.flushProfile();
     }
   }
   private async flush(): Promise<void> {

@@ -75,6 +75,7 @@ const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
 const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE]);
 /** The focus routes (docs/focus-api.md), each with the methods it takes. */
 export const FOCUS_ROUTES = new Map([
+  ['/v1/focus/profile', ['PUT']],
   ['/v1/focus/sessions', ['POST']],
   ['/v1/focus/current', ['GET', 'PUT']],
   ['/v1/focus/current/unlocks', ['POST']],

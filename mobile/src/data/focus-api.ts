@@ -101,6 +101,10 @@ async function call(
   }
 }
 
+export async function putProfile(config: FocusApiConfig, displayName: string): Promise<void> {
+  await call(config, 'PUT', '/v1/focus/profile', { displayName }, false);
+}
+
 export async function postSession(
   config: FocusApiConfig,
   summary: SessionSummary,

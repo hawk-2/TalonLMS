@@ -24,6 +24,7 @@ import {
   postReport,
   postSuggestion,
   postSurvey,
+  putProfile,
   setCurrentSession,
   type FocusApiConfig,
 } from './focus-api';
@@ -77,6 +78,8 @@ type Saved = {
   /** Random ID made on first launch. It is the student's ID on the gateway and for the extension. */
   installId: string;
   displayName: string;
+  /** A saved name the gateway hasn't accepted yet. */
+  profilePending: string | null;
   group: string;
   sessions: FocusSession[];
   currentId: string | null;
@@ -180,6 +183,7 @@ function freshSaved(): Saved {
   return {
     installId,
     displayName: `Student ${installId.slice(0, 4)}`,
+    profilePending: null,
     group: DEFAULT_GROUP,
     sessions: [],
     currentId: null,
@@ -224,10 +228,20 @@ function restore(text: string | null): Saved {
     sessions.some((s) => s.id === old.currentId && s.endedAt === undefined)
       ? old.currentId
       : null;
+  const displayName =
+    typeof old.displayName === 'string' && old.displayName.trim() ? old.displayName : base.displayName;
+  const profilePending =
+    typeof old.profilePending === 'string' && old.profilePending.trim()
+      ? old.profilePending.trim().slice(0, MAX_NAME_LENGTH)
+      : old.profilePending === undefined &&
+          typeof old.displayName === 'string' &&
+          old.displayName.trim()
+        ? displayName.trim().slice(0, MAX_NAME_LENGTH)
+        : null;
   return {
     installId: typeof old.installId === 'string' && old.installId ? old.installId : base.installId,
-    displayName:
-      typeof old.displayName === 'string' && old.displayName.trim() ? old.displayName : base.displayName,
+    displayName,
+    profilePending,
     group: typeof old.group === 'string' && old.group ? old.group : base.group,
     sessions: sessions.map((s) => ({ ...s, pauses: Array.isArray(s.pauses) ? s.pauses : [] })),
     currentId,
@@ -403,6 +417,34 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, [commit]);
 
+  const flushingProfile = useRef(false);
+  /** Sends the latest saved display name, including a retry after an offline save. */
+  const flushProfile = useCallback(async () => {
+    if (flushingProfile.current) return false;
+    flushingProfile.current = true;
+    try {
+      for (;;) {
+        const api = configRef.current;
+        const name = savedRef.current?.profilePending;
+        if (!api || !name) return true;
+        try {
+          await putProfile(api, name);
+        } catch (caught) {
+          setSyncError(reachFailure(caught));
+          return false;
+        }
+        if (savedRef.current?.profilePending === name) {
+          commit(() => ({ profilePending: null }));
+          setSyncError(null);
+          void refreshLeaderboard();
+          return true;
+        }
+      }
+    } finally {
+      flushingProfile.current = false;
+    }
+  }, [commit, refreshLeaderboard]);
+
   const pushCurrent = useCallback((session: FocusSession | null) => {
     const api = configRef.current;
     if (!api) return;
@@ -455,12 +497,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded) return;
     const timer = setTimeout(() => {
+      void flushProfile();
       void flush();
       void flushSurveys();
     }, 0);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       setClock(Date.now());
+      void flushProfile();
       void flush();
       void flushSurveys();
       // A running session may have ended at the LMS while the phone was away.
@@ -471,7 +515,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [loaded, flush, flushSurveys]);
+  }, [loaded, flushProfile, flush, flushSurveys]);
+
+  useEffect(() => {
+    if (!loaded || !saved?.profilePending) return;
+    const timer = setTimeout(() => void flushProfile(), 0);
+    return () => clearTimeout(timer);
+  }, [loaded, saved?.profilePending, flushProfile]);
 
   const current = useMemo(
     () => saved?.sessions.find((s) => s.id === saved.currentId && s.endedAt === undefined) ?? null,
@@ -699,7 +749,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const setDisplayName = useCallback(
     (name: string) => {
       const next = name.trim().slice(0, MAX_NAME_LENGTH);
-      if (next) commit(() => ({ displayName: next }));
+      if (!next) return;
+      commit((state) => ({
+        displayName: next,
+        profilePending: next,
+        pending: state.pending.map((post) => ({ ...post, displayName: next })),
+        surveyPending: state.surveyPending.map((survey) => ({ ...survey, displayName: next })),
+      }));
     },
     [commit],
   );

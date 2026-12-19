@@ -339,7 +339,7 @@ export function leaderboard(data, { group, date, round, student: me, minRankedT0
     const bonus = Boolean(round && qualifies && rating !== null && own(who.suggestions ?? {}, round)?.tried);
     rows.push({
       student,
-      name: latest.displayName,
+      name: who.displayName || latest.displayName,
       rating: qualifies ? (bonus ? Math.round(rating * SUGGESTION_MULTIPLIER) : rating) : null,
       ...(bonus ? { bonus: true } : {}),
       focusPercent,
@@ -485,6 +485,15 @@ export function openFocusStore(path, { database, dailyBoard } = {}) {
   };
 
   return {
+    /** Saves the display name even before the student has posted a session. */
+    async putProfile(id, displayName) {
+      return storage.mutate((data) => {
+        const who = student(data, id);
+        who.displayName = displayName;
+        nextStamp(data);
+      });
+    },
+
     /** Adds a summary, replacing the student's earlier post with the same summary ID. */
     async putSummary(id, { displayName, group, summary }, now) {
       return storage.mutate((data) => {
@@ -638,6 +647,17 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
     // The model routes have their own limits, in focus-ai.mjs.
     if (route !== '/v1/difficulty' && route !== '/v1/plan/event' && !allowStudent(student)) {
       return { status: 429, body: { error: TOO_MANY } };
+    }
+
+    if (route === '/v1/focus/profile') {
+      const input = object(body);
+      if (Object.keys(input).some((key) => key !== 'displayName') || typeof input.displayName !== 'string') {
+        throw new BadRequest("The request wasn't in the expected form.");
+      }
+      const name = clean(input.displayName, L.name);
+      if (!name) throw new BadRequest('Send a display name.');
+      await store.putProfile(student, name);
+      return NO_CONTENT;
     }
 
     if (route === '/v1/focus/sessions') {
