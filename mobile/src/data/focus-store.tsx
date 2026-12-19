@@ -144,8 +144,6 @@ type Focus = {
   unsentCount: number;
   leaderboard: Leaderboard | null;
   lastBoard: Leaderboard | null;
-  lastBoardLoading: boolean;
-  lastBoardError: string | null;
   report: DailyReport | null;
   acceptSuggestion: () => void;
   bedtime: string;
@@ -410,8 +408,6 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [clock, setClock] = useState(() => Date.now());
   const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null);
   const [lastBoard, setLastBoard] = useState<Leaderboard | null>(null);
-  const [lastBoardLoading, setLastBoardLoading] = useState(false);
-  const [lastBoardError, setLastBoardError] = useState<string | null>(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
@@ -466,14 +462,39 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const current = savedRef.current;
     if (!api || !current) return;
     const now = Date.now();
-    const round = nextRound(now).id;
-    const last = lastClosedRound(now).id;
-    setLeaderboardLoading(true);
-    setLastBoardLoading(true);
-    await Promise.all([
-      getLeaderboard(api, current.group, round, round).then((board) => { setLeaderboard(board); setLeaderboardError(null); }).catch((caught) => setLeaderboardError(`The leaderboard couldn't load (${describe(caught)}).`)).finally(() => setLeaderboardLoading(false)),
-      getLeaderboard(api, current.group, last, last).then((board) => { setLastBoard(board.round === last && board.final ? board : null); setLastBoardError(null); }).catch((caught) => setLastBoardError(`The leaderboard couldn't load (${describe(caught)}).`)).finally(() => setLastBoardLoading(false)),
-    ]);
+    const round = roundAt(now);
+    if (!round) {
+      setLeaderboard(null);
+      setLeaderboardLoading(false);
+      if (!PREVIEW) return;
+    }
+
+    const currentBoard = async () => {
+      if (!round) return;
+      setLeaderboardLoading(true);
+      try {
+        const board = await getLeaderboard(api, current.group, round.id, round.id);
+        if (roundAt(Date.now())?.id === round.id) {
+          setLeaderboard(board);
+          setLeaderboardError(null);
+        }
+      } catch (caught) {
+        setLeaderboardError(`The leaderboard couldn't load (${describe(caught)}).`);
+      } finally {
+        setLeaderboardLoading(false);
+      }
+    };
+    const previewBoard = async () => {
+      if (!PREVIEW) return;
+      const last = lastClosedRound(now).id;
+      try {
+        const board = await getLeaderboard(api, current.group, last, last);
+        setLastBoard(board.round === last && board.final ? board : null);
+      } catch {
+        setLastBoard(null);
+      }
+    };
+    await Promise.all([currentBoard(), previewBoard()]);
   }, []);
 
   const flushing = useRef(false);
@@ -881,9 +902,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [saved, assignments, blocks, clock, calendar.spans],
   );
 
-  const roundId = nextRound(clock).id;
+  const roundId = roundAt(clock)?.id;
   const closedId = lastClosedRound(clock).id;
-  useEffect(() => { if (loaded) void refreshLeaderboard(); }, [loaded, roundId, closedId, refreshLeaderboard]);
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = setTimeout(() => void refreshLeaderboard(), 0);
+    return () => clearTimeout(timer);
+  }, [loaded, roundId, closedId, refreshLeaderboard]);
 
   const reportInFlight = useRef(new Set<string>());
   useEffect(() => {
@@ -984,8 +1009,6 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     unsentCount: saved.pending.length,
     leaderboard,
     lastBoard,
-    lastBoardLoading,
-    lastBoardError,
     report: saved.reports[lastClosedRound(clock).id] ?? null,
     acceptSuggestion,
     bedtime: saved.planner.settings.bedtime,

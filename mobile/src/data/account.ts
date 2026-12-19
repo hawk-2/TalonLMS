@@ -137,6 +137,22 @@ export async function renewSignIn(
   return blackbaud(await signInCall(fetchFn, base, teamCode, 'renew', { renewal }));
 }
 
+export async function saveStudentLocalData(
+  fetchFn: Fetch,
+  base: string,
+  account: Account,
+  data: { liveBlocks: unknown[]; estimates: Record<string, number>; seen: string[] },
+  signal: AbortSignal,
+): Promise<boolean> {
+  const response = await fetchFn(`${base}/api/student-data`, {
+    method: 'PUT',
+    headers: headers(account, { 'content-type': 'application/json' }),
+    body: JSON.stringify(data),
+    signal,
+  });
+  return response.ok;
+}
+
 export async function getSnapshot(
   fetchFn: Fetch,
   base: string,

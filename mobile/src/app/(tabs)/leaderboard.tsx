@@ -25,7 +25,7 @@ export default function LeaderboardScreen() {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
-  const { leaderboard, lastBoard, leaderboardLoading, lastBoardLoading, leaderboardError, lastBoardError, refreshLeaderboard, sessions } = useFocus();
+  const { leaderboard, leaderboardLoading, leaderboardError, refreshLeaderboard, sessions } = useFocus();
   const { courses } = useStore();
   const [now, setNow] = useState(() => Date.now());
   const [pulling, setPulling] = useState(false);
@@ -37,10 +37,10 @@ export default function LeaderboardScreen() {
     return () => clearInterval(timer);
   }, [refreshLeaderboard]));
   const pull = async () => { setPulling(true); try { await refreshLeaderboard(); } finally { setPulling(false); } };
-  const between = !roundAt(now);
-  const board = between ? lastBoard : leaderboard;
-  const error = between ? lastBoardError : leaderboardError;
-  const loading = (between ? lastBoardLoading : leaderboardLoading) && !board;
+  const activeRound = roundAt(now);
+  const board = activeRound && leaderboard?.round === activeRound.id ? leaderboard : null;
+  const error = activeRound && leaderboardError;
+  const loading = Boolean(activeRound && leaderboardLoading && !board);
   const rows = board?.rows ?? [];
   const ranked = rows.filter((row) => row.rating !== null && row.qualifies);
   const me = ranked.find((row) => row.isMe);
@@ -57,8 +57,8 @@ export default function LeaderboardScreen() {
     <FlockScene rows={rows} height={Math.max(330, height * 0.43)} loading={loading} />
     <Ground bottom={insets.bottom + TAB_SPACE}><View style={styles.content}>
       <View style={styles.title}>
-        <Text variant="heading" color="textMuted" accessibilityRole="header">{between ? 'Last night' : 'Your place'}</Text>
-        {me ? <><Text variant="hero">{ordinal(me.rank)}</Text><Text color="textMuted">of {ranked.length} {between ? 'last night' : 'tonight. Ends at 8 am.'}</Text></> : <><Text variant="title">Not ranked yet</Text><Text color="textMuted">Work {MIN_RANKED_T0} minutes to join</Text></>}
+        <Text variant="heading" color="textMuted" accessibilityRole="header">Your place</Text>
+        {me ? <><Text variant="hero">{ordinal(me.rank)}</Text><Text color="textMuted">of {ranked.length} tonight. Ends at 8 am.</Text></> : activeRound ? <><Text variant="title">Not ranked yet</Text><Text color="textMuted">Work {MIN_RANKED_T0} minutes to join</Text></> : <Text variant="title">Leaderboard closed</Text>}
       </View>
       {error ? <View style={styles.message}><Text color="error">The board could not load.</Text><Button label="Try again" onPress={() => void refreshLeaderboard()} /></View> : null}
       {loading ? <Text color="textMuted" accessibilityLiveRegion="polite">Loading the board</Text> : null}

@@ -8,6 +8,7 @@
 // in memory and rewritten whole after each change. For the mock the gateway trusts what the
 // phone posts.
 
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -325,7 +326,7 @@ function keepNewest(byRound) {
   for (const round of Object.keys(byRound).sort().slice(0, -MAX_ROUNDS_KEPT)) delete byRound[round];
 }
 
-export function leaderboard(data, { group, date, round, student: me, minRankedT0 = MIN_RANKED_T0, rate = rateDay }) {
+export function leaderboard(data, { group, date, round, student: me, minRankedT0 = MIN_RANKED_T0, rate = rateDay, includeStudent = false }) {
   const rows = [];
   for (const [student, who] of Object.entries(data.students)) {
     const inGroup = who.posts.filter((post) => post.group === group);
@@ -353,7 +354,7 @@ export function leaderboard(data, { group, date, round, student: me, minRankedT0
     group,
     date,
     // The student's ID never leaves the gateway: it only names the row.
-    rows: rows.map(({ student, ...row }, index) => ({ rank: index + 1, ...row })),
+    rows: rows.map(({ student, ...row }, index) => ({ rank: index + 1, ...row, ...(includeStudent ? { student } : {}) })),
     formulasPending: FORMULAS_PENDING,
   };
 }
@@ -403,7 +404,7 @@ export function calibrate(estimate, totals) {
 const VERSION = 2;
 export const RATING_VERSION = 2;
 
-const empty = () => ({ version: VERSION, students: {}, difficulty: {}, surveys: {} });
+const empty = () => ({ version: VERSION, boardEpoch: randomUUID(), students: {}, difficulty: {}, surveys: {} });
 // The file can't grow without bound: the oldest posts and ratings go first.
 export const MAX_POSTS_PER_STUDENT = 500;
 export const MAX_RATINGS = 5000;
@@ -417,13 +418,10 @@ const put = (object, key, value) =>
  * through a temp file so a crash can't leave it half written. Writes wait for each other. A file
  * that can't be read or parsed is never overwritten: the routes that need it answer 500 instead.
  */
-export function openFocusStore(path) {
+function openFocusFile(path) {
   let data;
   let loading;
   let writes = Promise.resolve();
-  let lastStamp = 0;
-  // Strictly increasing, so the latest post is never a tie.
-  const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));
 
   const load = () => {
     loading ??= (async () => {
@@ -459,7 +457,26 @@ export function openFocusStore(path) {
     return write;
   };
 
-  const student = (id) => {
+  return {
+    load,
+    read: async (operation) => operation(await load()),
+    async mutate(operation) {
+      const result = operation(await load());
+      await save();
+      return result;
+    },
+  };
+}
+
+export function openFocusStore(path, { database, dailyBoard } = {}) {
+  const file = openFocusFile(path);
+  const storage = database ? database(file.load) : file;
+  // Keep post ordering across machines and across restarts.
+  const nextStamp = (data) => {
+    data.lastStamp = Math.max(Date.now(), (data.lastStamp ?? 0) + 1);
+    return data.lastStamp;
+  };
+  const student = (data, id) => {
     const known = own(data.students, id);
     if (known) return known;
     const made = { posts: [], current: null };
@@ -469,122 +486,136 @@ export function openFocusStore(path) {
 
   return {
     /** Adds a summary, replacing the student's earlier post with the same summary ID. */
-    async putSummary(id, { displayName, group, summary }) {
-      await load();
-      const who = student(id);
-      const post = { displayName, group, summary, postedAt: stamp() };
-      const at = who.posts.findIndex((earlier) => earlier.summary.id === summary.id);
-      if (at < 0) who.posts.push(post);
-      else who.posts[at] = post;
-      if (who.posts.length > MAX_POSTS_PER_STUDENT) {
-        who.posts.sort((a, b) => a.postedAt - b.postedAt).splice(0, who.posts.length - MAX_POSTS_PER_STUDENT);
-      }
-      await save();
+    async putSummary(id, { displayName, group, summary }, now) {
+      return storage.mutate((data) => {
+        if (now !== undefined) {
+          const dayClockMs = (own(data.students, id)?.posts ?? [])
+            .filter((post) => post.summary.date === summary.date && post.summary.id !== summary.id)
+            .reduce((sum, post) => sum + Math.max(0, post.summary.endedAt - post.summary.startedAt), 0);
+          checkPlausible(summary, { now, dayClockMs });
+        }
+        const who = student(data, id);
+        const post = { displayName, group, summary, postedAt: nextStamp(data) };
+        const at = who.posts.findIndex((earlier) => earlier.summary.id === summary.id);
+        if (at < 0) who.posts.push(post);
+        else who.posts[at] = post;
+        if (who.posts.length > MAX_POSTS_PER_STUDENT) {
+          who.posts.sort((a, b) => a.postedAt - b.postedAt).splice(0, who.posts.length - MAX_POSTS_PER_STUDENT);
+        }
+      });
     },
 
     // The phone doesn't send extensionUnlocks, so a PUT for the same session keeps them.
     async setCurrent(id, session) {
-      await load();
-      const who = student(id);
-      const kept = session && who.current?.id === session.id ? who.current.extensionUnlocks : undefined;
-      who.current = session && kept?.length ? { ...session, extensionUnlocks: kept } : session;
-      await save();
+      return storage.mutate((data) => {
+        const who = student(data, id);
+        const kept = session && who.current?.id === session.id ? who.current.extensionUnlocks : undefined;
+        who.current = session && kept?.length ? { ...session, extensionUnlocks: kept } : session;
+      });
     },
 
     async current(id) {
-      await load();
-      const current = own(data.students, id)?.current;
-      return current ? { ...current, extensionUnlocks: current.extensionUnlocks ?? [] } : null;
+      return storage.read((data) => {
+        const current = own(data.students, id)?.current;
+        return current ? { ...current, extensionUnlocks: current.extensionUnlocks ?? [] } : null;
+      });
     },
 
     /** 'none' with no current session, 'mismatch' for another session, else 'added', 'known' or 'full'. */
     async addExtensionUnlock(id, sessionId, unlock) {
-      await load();
-      const current = own(data.students, id)?.current;
-      if (!current) return 'none';
-      if (current.id !== sessionId) return 'mismatch';
-      const list = current.extensionUnlocks ?? [];
-      if (list.some((earlier) => earlier.id === unlock.id)) return 'known';
-      if (list.length >= MAX_EXTENSION_UNLOCKS) return 'full';
-      current.extensionUnlocks = [...list, unlock];
-      await save();
-      return 'added';
-    },
-
-    /** Clock time in ms of the student's stored sessions on `date`, leaving out the summary `exceptId`. */
-    async dayClockMs(id, date, exceptId) {
-      await load();
-      return (own(data.students, id)?.posts ?? [])
-        .filter((post) => post.summary.date === date && post.summary.id !== exceptId)
-        .reduce((sum, post) => sum + Math.max(0, post.summary.endedAt - post.summary.startedAt), 0);
+      return storage.mutate((data) => {
+        const current = own(data.students, id)?.current;
+        if (!current) return 'none';
+        if (current.id !== sessionId) return 'mismatch';
+        const list = current.extensionUnlocks ?? [];
+        if (list.some((earlier) => earlier.id === unlock.id)) return 'known';
+        if (list.length >= MAX_EXTENSION_UNLOCKS) return 'full';
+        current.extensionUnlocks = [...list, unlock];
+        return 'added';
+      });
     },
 
     /** Focused minutes per student on an assignment, for students with a submitted session there. */
     async assignmentTotals(assignmentId) {
-      await load();
-      const totals = [];
-      for (const who of Object.values(data.students)) {
-        const posts = who.posts.filter((post) => post.summary.assignmentId === assignmentId);
-        if (!posts.some((post) => post.summary.endReason === 'submitted')) continue;
-        const timed = posts.filter((post) => typeof post.summary.focusedMinutes === 'number');
-        if (timed.length) totals.push(timed.reduce((sum, post) => sum + post.summary.focusedMinutes, 0));
-      }
-      return totals;
+      return storage.read((data) => {
+        const totals = [];
+        for (const who of Object.values(data.students)) {
+          const posts = who.posts.filter((post) => post.summary.assignmentId === assignmentId);
+          if (!posts.some((post) => post.summary.endReason === 'submitted')) continue;
+          const timed = posts.filter((post) => typeof post.summary.focusedMinutes === 'number');
+          if (timed.length) totals.push(timed.reduce((sum, post) => sum + post.summary.focusedMinutes, 0));
+        }
+        return totals;
+      });
     },
 
     async difficulty(assignmentId) {
-      await load();
-      return own(data.difficulty, assignmentId);
+      return storage.read((data) => {
+        return own(data.difficulty, assignmentId);
+      });
     },
 
     async setDifficulty(assignmentId, estimate) {
-      await load();
-      put(data.difficulty, assignmentId, estimate);
-      const keys = Object.keys(data.difficulty);
-      for (const key of keys.slice(0, Math.max(0, keys.length - MAX_RATINGS))) delete data.difficulty[key];
-      await save();
+      return storage.mutate((data) => {
+        put(data.difficulty, assignmentId, estimate);
+        const keys = Object.keys(data.difficulty);
+        for (const key of keys.slice(0, Math.max(0, keys.length - MAX_RATINGS))) delete data.difficulty[key];
+      });
     },
 
     async leaderboard({ group, date, round, student: me }) {
-      await load();
-      return leaderboard(data, { group, date, round, student: me });
+      const scope = { group, date, round };
+      if (!dailyBoard) return storage.read((data) => leaderboard(data, { ...scope, student: me }));
+      const board = await storage.read((data) => dailyBoard(
+        { ...scope, formulasPending: FORMULAS_PENDING }, `${data.boardEpoch ?? 'legacy'}:${data.lastStamp ?? 0}`,
+        () => leaderboard(data, { ...scope, includeStudent: true }),
+      ));
+      return {
+        ...board,
+        rows: board.rows.map(({ student, ...row }) => ({ ...row, ...(student === me ? { isMe: true } : {}) })),
+      };
     },
 
     async putSuggestion(id, value) {
-      await load();
-      const who = student(id);
-      who.suggestions ??= {};
-      put(who.suggestions, value.round, value);
-      keepNewest(who.suggestions);
-      await save();
+      return storage.mutate((data) => {
+        const who = student(data, id);
+        who.suggestions ??= {};
+        put(who.suggestions, value.round, value);
+        nextStamp(data);
+        keepNewest(who.suggestions);
+      });
     },
 
     async report(id, round) {
-      await load();
-      return own(own(data.students, id)?.reports ?? {}, round);
+      return storage.read((data) => {
+        return own(own(data.students, id)?.reports ?? {}, round);
+      });
     },
 
     async setReport(id, round, value) {
-      await load();
-      const who = student(id);
-      who.reports ??= {};
-      put(who.reports, round, value);
-      keepNewest(who.reports);
-      await save();
+      return storage.mutate((data) => {
+        const who = student(data, id);
+        who.reports ??= {};
+        const existing = own(who.reports, round);
+        if (existing) return existing;
+        put(who.reports, round, value);
+        keepNewest(who.reports);
+        return value;
+      });
     },
 
     /** Keeps the student's response for the cycle, replacing an earlier one. 'full' when the cycle has 500 others. */
     async putSurvey(id, { cycle, displayName, answers }) {
-      await load();
-      let responses = own(data.surveys, cycle);
-      if (!responses) {
-        responses = {};
-        put(data.surveys, cycle, responses);
-      }
-      if (own(responses, id) === undefined && Object.keys(responses).length >= MAX_SURVEYS_PER_CYCLE) return 'full';
-      put(responses, id, { displayName, answers, postedAt: stamp() });
-      await save();
-      return 'saved';
+      return storage.mutate((data) => {
+        let responses = own(data.surveys, cycle);
+        if (!responses) {
+          responses = {};
+          put(data.surveys, cycle, responses);
+        }
+        if (own(responses, id) === undefined && Object.keys(responses).length >= MAX_SURVEYS_PER_CYCLE) return 'full';
+        put(responses, id, { displayName, answers, postedAt: nextStamp(data) });
+        return 'saved';
+      });
     },
   };
 }
@@ -614,8 +645,7 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
       const posted = parseSummary(summary);
       const name = clean(displayName, L.name);
       if (!name) throw new BadRequest('Send a display name.');
-      checkPlausible(posted, { now: clock(), dayClockMs: await store.dayClockMs(student, posted.date, posted.id) });
-      await store.putSummary(student, { summary: posted, group: groupOf(group), displayName: name });
+      await store.putSummary(student, { summary: posted, group: groupOf(group), displayName: name }, clock());
       return NO_CONTENT;
     }
 
@@ -688,8 +718,7 @@ export function createFocus({ store, ai, allowStudent = keyedLimiter({ max: 300,
       if (!pending) {
         pending = Promise.resolve().then(() => ai?.report?.(facts, { student })).catch(() => undefined).then(async (result) => {
           const answer = result?.body ?? { win: null, experiment: null, tonight: null, source: 'code' };
-          await store.setReport(student, input.round, answer);
-          return answer;
+          return store.setReport(student, input.round, answer);
         }).finally(() => reports.delete(key));
         reports.set(key, pending);
       }

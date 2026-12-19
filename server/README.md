@@ -49,3 +49,11 @@ The assignment endpoint reads full instructions with LMSpec `GetAssignment`. Pro
 The Fly gateway forwards LMSpec service paths such as `/lmspec.classroom.v1.ClassroomService/GetAssignment` to Corvus. Native gRPC and binary gRPC-Web use the same HTTPS hostname and port 443. A new LMSpec method in Corvus uses the same relay without a new HTTP route.
 
 Send the Talon team code as `authorization: Bearer …` and the signed-in student's session as `x-talon-blackbaud-session`. The gateway constructs the LMSpec authorization metadata for the configured school. Browser clients on separate origins use the same origin allowlist as the JSON API.
+
+### Cloud storage for the focus workspace
+
+Set `DATABASE_URL` and `REDIS_URL` as secrets on the existing gateway app. Use the connection URLs and TLS settings supplied by the database providers.
+
+Postgres stores hosted LMS snapshots and mobile backups of planner blocks, estimates, and seen items. Talon verifies the Blackbaud identity before accessing a student's backups. The existing focus routes use Postgres for sessions, difficulty estimates, suggestions, surveys, and nightly reports. On first use, they seed the database from the existing `TALON_FOCUS_DATA` file, if present. Runs without `DATABASE_URL` continue to use the file.
+
+Redis serves the existing `/v1/leaderboard` response from the focus session scores. It expires each overnight round at 8 a.m. on its closing day in `TALON_TIMEZONE` (default America/New_York). Older round requests return an empty board, while session and report data remain available. Date-only leaderboard requests expire at local midnight.

@@ -3,6 +3,7 @@
 // Two modes. Local (no team token): loopback only, the student's login comes from this
 // computer. Hosted (a team token is set): every call needs the token, each person's own
 // Blackbaud session arrives in a header, and nothing about one person is kept for another.
+import { STUDENT_ROUTE } from './cloud-storage.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { progressValues } from './assignment-operations.mjs';
@@ -71,7 +72,7 @@ async function readBody(request, limit) {
 }
 
 const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
-const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE]);
+const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE]);
 /** The focus routes (docs/focus-api.md), each with the methods it takes. */
 export const FOCUS_ROUTES = new Map([
   ['/v1/focus/sessions', ['POST']],
@@ -113,6 +114,8 @@ export function createHandler({
   assignment,
   ai,
   focus,
+  studentStore,
+  currentStudent,
   allowSignIn = limiter({ max: 30, windowMs: 60_000 }),
   // Called once per request with the method, a fixed route name, the status and the time taken.
   log,
@@ -131,9 +134,10 @@ export function createHandler({
     const webSignIn = Boolean(signInStep('POST', request.url));
     const webChat = request.url === '/api/ai/chat';
     const webAssignment = request.url === ASSIGNMENT_ROUTE;
+    const webStudentData = request.url === STUDENT_ROUTE;
     // The browser extension reads the current session from one of these origins.
     const webFocus = focusRoute(request.url);
-    const webRoute = hosted && (webSnapshot || webSignIn || webChat || webAssignment || webFocus);
+    const webRoute = hosted && (webSnapshot || webSignIn || webChat || webAssignment || webFocus || webStudentData);
     const webCors = webRoute
       ? {
           vary: 'origin',
@@ -157,11 +161,11 @@ export function createHandler({
       if (!webOrigins.includes(origin)) return send(403, { error: 'origin not allowed' });
       response.writeHead(204, {
         ...webCors,
-        'access-control-allow-methods': webSnapshot ? 'GET' : webFocus ? FOCUS_ROUTES.get(webFocus).join(', ') : 'POST',
+        'access-control-allow-methods': webStudentData ? 'GET, PUT' : webSnapshot ? 'GET' : webFocus ? FOCUS_ROUTES.get(webFocus).join(', ') : 'POST',
         'access-control-allow-headers': webSnapshot
           ? 'authorization, x-talon-blackbaud-session'
           : webChat ? 'authorization, content-type, x-talon-device'
-          : webAssignment ? 'authorization, content-type, x-talon-blackbaud-session'
+          : webAssignment || webStudentData ? 'authorization, content-type, x-talon-blackbaud-session'
           : webFocus ? 'authorization, content-type, x-talon-student'
           : 'authorization, content-type',
       });
@@ -173,6 +177,43 @@ export function createHandler({
     } else if (!allowedRequest({ host, origin })) {
       response.writeHead(403).end();
       return undefined;
+    }
+
+    if (webStudentData && ['GET', 'PUT'].includes(request.method)) {
+      if (!hosted || !studentStore || !currentStudent) return send(404, { error: 'Cloud backup is unavailable.' });
+      const session = blackbaudSession(request.headers);
+      if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+      try {
+        let local;
+        if (request.method === 'PUT') {
+          const body = await readBody(request, 256 * 1024);
+          if (body === undefined) return send(413, { error: 'too large' });
+          let input;
+          try {
+            input = JSON.parse(body);
+          } catch {
+            return send(400, { error: 'Invalid JSON.' });
+          }
+          if (!Array.isArray(input?.liveBlocks) || !Array.isArray(input.seen) ||
+              !input.estimates || typeof input.estimates !== 'object' || Array.isArray(input.estimates)) {
+            return send(400, { error: 'Invalid local backup.' });
+          }
+          local = { liveBlocks: input.liveBlocks, estimates: input.estimates, seen: input.seen };
+        }
+        const student = await currentStudent(session);
+        if (!student) return send(401, { error: 'Sign in to Blackbaud again.' });
+        if (local) {
+          await studentStore.save(student, 'local', local, new Date(started));
+          return send(200, { ok: true });
+        }
+        const [assignments, backup] = await Promise.all([
+          studentStore.read(student, 'assignments'),
+          studentStore.read(student, 'local'),
+        ]);
+        return send(200, { assignments, local: backup });
+      } catch {
+        return send(503, { error: 'Cloud backup is unavailable.' });
+      }
     }
 
     if (step) {
