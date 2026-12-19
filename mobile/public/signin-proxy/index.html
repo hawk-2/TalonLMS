@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Talon sign-in</title>
+    <style>
+      html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+      #bar { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #333; font-size: 14px; }
+      #bar strong { font-weight: 600; }
+      #status { color: #bbb; flex: 1; min-width: 0; }
+      #frame { position: fixed; inset: 49px 0 0 0; width: 100%; height: calc(100% - 49px); border: 0; background: #fff; }
+      #fallback { display: none; padding: 24px; max-width: 720px; line-height: 1.5; }
+      #fallback.show { display: block; }
+      code { word-break: break-all; }
+      button { padding: 8px 12px; cursor: pointer; }
+    </style>
+    <script src="/signin-proxy/scramjet/scramjet.js"></script>
+    <script src="/signin-proxy/controller/controller.api.js"></script>
+    <script type="module" crossorigin src="/signin-proxy/assets/signinProxy--0ZVw7KG.js"></script>
+    <link rel="modulepreload" crossorigin href="/signin-proxy/assets/modulepreload-polyfill-B5Qt9EMX.js">
+  </head>
+  <body>
+    <div id="bar">
+      <strong>Talon sign-in</strong>
+      <span id="status">Loading sign-in…</span>
+      <button id="copy" type="button" hidden>Copy callback URL</button>
+    </div>
+    <div id="fallback">
+      <p>Copy this callback URL back into Talon if it was not sent automatically:</p>
+      <p><code id="cb"></code></p>
+    </div>
+    <iframe id="frame" title="Sign-in"></iframe>
+  </body>
+</html>
