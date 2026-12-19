@@ -19,6 +19,7 @@ import {
   finishSignIn,
   isLocalGateway,
   loadSnapshot,
+  saveStudentLocalData,
   startSignIn,
   type Account,
 } from './account';
@@ -85,7 +86,7 @@ function restore(text: string | null): Saved {
   return {
     liveBlocks: Array.isArray(old.liveBlocks) ? (old.liveBlocks as StudyBlock[]) : [],
     // The demo's sample estimates mean nothing for real classes.
-    estimates: legacy || typeof old.estimates !== 'object' ? {} : (old.estimates as Estimates),
+    estimates: legacy || !old.estimates || typeof old.estimates !== 'object' || Array.isArray(old.estimates) ? {} : (old.estimates as Estimates),
     cache: (old.cache as Snapshot | null | undefined) ?? null,
     seen: Array.isArray(old.seen) ? (old.seen as string[]) : [],
     usernames: Array.isArray(old.usernames)
@@ -217,7 +218,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (stored) applyStoredAccount(stored);
         // Unreadable keychain: look signed out, but keep the saved sign-in as it is and try again.
         else { keychainUnread.current = true; setKeychainLocked(true); }
-        setSaved(restore(text));
+        const restored = restore(text);
+        setSaved(stored && !stored.blackbaud ? { ...fresh, usernames: restored.usernames } : restored);
       })
       // Unreadable storage must not keep the app from opening.
       .catch(() => setSaved(fresh));
@@ -469,6 +471,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [needsAuth, silentTried, silentRunning, lastUsername, appState, startSilent]);
 
+  const localBlocks = saved?.liveBlocks;
+  const localEstimates = saved?.estimates;
+  const localSeen = saved?.seen;
+  const lastBackup = useRef('');
+  useEffect(() => {
+    if (PREVIEW || appState !== 'active' || !account.blackbaud || needsAuth ||
+        isLocalGateway(GATEWAY) || !localBlocks || !localEstimates || !localSeen) return;
+    if (!lastBackup.current && !localBlocks.length && !Object.keys(localEstimates).length && !localSeen.length) return;
+    const data = { liveBlocks: localBlocks, estimates: localEstimates, seen: localSeen };
+    const serialized = JSON.stringify(data);
+    if (lastBackup.current === serialized) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const deadline = setTimeout(() => controller.abort(), 25_000);
+      try {
+        if (await saveStudentLocalData(fetch, GATEWAY, account, data, controller.signal) && !controller.signal.aborted) {
+          lastBackup.current = serialized;
+        }
+      } catch {
+        // A later edit, foreground transition, or launch can back up the device copy.
+      } finally {
+        clearTimeout(deadline);
+      }
+    }, 750);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [account, appState, localBlocks, localEstimates, localSeen, needsAuth]);
+
   if (!saved) return null;
 
   const { cache, estimates } = saved;
@@ -527,6 +560,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     rememberUsername,
     forgetUsername,
     disconnect: () => {
+      lastBackup.current = '';
       setRefreshError('');
       // Signing out is the one write allowed even when the keychain couldn't be read.
       { keychainUnread.current = false; setKeychainLocked(false); }
@@ -534,9 +568,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // The team code and the remembered usernames stay.
       setAccount({ teamCode: accountRef.current.teamCode });
       void clearOldChats();
-      update(() => ({ cache: null, liveBlocks: [], seen: [] }));
+      update(() => ({ cache: null, liveBlocks: [], estimates: {}, seen: [] }));
     },
     resetAll: async () => {
+      lastBackup.current = '';
       setRefreshError('');
       { keychainUnread.current = false; setKeychainLocked(false); }
       resetSession();

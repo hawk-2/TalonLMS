@@ -48,9 +48,9 @@ export default function Results() {
     );
   }
 
-  const finalBoard = lastBoard?.round === round.id && lastBoard.final ? lastBoard : null;
-  const matchingBoard = leaderboard && (PREVIEW || leaderboard.date === round.id) ? leaderboard : null;
-  const board = finalBoard?.rows.some((row) => row.isMe) ? finalBoard : matchingBoard;
+  const board = PREVIEW
+    ? (lastBoard?.round === round.id && lastBoard.rows.some((row) => row.isMe) ? lastBoard : leaderboard)
+    : null;
   const me = board?.rows.find((row) => row.isMe);
   const earnedBonus = Boolean(me?.bonus ?? (PREVIEW && me?.qualifies && report?.tried));
 

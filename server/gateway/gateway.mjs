@@ -3,13 +3,14 @@
 //
 // Local (default): listens on loopback and uses the login saved on this computer.
 // Hosted (TALON_TEAM_TOKEN set): every call needs the team token, each person's own
-// Blackbaud session arrives in a header, and nothing about one person is kept for another.
+// Blackbaud session arrives in a header, and cloud backups are scoped to the verified student.
 import { fileURLToPath } from 'node:url';
 
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 
 import { AuthorizationError, authorizationHeader, corvusAuthorization } from './authorization.mjs';
+import { createStudentStore, postgresFocus, redisDailyBoard, studentKey } from './cloud-storage.mjs';
 import { createAi } from './ai.mjs';
 import { createFocus, openFocusStore } from './focus.mjs';
 import { createFocusAi } from './focus-ai.mjs';
@@ -41,6 +42,15 @@ const SIGNIN_URL = `http://${process.env.CORVUS_SIGNIN_ADDRESS ?? '127.0.0.1:500
 // Corvus reads Blackbaud one class at a time, so a full schedule can take a while.
 // One budget covers a whole refresh of a source; the app waits a little longer.
 const SOURCE_TIMEOUT_MS = 100_000;
+const sql = HOSTED && process.env.DATABASE_URL
+  ? new Bun.SQL(process.env.DATABASE_URL, { connectionTimeout: 5 })
+  : undefined;
+const studentStore = sql && createStudentStore(sql);
+const dailyBoard = HOSTED && process.env.REDIS_URL
+  ? redisDailyBoard(new Bun.RedisClient(process.env.REDIS_URL, { connectionTimeout: 5000 }), {
+      instance: BLACKBAUD_INSTANCE, timeZone: TIMEZONE,
+    })
+  : undefined;
 
 const SOURCES = [
   {
@@ -91,6 +101,23 @@ function call(client, method, request, { authorization, token, deadline }) {
   });
 }
 
+async function currentStudent(blackbaudSession) {
+  const source = SOURCES[0];
+  const academic = new lmspec.academic.v1.AcademicService(source.address, grpc.credentials.createInsecure());
+  try {
+    const { user } = await call(academic, 'GetCurrentUser', {}, {
+      authorization: source.authorization({ blackbaudSession }),
+      deadline: Date.now() + 15_000,
+    });
+    return studentKey(user?.metadata?.ref, BLACKBAUD_INSTANCE);
+  } catch (error) {
+    if ([grpc.status.UNAUTHENTICATED, grpc.status.PERMISSION_DENIED].includes(error.code)) return undefined;
+    throw error;
+  } finally {
+    academic.close();
+  }
+}
+
 /** Follows page tokens until the list is complete. */
 async function listAll(client, method, field, auth, filter = {}) {
   const items = [];
@@ -108,6 +135,7 @@ async function listAll(client, method, field, auth, filter = {}) {
 }
 
 async function fetchSource(source, context) {
+  const startedAt = new Date();
   const credentials = grpc.credentials.createInsecure();
   const academic = new lmspec.academic.v1.AcademicService(source.address, credentials);
   const classroom = new lmspec.classroom.v1.ClassroomService(source.address, credentials);
@@ -157,10 +185,19 @@ async function fetchSource(source, context) {
     // Corvus never files assignments under a topic. Matches already made are used now; new ones
     // are worked out in the background and show up on a later refresh.
     topicMatcher.schedule(source.id, topicGaps(raw));
-    return {
+    const data = {
       ...toSnapshot(raw, source, TIMEZONE, (classId, assignmentId) => topicMatcher.lookup(source.id, classId, assignmentId)),
       capabilities,
     };
+    const student = source.id === 'corvus' && studentKey(me?.user?.metadata?.ref, BLACKBAUD_INSTANCE);
+    if (studentStore && student) {
+      try {
+        await studentStore.save(student, 'assignments', data, startedAt);
+      } catch {
+        console.warn('Postgres assignment backup failed.');
+      }
+    }
+    return data;
   } finally {
     academic.close();
     classroom.close();
@@ -170,7 +207,7 @@ async function fetchSource(source, context) {
 }
 
 // Local mode keeps the last good read of each source, so a failed refresh doesn't empty the
-// app. Hosted mode keeps nothing: the app holds its own copy, and a shared one could leak.
+// app. Hosted refreshes use a request-scoped cache.
 const localCache = new Map();
 
 async function snapshot(context) {
@@ -261,16 +298,18 @@ const model = {
 const ai = createAi(model);
 // Matches unfiled assignments to their class's topics: a few cheap calls, remembered on disk.
 const topicMatcher = createTopicMatcher({ ...model, path: cachePath() });
-// Sessions and ratings in one JSON file, so they last as long as the machine does.
 const focus = createFocus({
-  store: openFocusStore(process.env.TALON_FOCUS_DATA ?? 'focus-data.json'),
+  store: openFocusStore(process.env.TALON_FOCUS_DATA ?? 'focus-data.json', {
+    database: sql && postgresFocus(sql, BLACKBAUD_INSTANCE),
+    dailyBoard,
+  }),
   ai: createFocusAi(model),
 });
 
 // One line per request: method, a fixed route name, status and time. No address, header, body or user.
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
-const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, log });
+const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, studentStore, currentStudent, log });
 const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
 createGatewayServer((request, response) => {
   if (proxy && LMSPEC_PATH.test(request.url ?? '')) return proxy(request, response);

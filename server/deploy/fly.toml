@@ -4,7 +4,7 @@ primary_region = 'iad'
 
 [env]
   TALON_GATEWAY_HTTP2 = 'true'
-  # On the talon_data volume, so the leaderboard and topic cache survive restarts and deploys.
+  # The volume keeps the topic cache and seeds Postgres from legacy focus data.
   TALON_FOCUS_DATA = '/data/talon/focus-data.json'
 
 [mounts]

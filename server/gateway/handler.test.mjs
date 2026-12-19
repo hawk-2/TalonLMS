@@ -266,3 +266,29 @@ test('hosted: configured browsers can preflight workspace requests without bypas
     await server.close();
   }
 });
+
+test('local cloud backups use the Blackbaud identity rather than a supplied student ID', async () => {
+  const local = new Map();
+  const server = await serve({
+    teamToken: TOKEN,
+    currentStudent: async (session) => new Map([['alice-session', 'alice'], ['bob-session', 'bob']]).get(session),
+    studentStore: {
+      read: async (student, document) => document === 'local' ? local.get(student) ?? null : null,
+      save: async (student, document, backup) => local.set(student, backup),
+    },
+  });
+  const backup = { liveBlocks: [], estimates: { assignment: 20 }, seen: [] };
+  const request = (session, body) => fetch(`${server.base}/api/student-data`, {
+    method: body ? 'PUT' : 'GET',
+    headers: { authorization: `Bearer ${TOKEN}`, 'x-talon-blackbaud-session': session },
+    body: body && JSON.stringify(body),
+  });
+  try {
+    assert.equal((await request('unverified-session', backup)).status, 401);
+    assert.equal((await request('alice-session', { ...backup, student: 'bob' })).status, 200);
+    assert.deepEqual((await (await request('alice-session')).json()).local, backup);
+    assert.equal((await (await request('bob-session')).json()).local, null);
+  } finally {
+    await server.close();
+  }
+});
