@@ -4,6 +4,8 @@ primary_region = 'iad'
 
 [env]
   TALON_GATEWAY_HTTP2 = 'true'
+  # The packaged desktop app on macOS and Linux.
+  TALON_GATEWAY_WEB_ORIGINS = 'tauri://localhost'
   # The volume keeps the topic cache and seeds Postgres from legacy focus data.
   TALON_FOCUS_DATA = '/data/talon/focus-data.json'
 

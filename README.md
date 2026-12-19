@@ -37,7 +37,7 @@ Run `tools/deploy-web.sh` to build the web app and deploy it to https://talon-mo
 
 ## Desktop
 
-Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `bun run desktop` from the root. The shell runs the same live workspace and Blackbaud sign-in as the web browser. The development shell uses Vite’s Fly proxy. A packaged build connects directly to Fly and needs its webview origin in the gateway allowlist. On macOS that origin is `tauri://localhost`. Blackbaud sign-in opens in the system browser, and you paste the callback URL back into Talon.
+Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `bun run desktop` from the root. The shell runs the same live workspace and Blackbaud sign-in as the web browser. The development shell uses Vite’s Fly proxy. A packaged build connects directly to Fly and needs its webview origin in the gateway allowlist. `server/deploy/fly.toml` allows `tauri://localhost`, which macOS and Linux builds use. Windows builds use `http://tauri.localhost`, which isn't allowed yet. Blackbaud sign-in opens in the system browser, and you paste the callback URL back into Talon.
 
 To build a macOS app, run `(cd desktop && ../node_modules/.bin/tauri build --bundles app)`. It's written to `desktop/src-tauri/target/release/bundle/macos`. The app isn't signed or notarized.
 
