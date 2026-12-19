@@ -47,6 +47,11 @@ function standingText(rows: LeaderboardRow[]): string | null {
 }
 const gap = (a: LeaderboardRow, b: LeaderboardRow) => Math.max(0, Math.round((a.rating ?? 0) - (b.rating ?? 0)));
 
+// The phone layout is a single column. On wide browser windows keep it readable and keep the
+// lying feather close to its designed size instead of stretching it across the whole screen.
+const MAX_CONTENT_WIDTH = 560;
+const MAX_FEATHER_WIDTH = 360;
+
 export function Tonight() {
   const { assignments, announcements, blocks, courses: names, seen, today } = useStore();
   const { refreshing, pull } = usePullRefresh();
@@ -55,6 +60,8 @@ export function Tonight() {
   const nowMs = useNow(current ? 1000 : 30000);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const edge = Math.max(space.lg, (width - MAX_CONTENT_WIDTH) / 2 + space.lg);
+  const featherWidth = Math.min(MAX_FEATHER_WIDTH, Math.max(1, Math.min(width, MAX_CONTENT_WIDTH) - 2 * space.lg));
   const round = roundAt(nowMs);
   const night = currentNight(round ?? nextRound(nowMs), sessions, nowMs);
   const items = eveningItems(plan, blocks, assignments, nowMs, (round ?? nextRound(nowMs)).closesAt);
@@ -87,7 +94,7 @@ export function Tonight() {
           <View style={[styles.scene, { height: sceneHeight }]}>
             <Animated.View accessible={false} aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={[styles.hawk, hawkStyle]}><SoaringHawk size={hawkSize} /></Animated.View>
           </View>
-          <Press accessibilityRole="link" accessibilityLabel="Last night’s results" onPress={() => router.push('/results')} style={[styles.last, { top: insets.top + space.sm }]}><Text variant="label">Last night</Text><ChevronRight size={18} color={palette.dark.text} /></Press>
+          <Press accessibilityRole="link" accessibilityLabel="Last night’s results" onPress={() => router.push('/results')} style={[styles.last, { top: insets.top + space.sm, right: edge }]}><Text variant="label">Last night</Text><ChevronRight size={18} color={palette.dark.text} /></Press>
           <Land order={0} style={styles.hero}>
               <StaleNotice />
               {planError ? <Text color="error" accessibilityRole="alert">{planError}</Text> : null}
@@ -112,10 +119,11 @@ export function Tonight() {
               </> : plan ? <><Text variant="hero" accessibilityRole="header">You’re done for tonight</Text><Text>{durationText(night.minutes)} worked</Text></> : null}
           </Land>
           <Ground bottom={insets.bottom + TAB_SPACE}>
+            <View style={styles.column}>
             {standing ? <Press accessibilityRole="link" accessibilityLabel={`${standing}. Open the flock`} onPress={() => router.navigate('/leaderboard')} style={styles.standing}><Text variant="item" style={styles.grow}>{standing}</Text><ChevronRight size={18} color={palette.dark.textMuted} /></Press> : null}
             {night.sessions.length ? <Land order={1} style={styles.section}>
               <Text variant="heading" accessibilityRole="header">So far tonight</Text>
-              <Feather width={Math.max(1, width - 2 * space.lg)} height={72} bands={bands} grow down />
+              <Feather width={featherWidth} height={72} bands={bands} grow down style={styles.feather} />
               <View style={styles.metric}><Roll text={String(night.minutes)} size={40} accessibilityLabel={`${night.minutes} minutes worked`} /><Text color="textMuted">min worked</Text></View><Text color="textMuted">{night.unlocks} {night.unlocks === 1 ? 'unlock' : 'unlocks'}</Text>
             </Land> : null}
             <Land order={2} style={styles.section}><Text variant="heading" accessibilityRole="header">Later</Text>
@@ -134,6 +142,7 @@ export function Tonight() {
               {unseen.map((a) => <Press key={a.id} accessibilityRole="link" accessibilityLabel={`${a.course}: ${a.text}`} onPress={() => router.navigate({ pathname: '/classroom', params: { view: 'announcements', announcement: a.id } })} style={styles.quietRow}><Text variant="item">{a.course}</Text><Text color="textMuted" numberOfLines={2}>{a.text}</Text></Press>)}
               {surveyDue ? <Press accessibilityRole="link" accessibilityLabel="How did last night go? Take the survey" onPress={() => router.push('/survey')} style={styles.quietRow}><Text variant="item">How did last night go?</Text><Text color="textMuted">Take the survey</Text></Press> : null}
             </Land>
+            </View>
           </Ground>
         </LandGroup>
       </ScrollView>
@@ -173,5 +182,5 @@ function ChangePlan() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 }, scene: { justifyContent: 'center', alignItems: 'center' }, last: { position: 'absolute', right: space.lg, zIndex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.xs }, course: { flexDirection: 'row', alignItems: 'center', gap: space.sm }, chip: { width: 12, height: 12, borderRadius: 3 }, hawk: { alignItems: 'center' }, hero: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl }, section: { gap: space.md }, standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 }, metric: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm }, row: { flexDirection: 'row', alignItems: 'center', gap: space.md }, grow: { flex: 1, minWidth: 0 }, dot: { width: 9, height: 9, borderRadius: 5 }, time: { width: 76 }, laterRow: { minHeight: 44, justifyContent: 'center' }, assignmentRow: { minHeight: 56, justifyContent: 'center', paddingVertical: space.sm }, quietRow: { minHeight: 44, justifyContent: 'center', paddingVertical: space.sm }, choice: { minHeight: 48, justifyContent: 'center' }, inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: palette.dark.surface, borderRadius: radius.control, paddingHorizontal: space.md, minHeight: 56 }, input: { flex: 1, minWidth: 0, color: palette.dark.text, fontFamily: fonts.body, fontSize: 16, minHeight: 48 }, send: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.dark.primary },
+  flex: { flex: 1 }, scene: { justifyContent: 'center', alignItems: 'center' }, last: { position: 'absolute', right: space.lg, zIndex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.xs }, course: { flexDirection: 'row', alignItems: 'center', gap: space.sm }, chip: { width: 12, height: 12, borderRadius: 3 }, hawk: { alignItems: 'center' }, hero: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl }, column: { width: '100%', maxWidth: MAX_CONTENT_WIDTH - 2 * space.lg, alignSelf: 'center', gap: space.xxxl }, feather: { alignSelf: 'center' }, section: { gap: space.md }, standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 }, metric: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm }, row: { flexDirection: 'row', alignItems: 'center', gap: space.md }, grow: { flex: 1, minWidth: 0 }, dot: { width: 9, height: 9, borderRadius: 5 }, time: { width: 76 }, laterRow: { minHeight: 44, justifyContent: 'center' }, assignmentRow: { minHeight: 56, justifyContent: 'center', paddingVertical: space.sm }, quietRow: { minHeight: 44, justifyContent: 'center', paddingVertical: space.sm }, choice: { minHeight: 48, justifyContent: 'center' }, inputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: palette.dark.surface, borderRadius: radius.control, paddingHorizontal: space.md, minHeight: 56 }, input: { flex: 1, minWidth: 0, color: palette.dark.text, fontFamily: fonts.body, fontSize: 16, minHeight: 48 }, send: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.dark.primary },
 });

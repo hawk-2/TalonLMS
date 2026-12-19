@@ -2,6 +2,9 @@ import { roundOpenHour } from './rounds.mjs';
 
 export const STUDENT_ROUTE = '/api/student-data';
 
+// Bun's Postgres client returns jsonb as text, while older rows may already be objects.
+const readJsonb = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
+
 export function studentKey(ref, instance) {
   if (ref?.provider_id === 'blackbaud' && ref.instance_id === instance &&
       ref.kind === 'RESOURCE_KIND_USER' && ref.resource_id) {
@@ -38,7 +41,7 @@ export function createStudentStore(sql) {
         SELECT data FROM talon_student_documents
         WHERE student_key = ${student} AND document = ${document}
       `;
-      return row?.data ?? null;
+      return row?.data === undefined ? null : readJsonb(row.data);
     },
     async save(student, document, data, startedAt = new Date()) {
       await ready();
@@ -89,14 +92,15 @@ export function postgresFocus(sql, instance) {
       async read(operation) {
         await ready();
         const [{ data }] = await sql`SELECT data FROM talon_focus_state WHERE instance = ${instance}`;
-        return operation(data);
+        return operation(readJsonb(data));
       },
       async mutate(operation) {
         await ready();
         return sql.begin(async (tx) => {
           const [{ data }] = await tx`SELECT data FROM talon_focus_state WHERE instance = ${instance} FOR UPDATE`;
-          const result = operation(data);
-          await tx`UPDATE talon_focus_state SET data = ${JSON.stringify(data)}::jsonb WHERE instance = ${instance}`;
+          const current = readJsonb(data);
+          const result = operation(current);
+          await tx`UPDATE talon_focus_state SET data = ${JSON.stringify(current)}::jsonb WHERE instance = ${instance}`;
           return result;
         });
       },
