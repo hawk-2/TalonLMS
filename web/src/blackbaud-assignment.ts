@@ -1,6 +1,7 @@
 import { LitElement, html, type PropertyValues } from "lit";
 import type { Assignment } from "../../mobile/src/data/types";
 import { dueLabel } from "../../mobile/src/data/logic";
+import type { FocusStore } from "./focus-store.ts";
 import type { BlackbaudSignIn } from "./blackbaud-sign-in";
 
 export const progressLabels = {
@@ -24,6 +25,9 @@ class BlackbaudAssignmentCard extends LitElement {
     assignment: { attribute: false },
     capabilities: { attribute: false },
     connection: { attribute: false },
+    store: { attribute: false },
+    onStart: { attribute: false },
+    estimatePlausible: { attribute: false },
     info: { state: true },
     busy: { state: true },
     saving: { state: true },
@@ -34,6 +38,9 @@ class BlackbaudAssignmentCard extends LitElement {
   assignment!: BlackbaudAssignment;
   capabilities?: AssignmentCapabilities;
   connection?: BlackbaudSignIn;
+  store: FocusStore | null = null;
+  onStart: () => void = () => {};
+  estimatePlausible = false;
   private info?: AssignmentDetail;
   private busy = false;
   private saving = false;
@@ -114,6 +121,10 @@ class BlackbaudAssignmentCard extends LitElement {
       <h2>${assignment.title}</h2>
       <p>${assignment.course} / ${assignment.source}</p>
       <p>${dueLabel(assignment.due, date)}</p>
+      ${this.store && assignment.status === "open" ? html`
+        ${this.store.estimate(assignment).rated ? html`<p>About ${this.store.estimate(assignment).minutes} min</p>${this.store.estimate(assignment).reason ? html`<small>${this.store.estimate(assignment).reason}</small>` : ""}` : this.estimatePlausible ? html`<p>Estimating…</p>` : ""}
+        <al-button variant="outline" ?disabled=${!!this.store.current} @click=${this.onStart}>Start focus</al-button>
+        ${this.store.current ? html`<p>Finish the session that's running first.</p>` : ""}` : ""}
       <al-divider></al-divider>
       <h3>Instructions</h3>
       ${instructions ? html`<p class="assignment-instructions">${instructions}</p>` : ""}

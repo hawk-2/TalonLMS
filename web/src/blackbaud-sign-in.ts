@@ -2,16 +2,15 @@ import { isTauri } from "@tauri-apps/api/core";
 import { LitElement, html } from "lit";
 import {
   AccountError,
-  askChat,
   finishSignIn,
   isBlackbaudCallback,
   loadSnapshot,
   startSignIn,
   type Account,
 } from "../../mobile/src/data/account";
-import type { Workspace } from "../../mobile/src/data/chat-workspace";
 import type { Records } from "../../mobile/lmspec/direct.mjs";
 import type { AssignmentCapabilities, AssignmentDetail, Progress } from "./blackbaud-assignment";
+import type { FocusAccount } from "./focus-store";
 
 const configuredGateway = (import.meta.env.VITE_TALON_GATEWAY ?? "https://talon-hawk2.fly.dev").replace(/\/+$/, "");
 const gateway = import.meta.env.DEV ? "" : configuredGateway;
@@ -54,7 +53,7 @@ function storeAccount(account?: BrowserAccount) {
 export type BlackbaudState = {
   signedIn: boolean;
   records?: Records;
-  historyKey?: string;
+  accountKey?: string;
   syncing: boolean;
   capabilities?: AssignmentCapabilities;
   error: string;
@@ -163,9 +162,7 @@ export class BlackbaudSignIn extends LitElement {
       detail: {
         signedIn: Boolean(this.account),
         records: this.records,
-        historyKey: this.account?.blackbaud && this.account.historyOwner
-          ? `talon.chat.v1:${JSON.stringify([storageKey, this.account.blackbaud.instance, this.account.historyOwner])}`
-          : undefined,
+        accountKey: this.focusAccount()?.key,
         capabilities: this.capabilities,
         syncing: Boolean(this.account) && this.pending,
         error: this.error,
@@ -357,17 +354,12 @@ export class BlackbaudSignIn extends LitElement {
     return result;
   }
 
-  ask(deviceId: string, messages: Parameters<typeof askChat>[4], workspace: Workspace, signal: AbortSignal) {
-    if (!this.account) throw new AccountError("expired", "Sign in to Blackbaud to use Chat.");
-    return askChat(
-      (url, init) => gatewayFetch(url, { ...init, signal }),
-      gateway,
-      this.account.teamCode,
-      deviceId,
-      messages,
-      workspace,
-      signal,
-    );
+  /** The account the focus timer posts as. Undefined when signed out. */
+  focusAccount(): FocusAccount | undefined {
+    const account = this.account;
+    if (!account?.blackbaud || !account.historyOwner) return;
+    const key = `talon.focus.v1:${JSON.stringify([storageKey, account.blackbaud.instance, account.historyOwner])}`;
+    return { key, gateway, teamCode: account.teamCode, fetch: gatewayFetch };
   }
 
   refresh() {

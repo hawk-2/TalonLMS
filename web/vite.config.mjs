@@ -92,6 +92,11 @@ export default defineConfig(({ mode }) => {
   const { VITE_TALON_GATEWAY = "https://talon-hawk2.fly.dev" } = loadEnv(mode, fileURLToPath(new URL(".", import.meta.url)));
   const proxy = { target: VITE_TALON_GATEWAY, changeOrigin: true };
   return {
+    // The shared code reads Expo's build-time variables, which don't exist in a browser.
+    define: {
+      "process.env.EXPO_PUBLIC_TALON_PREVIEW": '""',
+      "process.env.EXPO_PUBLIC_TALON_PREVIEW_AT": "null",
+    },
     esbuild: {
       tsconfigRaw: readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8"),
     },
@@ -110,7 +115,7 @@ export default defineConfig(({ mode }) => {
         "^/api/blackbaud/signin/(start|finish|renew)$": proxy,
         "^/api/snapshot$": proxy,
         "^/api/blackbaud/assignment$": proxy,
-        "^/api/ai/chat$": proxy,
+        "^/v1/": proxy,
         "^/lmspec\\.": proxy,
       },
     },

@@ -1,5 +1,4 @@
 import { readDraft } from "./submission";
-import "./chat";
 import { review } from "./intelligence";
 import { connections } from "./connections";
 import {
@@ -295,8 +294,6 @@ class Talon extends LitElement {
           @planner=${() => (this.page = "Planner")}
         ></talon-submission>`;
       case "Intelligence":
-        if (this.intelligence === "Smart Chat")
-          return html`<talon-chat></talon-chat>`;
         if (this.intelligence === "Plan")
           return review(
             this.blocks,
@@ -433,14 +430,14 @@ class Talon extends LitElement {
           : ""
       }
       ${this.page === "Planner" ? html`<nav class="tabs">${this.choices(["Week", "List"], this.list ? "List" : "Week", (mode) => (this.list = mode === "List"))}</nav>` : ""}
-      ${ai ? html`<nav class="tabs">${this.choices(["Analysis", "Plan", "Smart Chat"], this.intelligence, (v) => (this.intelligence = v))}</nav>` : ""}
+      ${ai ? html`<nav class="tabs">${this.choices(["Analysis", "Plan"], this.intelligence, (v) => (this.intelligence = v))}</nav>` : ""}
       <main>
         <header>
           <div>
             <h1>
-              ${this.page === "Assignment" ? work[0][0] : home ? "Monday, December 14" : ai && !analysis ? (this.intelligence === "Plan" ? "Review proposed schedule" : "Smart Chat") : this.page}
+              ${this.page === "Assignment" ? work[0][0] : home ? "Monday, December 14" : ai && !analysis ? "Review proposed schedule" : this.page}
             </h1>
-            ${this.page === "Assignment" ? "Classroom　/　Physics　/　Talon native LMS" : home ? (this.submitted ? "One assignment due tonight" : "Two assignments due tonight") : ai ? (analysis ? "Understand your workload before committing to a plan." : this.intelligence === "Plan" ? "Review timing, constraints and changes before saving." : "Intelligence / Study assistance") : this.page === "Classroom" ? "Six assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
+            ${this.page === "Assignment" ? "Classroom　/　Physics　/　Talon native LMS" : home ? (this.submitted ? "One assignment due tonight" : "Two assignments due tonight") : ai ? (analysis ? "Understand your workload before committing to a plan." : "Review timing, constraints and changes before saving.") : this.page === "Classroom" ? "Six assignments across four classes" : this.page === "Planner" ? "December 14–20, 2026" : ""}
           </div>
           ${
             this.page === "Planner"
@@ -453,7 +450,7 @@ class Talon extends LitElement {
                 >`
               : ""
           }
-          ${ai ? (analysis ? html`<div><al-button @click=${() => (this.intelligence = "Plan")}>Review suggested plan</al-button> <al-button variant="outline" @click=${() => (this.intelligence = "Smart Chat")}>Smart Chat</al-button></div>` : html`<al-button variant="outline" @click=${() => (this.intelligence = "Analysis")}>Back to Intelligence</al-button>`) : ""}
+          ${ai ? (analysis ? html`<al-button @click=${() => (this.intelligence = "Plan")}>Review suggested plan</al-button>` : html`<al-button variant="outline" @click=${() => (this.intelligence = "Analysis")}>Back to Intelligence</al-button>`) : ""}
           ${this.page === "Classroom" ? this.link("Settings", "Manage sources") : ""}
           ${home ? html`<al-button variant="outline" @click=${() => (this.page = "Planner")}>Open planner</al-button>` : ""}
         </header>

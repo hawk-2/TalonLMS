@@ -8,11 +8,20 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 
 - The gateway can keep class snapshots and planner backups in Postgres, and the leaderboard in Redis.
 - `tools/deploy-web.sh` builds the web app and deploys it.
+- Tonight on the web and desktop: what to work on now, time estimates for each assignment, the focus timer with unlocks and pauses, and changes to the plan in your own words.
+- Last night's report and the leaderboard on the web and desktop.
+- Paste your phone's Install ID into Settings on the web, and both count as one student on the leaderboard.
+- The web refreshes your classes every 5 minutes and keeps your study blocks after a reload.
 
 ### Changed
 
-- The website is now the web app, built on Alula, instead of the phone app in a browser. Sign in again there. The focus timer, leaderboard and travel settings are only in the phone app.
+- The website is now the web app, built on Alula, instead of the phone app in a browser. Sign in again there. Travel times, the calendar and the survey are only in the phone app.
+- Tonight replaces Home on the web.
 - The leaderboard shows tonight's round only.
+
+### Removed
+
+- Smart Chat on the web and desktop.
 
 ### Fixed
 

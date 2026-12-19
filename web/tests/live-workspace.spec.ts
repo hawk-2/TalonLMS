@@ -33,6 +33,9 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
     } });
   });
 
+  await page.route("**/v1/**", (route) => new URL(route.request().url()).pathname === "/v1/difficulty"
+    ? route.fulfill({ status: 503, json: { error: "Not in this test." } }) : route.fulfill({ status: 204 }));
+
   const progressRef = { provider_id: "blackbaud", instance_id: "school", kind: "RESOURCE_KIND_STUDENT_ASSIGNMENT", resource_id: "1:2" };
   let updatedProgress = false;
   await page.route("**/lmspec.classroom.v1.ClassroomService/*", async (route) => {
@@ -62,7 +65,7 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Home", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tonight", exact: true })).toBeDisabled();
   await expect(page.getByText(/Demo workspace/)).toHaveCount(0);
   const panel = page.locator("talon-blackbaud-sign-in");
   await panel.getByLabel("School username or email").fill("student");
@@ -107,108 +110,14 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
   await expect(preview).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Plan", exact: true }).click();
-  await expect(page.locator(".calendar").getByText("School assignment")).toBeVisible();
-  let chatCalls = 0;
-  await page.route("**/api/ai/chat", async (route) => {
-    expect(route.request().headers().authorization).toBe("Bearer test-team");
-    const items = route.request().postDataJSON().workspace.items;
-    if (chatCalls++ === 0) {
-      expect(items).toEqual([]);
-      await route.fulfill({ json: {
-        reply: "## Study guide\n\nUse **active recall**. [Unsafe link](javascript:alert%281%29)\n\n- Review notes\n- Practice\n\n<img src=x onerror=alert(1)>",
-        sources: [],
-      } });
-      return;
-    }
-    const assignment = items.find((item: { kind: string }) => item.kind === "assignment");
-    expect(assignment.title).toBe("School assignment");
-    expect(items.find((item: { kind: string }) => item.kind === "material").title).toBe("Chapter 1 handout");
-    await route.fulfill({ json: {
-      reply: "Assignment summary",
-      sources: [{ id: assignment.id }, { id: items.find((item: { kind: string }) => item.kind === "announcement").id }],
-      blocks: [
-        {
-          type: "diagram",
-          nodes: [{ id: "read", label: "Read" }, { id: "review", label: "Review" }],
-          edges: [{ from: "read", to: "review", label: "then" }],
-        },
-        { type: "assignments", items: [{ id: assignment.id, title: assignment.title, course: "History", status: "open", due: "2026-12-16" }] },
-        { type: "checklist", items: ["Outline your answer"] },
-        { type: "table", title: "Priorities", columns: ["Work", "When"], rows: [["History", "Tomorrow"]] },
-        { type: "timeline", items: [{ when: "Today", label: "Review the chapter" }] },
-        { type: "callout", tone: "tip", text: "Take a **short break**." },
-      ],
-    } });
-  });
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Smart Chat" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Smart Chat" })).toHaveCount(0);
-  const contextButton = page.getByRole("button", { name: "No classes" });
-  const classPanel = page.locator(".study-class-context");
-  const composer = page.locator(".study-composer");
-  await expect(page.getByRole("checkbox", { name: "History" })).toBeVisible();
-  expect((await classPanel.boundingBox())!.x).toBeGreaterThan((await composer.boundingBox())!.x);
-  await page.setViewportSize({ width: 375, height: 800 });
-  await expect(contextButton).toBeVisible();
-  await expect(page.getByRole("button", { name: "Attach a text file" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add context" })).toBeVisible();
-  await contextButton.click();
-  await expect(page.getByRole("checkbox", { name: "History" })).toBeVisible();
-  await page.getByRole("button", { name: "Done" }).click();
-  await expect(classPanel).toBeHidden();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByLabel("Ask a study question").fill("How should I study?");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Study guide" })).toBeVisible();
-  await expect(page.locator(".chat-markdown strong")).toHaveText("active recall");
-  await expect(page.locator(".chat-markdown li")).toHaveCount(2);
-  await expect(page.getByRole("link", { name: "Unsafe link" })).toHaveCount(0);
-  await expect(page.locator(".chat-markdown img")).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "History" }).check();
-  await page.getByLabel("Ask a study question").fill("What should I do first?");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByRole("table", { name: "Priorities" })).toContainText("Tomorrow");
-  await expect(page.getByText("Review the chapter")).toBeVisible();
-  const diagram = page.getByRole("img", { name: "Diagram. Read then Review" });
-  await expect(diagram).toBeVisible();
-  const diagramRows = await diagram.locator("rect").evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute("y"))));
-  expect(diagramRows).toHaveLength(2);
-  expect(diagramRows[1]).toBeGreaterThan(diagramRows[0]);
-  await expect(diagram.locator("polyline")).toHaveCount(1);
-  const sources = page.getByRole("list", { name: "Sources", exact: true });
-  await expect(sources.getByRole("listitem")).toHaveCount(2);
-  await expect(sources.getByRole("button", { name: "School assignment" })).toBeVisible();
-  await expect(page.locator(".chat-markdown strong").last()).toHaveText("short break");
-  const checklist = page.getByRole("checkbox", { name: "Outline your answer" });
-  await checklist.check();
-  await expect(checklist).toBeChecked();
-  await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await expect(page.getByRole("table", { name: "Priorities" })).toHaveCount(0);
-  await expect(page.getByRole("checkbox", { name: "History" })).not.toBeChecked();
-  await page.getByRole("button", { name: "Past chats", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Past chats" })).toBeVisible();
-  await page.locator(".study-history-list").getByRole("button", { name: /How should I study/ }).click();
-  await expect(page.getByRole("table", { name: "Priorities" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "History" })).toBeChecked();
-  await page.getByRole("checkbox", { name: "History" }).uncheck();
-  expect(chatCalls).toBe(2);
-  await page.getByRole("button", { name: "Open School assignment", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "School assignment" })).toBeVisible();
+  await expect(page.locator(".calendar p").filter({ hasText: "planned by Talon" })).toContainText("School assignment");
+  await expect(page.locator(".calendar p").filter({ hasText: "Due" })).toContainText("School assignment");
   await page.reload();
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Classroom", exact: true })).toBeEnabled();
   releaseRestored();
   await expect(page.getByRole("button", { name: /School assignment/ })).toBeVisible();
   expect(snapshots).toBe(2);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await expect(page.getByRole("table", { name: "Priorities" })).toBeVisible();
-  await page.getByRole("button", { name: "New chat", exact: true }).click();
-  await page.getByRole("button", { name: "Past chats", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Past chats" })).toBeVisible();
-  await page.locator(".study-history-list").getByRole("button", { name: /How should I study/ }).click();
-  await expect(page.getByRole("heading", { name: "Study guide" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "History" })).not.toBeChecked();
-  expect(chatCalls).toBe(2);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(panel.getByText("Signed in to Blackbaud.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Refresh classes" })).toBeEnabled();
@@ -219,7 +128,7 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
   await expect(panel.getByLabel("Talon team code")).toHaveValue("");
   await page.reload();
   await expect(panel.getByRole("button", { name: "Start sign-in" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Home", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tonight", exact: true })).toBeDisabled();
   expect(snapshots).toBe(2);
 });
 

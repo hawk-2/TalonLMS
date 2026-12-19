@@ -21,7 +21,7 @@ Initialize the [Alula](https://github.com/hawk-2/alula) and [LMSpec](https://git
 
 From the repository root, run `bun run dev`. Open http://localhost:5173.
 
-Home, Classroom, Plan, and Chat use live Blackbaud records after sign-in. Classroom includes assignments and announcements. Plan shows your current week and suggested study blocks.
+After sign-in, the web app plans around your live Blackbaud records. Tonight shows your plan for tonight with time estimates, the focus timer, and last night's report. Classroom includes assignments and announcements. Plan shows your current week and suggested study blocks. Leaderboard ranks tonight's focus sessions. Talon has no chat.
 
 Run `bun run build` to check TypeScript and write to `web/dist` for local Tauri builds.
 

@@ -35,6 +35,7 @@ case "$mode" in
         ;;
     browser)
         bun install --frozen-lockfile
+        bun run test:web
         bun run test
         ;;
     desktop)

@@ -82,7 +82,7 @@ class AdapterPanel extends LitElement {
     return html`<al-card
       ><h2>${name}</h2>
       <p>
-        ${isTauri() ? (id === "merlin" ? "Merlin · localhost:50052" : "Corvus · localhost:50051") : url || "No gRPC-Web endpoint configured."}
+        ${isTauri() ? (id === "merlin" ? "Merlin · localhost:50052" : "Corvus · localhost:50051") : url || "Not available on the web yet."}
       </p>
       ${
         isTauri() || url

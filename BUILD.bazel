@@ -19,6 +19,7 @@ WEB_INPUTS = BUN_INPUTS + LMSPEC_INPUTS + ["tsconfig.json"] + glob([
     "external/alula/packages/alula/tsconfig.build.json",
     "external/alula/packages/tokens/src/**",
     "external/alula/tsconfig.json",
+    "mobile/src/components/tonight/items.ts",
     "mobile/src/data/**",
     "server/gateway/map.d.mts",
     "server/gateway/map.mjs",
