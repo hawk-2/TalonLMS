@@ -1,8 +1,11 @@
 <!doctype html>
-<html lang="en">
+<!-- The night color before the app loads, so the page never flashes white. It's an attribute because
+     Tauri answers a <style> tag here by blocking every style the app adds itself. -->
+<html lang="en" style="background: #0b1428">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0b1428" />
     <title>Talon</title>
   </head>
   <body>

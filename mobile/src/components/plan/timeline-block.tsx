@@ -7,7 +7,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, Line, Pattern, Rect } from 'react-native-svg';
 
-import { mixHex } from '@/components/scene/sky';
+import { mixHex } from '@/data/scene-shapes';
 import { Text } from '@/components/text';
 import { FADE, HEAVY } from '@/theme/motion';
 import { space } from '@/theme/tokens';

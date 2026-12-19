@@ -1,4 +1,4 @@
-import { LitElement, html, type PropertyValues } from "lit";
+import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { eveningItems, titleOf, type Item } from "../../mobile/src/components/tonight/items.ts";
 import {
   dueLabel,
@@ -10,16 +10,18 @@ import {
 } from "../../mobile/src/data/logic.ts";
 import { localDate, localTime } from "../../mobile/src/data/evening.ts";
 import { sessionTimes } from "../../mobile/src/data/focus-formulas.ts";
-import { currentNight } from "../../mobile/src/data/night.ts";
+import { currentNight, type Night } from "../../mobile/src/data/night.ts";
 import { nextRound, roundAt } from "../../mobile/src/data/rounds.ts";
 import type { Announcement, Assignment } from "../../mobile/src/data/types.ts";
 import type { FocusSession } from "../../mobile/src/data/focus-types.ts";
 import type { FocusStore } from "./focus-store.ts";
 import { timer } from "./focus-timer.ts";
+import { courseDot, courseNames, feathers } from "./course.ts";
+import { feather } from "./feather.ts";
 import { StoreController } from "./store-controller.ts";
 import { announcementList } from "./class-records";
 
-type Page = "Classroom" | "Plan" | "Leaderboard";
+type Page = "Classes" | "Plan" | "Flock";
 
 const unlocks = (count: number) => `${count} ${count === 1 ? "unlock" : "unlocks"}`;
 /** 3 pm, or 8:30 am. */
@@ -27,6 +29,7 @@ const shortTime = (ms: number) => timeLabel(localTime(ms)).replace(":00", "");
 
 class TonightView extends LitElement {
   static properties = {
+    top: { attribute: false },
     store: { attribute: false },
     assignments: { attribute: false },
     announcements: { attribute: false },
@@ -37,6 +40,8 @@ class TonightView extends LitElement {
     ended: { state: true },
   };
   store!: FocusStore;
+  /** The date and the page's views, drawn by the shell. */
+  top: TemplateResult | typeof nothing = nothing;
   assignments: Assignment[] = [];
   announcements: Announcement[] = [];
   openAssignment: (assignment: Assignment) => void = () => {};
@@ -108,9 +113,23 @@ class TonightView extends LitElement {
   /** The session that ended most recently, until the student taps Done. */
   private result(session: FocusSession) {
     const score = this.store.resultFor(session)?.score;
-    const minutes = Math.round(sessionTimes(session, session.endedAt ?? this.tick).taskMinutes);
-    return html`<h2 id="result-heading" tabindex="-1">Session finished</h2>
-      <p>${minutes} min worked</p>
+    const end = session.endedAt ?? this.tick;
+    const { taskMinutes, activeMinutes } = sessionTimes(session, end);
+    const minutes = Math.round(taskMinutes);
+    const splits = session.unlocks.map(
+      (u) =>
+        sessionTimes({ ...session, endedAt: undefined }, u.startedAt).activeMinutes /
+        Math.max(1, activeMinutes),
+    );
+    const band = {
+      id: session.id,
+      course: session.course,
+      minutes,
+      splits: splits.map((at) => Math.min(1, at)),
+    };
+    return html`<h2 class="task" id="result-heading" tabindex="-1">Session finished</h2>
+      <p class="focus-clock">${minutes}<small>min worked</small></p>
+      ${feather(feathers([band], courseNames(this.assignments)))}
       <p>${unlocks(session.unlocks.length)}${score === undefined ? "" : `, ${Math.round(score)} points`}</p>
       ${session.endReason === "submitted" ? html`<p>Blackbaud shows you turned it in.</p>` : ""}
       <al-button
@@ -123,7 +142,7 @@ class TonightView extends LitElement {
   }
 
   private heading(text: string) {
-    return html`<h2 id="tonight-heading" tabindex="-1">${text}</h2>`;
+    return html`<h2 id="tonight-heading" tabindex="-1" data-long=${text.length > 26}>${text}</h2>`;
   }
 
   /** What to do now, or what comes next. */
@@ -155,10 +174,12 @@ class TonightView extends LitElement {
     }
     const { reason } = store.estimate(assignment);
     const due = assignment.due ? `. Due ${this.dueText(assignment)}` : "";
-    return html`<p>${assignment.course}</p>
+    return html`<p class="course">
+        ${courseDot(assignment.course, courseNames(this.assignments))}${assignment.course}
+      </p>
       ${this.heading(titleOf(current))}
       <p>${minutesBetween(current.start, current.end)} min, until ${timeLabel(current.end)}${due}</p>
-      ${reason ? html`<p><small>${reason}</small></p>` : ""}
+      ${reason ? html`<p class="muted">${reason}</p>` : ""}
       <div class="actions">
         <al-button @click=${() => store.startFocus(assignment, current.part)}>Start</al-button>${split}
       </div>`;
@@ -199,7 +220,8 @@ class TonightView extends LitElement {
       ...open.filter((a) => risk.has(a.id)),
       ...filterAssignments(this.assignments, "upcoming", today).filter((a) => !risk.has(a.id)),
     ].slice(0, 4);
-    return html`<al-card>
+    const courses = courseNames(this.assignments);
+    return html`<section class="list">
       <h2>Due soon</h2>
       ${
         due.length
@@ -209,18 +231,24 @@ class TonightView extends LitElement {
                   class="assignment-action"
                   variant="outline"
                   @click=${() => this.openAssignment(a)}
-                  ><span
-                    ><strong>${a.title}</strong
-                    ><small
-                      >${a.course} · ${this.store.estimate(a).minutes} min · ${dueLabel(a.due, today)}</small
-                    >${risk.has(a.id) ? html`<small>Might not fit before it's due</small>` : ""}</span
+                  ><span class="entry"
+                    >${courseDot(a.course, courses)}<span
+                      ><strong>${a.title}</strong
+                      ><small>${a.course}, ${this.store.estimate(a).minutes} min</small>${
+                        risk.has(a.id)
+                          ? html`<small class="urgent">Might not fit before it's due</small>`
+                          : ""
+                      }</span
+                    ><span class="when" ?data-late=${!!a.due && a.due.date <= today}
+                      >${dueLabel(a.due, today)}</span
+                    ></span
                   ></al-button
                 >`,
             )
-          : html`<p>Nothing is coming up.</p>`
+          : html`<p class="muted">Nothing is coming up.</p>`
       }
-      ${this.link("All classes", "Classroom")}
-    </al-card>`;
+      ${this.link("All classes", "Classes")}
+    </section>`;
   }
 
   private link(text: string, page: Page) {
@@ -241,10 +269,19 @@ class TonightView extends LitElement {
     const other = index ? ranked[index - 1] : ranked[1];
     const gap = other ? Math.abs(Math.round((me.rating ?? 0) - (other.rating ?? 0))) : 0;
     const text = `${ordinal(me.rank)} of ${ranked.length} tonight`;
-    return html`<al-card>
-      <h2>Standing</h2>
-      ${this.link(other ? `${text}, ${gap} ${index ? "behind" : "ahead of"} ${other.name}` : text, "Leaderboard")}
-    </al-card>`;
+    return html`<al-button class="standing" variant="outline" @click=${() => this.navigate("Flock")}
+      >${other ? `${text}, ${gap} ${index ? "behind" : "ahead of"} ${other.name}` : text}</al-button
+    >`;
+  }
+
+  private soFar(night: Night) {
+    if (!night.sessions.length) return "";
+    return html`<section class="so-far">
+      <h2>So far tonight</h2>
+      ${feather(feathers(night.sessions, courseNames(this.assignments)))}
+      <p class="metric"><strong>${night.minutes}</strong> min worked</p>
+      <p class="muted">${unlocks(night.unlocks)}</p>
+    </section>`;
   }
 
   private dialogs() {
@@ -316,78 +353,79 @@ class TonightView extends LitElement {
     const night = currentNight(next, store.sessions, this.tick);
     const unsent = store.unsentCount;
     const running = store.current;
+    const courses = courseNames(this.assignments);
     return html`
-      ${
-        store.error
-          ? html`<al-alert tone="error" role="alert"
-              >${store.error}
-              <al-button variant="outline" @click=${() => store.clearError()}>Dismiss</al-button></al-alert
-            >`
-          : ""
-      }
-      ${unsent ? html`<p role="status">${unsent} ${unsent === 1 ? "session hasn't" : "sessions haven't"} been sent yet. Talon will keep trying.</p>` : ""}
-      <div class="grid">
-        <div>
-          <al-card class="now">
-            ${
-              running
-                ? timer(
-                    store,
-                    this.tick,
-                    (name) => {
-                      this.dialog = name;
-                    },
-                    this.assignments.find((a) => a.id === running.assignmentId),
-                  )
-                : this.ended
-                  ? this.result(this.ended)
-                  : this.now(current, upcoming, night.minutes)
-            }
-          </al-card>
-          ${this.dueSoon()}
+      <section class="hero" data-size=${running ? "full" : "tall"}>
+        ${this.top}
+        ${
+          store.error
+            ? html`<al-alert tone="error" role="alert"
+                >${store.error}
+                <al-button variant="outline" @click=${() => store.clearError()}>Dismiss</al-button></al-alert
+              >`
+            : ""
+        }
+        <div class="now">
           ${
-            news.length
-              ? html`<al-card>
-                  <h2>New announcements</h2>
-                  ${announcementList(news)}
-                </al-card>`
-              : ""
+            running
+              ? timer(
+                  store,
+                  this.tick,
+                  (name) => {
+                    this.dialog = name;
+                  },
+                  courses,
+                  this.assignments.find((a) => a.id === running.assignmentId),
+                )
+              : this.ended
+                ? this.result(this.ended)
+                : this.now(current, upcoming, night.minutes)
           }
         </div>
-        <div>
-          ${this.standing()}
-          ${
-            night.sessions.length
-              ? html`<al-card>
-                  <h2>So far tonight</h2>
-                  <p>${night.minutes} min worked, ${unlocks(night.unlocks)}</p>
-                </al-card>`
-              : ""
-          }
-          <al-card>
-            <h2>Later</h2>
+      </section>
+      <section class="ground">
+        ${unsent ? html`<p role="status">${unsent} ${unsent === 1 ? "session hasn't" : "sessions haven't"} been sent yet. Talon will keep trying.</p>` : ""}
+        <div class="grid">
+          <div>
+            ${this.soFar(night)} ${this.dueSoon()}
             ${
-              later.length
-                ? later.map((i) => html`<p>${timeLabel(i.start)} · ${titleOf(i)}</p>`)
-                : html`<p>Nothing else is planned.</p>`
+              news.length
+                ? html`<section class="list">
+                    <h2>New announcements</h2>
+                    ${announcementList(news)}
+                  </section>`
+                : ""
             }
-            ${this.link("Open plan", "Plan")}
-          </al-card>
-          <al-card>
-            <h2>Something changed?</h2>
-            <form @submit=${this.changePlan}>
-              <al-text-field
-                label="Tell Talon what's different tonight"
-                placeholder="Practice ran late"
-              ></al-text-field>
-              <al-button type="submit" variant="outline" ?disabled=${this.busy}
-                >${this.busy ? "Updating plan…" : "Update plan"}</al-button
-              >
-            </form>
-            ${this.reply ? html`<p role="status">${this.reply}</p>` : ""}
-          </al-card>
+          </div>
+          <div>
+            ${this.standing()}
+            <al-card>
+              <h2>Later</h2>
+              ${
+                later.length
+                  ? html`<ol class="later">
+                      ${later.map((i) => html`<li><time>${timeLabel(i.start)}</time><span>${titleOf(i)}</span></li>`)}
+                    </ol>`
+                  : html`<p class="muted">Nothing else is planned.</p>`
+              }
+              ${this.link("Open plan", "Plan")}
+            </al-card>
+            <al-card>
+              <h2>Something changed?</h2>
+              <form @submit=${this.changePlan}>
+                <al-text-field
+                  label="Tell Talon what's different tonight"
+                  placeholder="Practice ran late"
+                ></al-text-field>
+                <al-button type="submit" variant="outline" ?disabled=${this.busy}
+                  >${this.busy ? "Updating plan…" : "Update plan"}</al-button
+                >
+              </form>
+              ${this.reply ? html`<p role="status">${this.reply}</p>` : ""}
+            </al-card>
+          </div>
         </div>
-      </div>
+      </section>
       ${this.dialogs()}
     `;
   }

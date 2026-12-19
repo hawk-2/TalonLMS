@@ -16,7 +16,8 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 ### Changed
 
 - The website is now the web app, built on Alula, instead of the phone app in a browser. Sign in again there. Travel times, the calendar and the survey are only in the phone app.
-- Tonight replaces Home on the web.
+- The web and desktop apps look like the phone app: the sky, the city and the hawk at the top of every page, the same colors and fonts, and a timer that fills the window. There's one look now, so the Dark mode switch is gone.
+- On the web and desktop, Tonight replaces Home, Classes replaces Classroom, and the leaderboard is called Flock. In a narrow window the pages move to a bar at the bottom.
 - The leaderboard shows tonight's round only.
 
 ### Removed

@@ -1,4 +1,4 @@
-import { LitElement, html, svg } from "lit";
+import { LitElement, html, type TemplateResult } from "lit";
 import type { Records } from "../../mobile/lmspec/direct.mjs";
 import type { Assignment, StudyBlock } from "../../mobile/src/data/types";
 import { agendaFor, longDate, weekDays, weekLabel } from "../../mobile/src/data/planner";
@@ -13,15 +13,23 @@ import type { BlackbaudAssignment, Progress } from "./blackbaud-assignment";
 import "./blackbaud-assignment";
 import { FocusStore } from "./focus-store.ts";
 import { StoreController } from "./store-controller.ts";
-import { sessionClock } from "./focus-timer.ts";
+import { flight, sessionClock } from "./focus-timer.ts";
+import { currentNight } from "../../mobile/src/data/night.ts";
+import { nextRound, roundAt } from "../../mobile/src/data/rounds.ts";
+import { courseDot, courseNames } from "./course.ts";
+import { icon } from "./icons.ts";
 import { lastNight } from "./last-night.ts";
 import { leaderboard } from "./leaderboard.ts";
 import "./tonight";
 import "./focus-settings";
 import "./alula";
+import "./scene.ts";
+import "./theme.ts";
 import "./style.css";
+import "./night.css";
 
-const pages = ["Tonight", "Classroom", "Plan", "Leaderboard", "Search", "Settings"] as const;
+// In the order of the phone's tab bar. Search has no tab there.
+const pages = ["Tonight", "Plan", "Flock", "Classes", "Settings", "Search"] as const;
 type Page = (typeof pages)[number];
 const today = () => new Intl.DateTimeFormat("sv-SE").format(new Date());
 
@@ -65,6 +73,7 @@ class TalonWeb extends LitElement {
   disconnectedCallback() {
     clearInterval(this.refreshTimer); clearInterval(this.clockTimer);
     document.removeEventListener("visibilitychange", this.visibility);
+    this.heroSize.disconnect(); this.measured = undefined;
     this.store?.stop(); this.store = null; this.storeKey = ""; this.controller.setStore(null);
     document.title = "Talon";
     super.disconnectedCallback();
@@ -82,7 +91,8 @@ class TalonWeb extends LitElement {
     this.refreshTimer = setInterval(() => this.refreshClasses(), 300000);
     this.clockTimer = setInterval(() => { this.tick = Date.now(); }, 1000);
     document.addEventListener("visibilitychange", this.visibility);
-    document.documentElement.dataset.alTheme = localStorage.getItem("talon.theme") ?? "light";
+    // One look at every hour, as on the phone.
+    document.documentElement.dataset.alTheme = "dark";
   }
 
   private updateConnection(event: CustomEvent<BlackbaudState>) {
@@ -115,8 +125,8 @@ class TalonWeb extends LitElement {
     if (this.blackbaud.syncing && !this.blackbaud.records) return html`<al-progress label="Refreshing Blackbaud classes…"></al-progress>`;
     if (!this.blackbaud.error) return "";
     return html`<al-alert tone="error" role="alert">
-      ${this.blackbaud.error}
-      <al-button variant="outline" @click=${() => this.connection?.refresh()}>Retry refresh</al-button>
+      Couldn't refresh your classes. ${this.blackbaud.error.replace(/ Try again\.$/, "")}
+      <al-button variant="outline" @click=${() => this.connection?.refresh()}>Try again</al-button>
     </al-alert>`;
   }
 
@@ -124,47 +134,35 @@ class TalonWeb extends LitElement {
     return html`
       ${connections(html`<talon-blackbaud-sign-in @blackbaud-state=${this.updateConnection}></talon-blackbaud-sign-in>`)}
       ${this.store ? html`<talon-focus-settings .store=${this.store}></talon-focus-settings>` : ""}
-      <al-card>
-        <h2>Appearance</h2>
-        <al-switch
-          label="Dark mode"
-          .checked=${document.documentElement.dataset.alTheme === "dark"}
-          @change=${(event: Event) => {
-            const theme = (event.target as HTMLInputElement).checked ? "dark" : "light";
-            document.documentElement.dataset.alTheme = theme;
-            localStorage.setItem("talon.theme", theme);
-          }}
-        ></al-switch>
-      </al-card>`;
+    `;
   }
 
   private goToAssignment(assignment: Assignment) {
     this.selected = assignment.id;
-    if (this.page !== "Classroom") {
+    if (this.page !== "Classes") {
       this.course = "";
       this.filter = "all";
     }
     this.classroomView = "Assignments";
-    this.page = "Classroom";
+    this.page = "Classes";
   }
 
   private assignments(title: string, assignments: Assignment[]) {
-    return html`<al-card>
-      <header>
-        <h2>${title}</h2>
-      </header>
-      <div class="row labels"><span>Assignment</span><span>Course / source</span><span>Due</span></div>
+    const courses = courseNames(this.blackbaud.records?.assignments ?? []);
+    const date = today();
+    return html`<section class="list">
+      <h2>${title}</h2>
       ${assignments.length ? assignments.map((assignment) => html`
         <al-button class="assignment-action" variant="outline"
-          data-selected=${this.page === "Classroom" && assignment.id === this.selected}
+          data-selected=${this.page === "Classes" && assignment.id === this.selected}
           @click=${() => this.goToAssignment(assignment)}>
-          <span class="row">
-            <span>${assignment.title}</span>
-            <span>${assignment.course}<small>${assignment.source}</small></span>
-            <span>${dueLabel(assignment.due, today())}</span>
+          <span class="entry">
+            ${courseDot(assignment.course, courses)}
+            <span><strong>${assignment.title}</strong><small>${assignment.course}, ${assignment.source}</small></span>
+            <span class="when" ?data-late=${!!assignment.due && assignment.status === "open" && assignment.due.date <= date}>${dueLabel(assignment.due, date)}</span>
           </span>
-        </al-button>`) : html`<p>No matching assignments.</p>`}
-    </al-card>`;
+        </al-button>`) : html`<p class="muted">No matching assignments.</p>`}
+    </section>`;
   }
 
   private updateProgress(event: CustomEvent<{ id: string; progress: Progress }>) {
@@ -188,7 +186,7 @@ class TalonWeb extends LitElement {
   }
 
   private tabs(options: string[], selected: string, choose: (value: string) => void) {
-    return html`<nav class="tabs workspace-nav">
+    return html`<nav class="tabs" aria-label="View">
       ${options.map((option) => html`<al-button variant="outline" data-current=${option === selected}
         @click=${() => choose(option)}>${option}</al-button>`)}
     </nav>`;
@@ -198,7 +196,7 @@ class TalonWeb extends LitElement {
     const { store } = this;
     const agenda = agendaFor(date, store?.blocks ?? [], assignments);
     const planned = date === today() ? (store?.plan?.blocks ?? []).filter((b) => b.date === date && b.kind === "work") : [];
-    if (!agenda.length && !planned.length) return html`<p>Nothing scheduled.</p>`;
+    if (!agenda.length && !planned.length) return html`<p class="muted">Nothing scheduled.</p>`;
     return html`${agenda.map((entry) => html`
       <p><strong>${entry.title}</strong>
         <small>${entry.time ? (entry.end ? timeRange(entry.time, entry.end) : timeLabel(entry.time)) : "Due, time unknown"}</small>
@@ -209,17 +207,17 @@ class TalonWeb extends LitElement {
         <small>${timeRange(b.start, b.end)}, planned by Talon</small></p>`)}`;
   }
 
-  private content({ assignments, announcements }: Records) {
+  private content({ assignments, announcements }: Records, top: TemplateResult) {
     const date = today();
     const news = newAnnouncements(announcements, []);
     const days = weekDays(date);
     switch (this.page) {
       case "Tonight":
-        return this.store ? this.tonightView === "Last night" ? lastNight(this.store) : html`<talon-tonight .store=${this.store} .assignments=${assignments} .announcements=${announcements}
+        return this.store ? this.tonightView === "Last night" ? lastNight(this.store, top, courseNames(assignments)) : html`<talon-tonight .top=${top} .store=${this.store} .assignments=${assignments} .announcements=${announcements}
           .openAssignment=${(a: Assignment) => this.goToAssignment(a)} .navigate=${(page: Page) => { this.page = page; }}></talon-tonight>` : "";
-      case "Leaderboard":
-        return this.store ? leaderboard(this.store) : "";
-      case "Classroom": {
+      case "Flock":
+        return this.store ? leaderboard(this.store, top) : "";
+      case "Classes": {
         if (this.classroomView === "Announcements") {
           return html`<al-card class="announcements-card">${announcementList(news)}</al-card>`;
         }
@@ -228,7 +226,7 @@ class TalonWeb extends LitElement {
         const filtered = filterAssignments(assignments, this.filter, date).filter((a) => !course || a.course === course);
         const selected = filtered.find((assignment) => assignment.id === this.selected) ?? filtered[0];
         return html`
-          <al-select label="Course" .value=${course}
+          <div class="filters"><al-select label="Course" .value=${course}
             @change=${(event: Event) => (this.course = (event.target as HTMLSelectElement).value)}>
             <option value="">All courses</option>
             ${courses.map((name) => html`<option value=${name}>${name}</option>`)}
@@ -236,7 +234,7 @@ class TalonWeb extends LitElement {
           <al-select label="Assignment status" .value=${this.filter}
             @change=${(event: Event) => (this.filter = (event.target as HTMLSelectElement).value as Filter)}>
             <option value="upcoming">Upcoming</option><option value="all">All</option><option value="returned">Returned</option>
-          </al-select>
+          </al-select></div>
           <div class="grid">
             <div>${this.assignments("Assignments", filtered)}</div>
             <div>${selected ? html`<talon-blackbaud-assignment
@@ -262,7 +260,7 @@ class TalonWeb extends LitElement {
           </al-card>`;
         }
         return html`<div class=${this.planView === "List" ? "agenda" : "calendar"}>
-          ${days.map((day) => html`<article>
+          ${days.map((day) => html`<article ?data-today=${day.date === date}>
             <h2>${longDate(day.date)}</h2>${this.agenda(day.date, assignments)}
           </article>`)}
         </div>`;
@@ -283,40 +281,90 @@ class TalonWeb extends LitElement {
   private navAction(page: Page) {
     return html`<al-button variant="outline" data-current=${this.page === page}
       ?disabled=${!this.blackbaud.signedIn && page !== "Settings"}
-      @click=${() => (this.page = page)}>
-      ${page === "Search" || page === "Settings" ? html`<svg slot="leading"
-        width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none"
-        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        ${page === "Search" ? svg`<circle cx="10" cy="10" r="8"/><path d="M16 16l6 6"/>` :
-          svg`<circle cx="12" cy="12" r="3"/><path d="M10 2h4l.7 3 2 .95 3-.9 2 3.5-2.3 2.1v2.7l2.3 2.1-2 3.5-3-.9-2 .95L14 22h-4l-.7-3-2-.95-3 .9-2-3.5 2.3-2.1v-2.7L2.4 8.55l2-3.5 3 .9 2-.95Z"/>`}
-      </svg>` : ""}
-      ${page}</al-button>`;
+      @click=${() => (this.page = page)}>${icon(page)}${page}</al-button>`;
+  }
+
+  /** The heading over the sky, with the page's views next to it. */
+  private top() {
+    const { page } = this;
+    const welcome = !this.blackbaud.signedIn;
+    const title = welcome ? "Sign in" : page === "Tonight" ? (this.tonightView === "Last night" ? "Last night" : dateHeading(today()))
+      : page === "Classes" && this.classroomView === "Announcements" ? "Announcements" : page;
+    return html`<header class="top">
+      <div>
+        <h1>${title}</h1>
+        ${welcome ? html`<p>Connect Blackbaud and Talon plans tonight's homework.</p>` : ""}
+        ${page === "Plan" ? html`<p>${weekLabel(today())}</p>` : ""}
+      </div>
+      ${page === "Tonight" ? this.tabs(["Tonight", "Last night"], this.tonightView, view => { this.tonightView = view; }) : ""}
+      ${page === "Classes" ? this.tabs(["Assignments", "Announcements"], this.classroomView, (view) => (this.classroomView = view)) : ""}
+      ${page === "Plan" ? this.tabs(["Week", "List", "Suggested"], this.planView, (view) => (this.planView = view)) : ""}
+    </header>`;
+  }
+
+  /** One sky behind every page, so it can slide and the hawk can climb as the page changes. */
+  private scene() {
+    const { store, page } = this;
+    const { records, signedIn } = this.blackbaud;
+    const onTonight = page === "Tonight" && this.tonightView === "Tonight";
+    const session = onTonight ? store?.current : undefined;
+    const round = store && roundAt(store.now);
+    const board = round && store.leaderboard?.round === round.id ? store.leaderboard : null;
+    const onFlock = page === "Flock" && !!store;
+    const worked = onTonight && store ? currentNight(nextRound(store.now), store.sessions, this.tick).minutes : 0;
+    const flying = session ? flight(session, this.tick) : { mode: "still" as const, height: 0.2 + 0.8 * Math.min(1, worked / 180) };
+    // Signing in and last night's report both happen at dawn, as on the phone.
+    const dawn = !signedIn || (page === "Tonight" && this.tonightView === "Last night");
+    return html`<talon-scene .mode=${flying.mode} .climb=${flying.height} .minute=${dawn ? 392 : undefined}
+      .shift=${pages.indexOf(page) * 18} .hawk=${(page === "Tonight" && !!records) || !signedIn}
+      .birds=${onFlock ? (board?.rows ?? []) : null}
+      .loading=${onFlock && !!round && store.leaderboardLoading && !board}></talon-scene>`;
+  }
+
+  private measured?: Element;
+  private readonly heroSize = new ResizeObserver(() => {
+    const main = this.querySelector("main");
+    if (!this.measured || !main) return;
+    const hero = this.measured.getBoundingClientRect();
+    this.style.setProperty("--scene-height", `${Math.ceil(hero.bottom - this.getBoundingClientRect().top)}px`);
+    // A refresh error above the hero moves the birds and the moon down with it.
+    this.style.setProperty("--scene-drop", `${Math.max(0, Math.round(hero.top - main.getBoundingClientRect().top))}px`);
+  });
+  /** The sky ends where the page's first section does. */
+  protected updated() {
+    const drawn = this.querySelector<LitElement>("talon-tonight")?.updateComplete ?? Promise.resolve();
+    void drawn.then(() => {
+      const hero = [...this.querySelectorAll(".hero")].find((el) => !el.closest("[hidden]"));
+      if (!hero || hero === this.measured) return;
+      this.heroSize.disconnect();
+      this.measured = hero;
+      this.heroSize.observe(hero);
+      this.heroSize.observe(this.querySelector("main")!);
+    });
   }
 
   render() {
     const { records, signedIn } = this.blackbaud;
-    document.title = this.store?.current ? `${sessionClock(this.store.current, this.tick)} · ${this.store.current.course} · Talon` : "Talon";
+    const current = this.store?.current;
+    const { page } = this;
+    const away = page !== "Tonight" || this.tonightView !== "Tonight";
+    // These pages draw their own first section.
+    const ownHero = signedIn && !!records && !!this.store && (page === "Tonight" || page === "Flock");
+    document.title = current ? `${sessionClock(current, this.tick)} · ${current.course} · Talon` : "Talon";
     return html`
-      <nav class="workspace-nav workspace-header" aria-label="Workspace">
+      <div class="scene-box">${this.scene()}</div>
+      <nav class="dock" aria-label="Workspace">
         <strong>talon.</strong>
-        <div class="workspace-routes">${pages.slice(0, 4).map((page) => this.navAction(page))}</div>
-        <div class="workspace-actions">${this.navAction("Search")}${this.navAction("Settings")}</div>
+        <div class="routes">${pages.slice(0, 5).map((name) => this.navAction(name))}</div>
+        ${this.navAction("Search")}
       </nav>
-      ${this.store?.current && (this.page !== "Tonight" || this.tonightView !== "Tonight") ? html`<div class="timer-bar"><span>${this.store.current.course} · ${sessionClock(this.store.current, this.tick)}</span><al-button class="text-action" variant="outline" @click=${() => { this.page = "Tonight"; this.tonightView = "Tonight"; }}>Back to timer</al-button></div>` : ""}
-      ${this.page === "Tonight" ? this.tabs(["Tonight", "Last night"], this.tonightView, view => { this.tonightView = view; }) : ""}
-      ${this.page === "Classroom" ? this.tabs(["Assignments", "Announcements"], this.classroomView, (view) => (this.classroomView = view)) : ""}
-      ${this.page === "Plan" ? this.tabs(["Week", "List", "Suggested"], this.planView, (view) => (this.planView = view)) : ""}
+      ${current && away ? html`<div class="timer-bar"><span>${current.course}, ${sessionClock(current, this.tick)}</span><al-button @click=${() => { this.page = "Tonight"; this.tonightView = "Tonight"; }}>Back to timer</al-button></div>` : ""}
       <main class="live-workspace">
-        <header><div>
-          <h1>${this.page === "Tonight" ? (this.tonightView === "Last night" ? "Last night" : dateHeading(today())) : this.page === "Classroom" && this.classroomView === "Announcements" ? "Announcements" : this.page}</h1>
-          ${this.page === "Plan" ? weekLabel(today()) : ""}
-          ${this.page === "Classroom" && this.classroomView === "Announcements" ? "Updates from your classes" : ""}
-        </div>
-        </header>
-        <section ?hidden=${this.page !== "Settings"}>${this.settings()}</section>
-        ${signedIn && this.page !== "Settings" ? html`
-          ${this.syncStatus()}
-          ${records ? this.content(records) : ""}
+        ${ownHero ? "" : html`<section class="hero" data-size=${signedIn ? "short" : "welcome"}>${this.top()}</section>`}
+        <section class="ground" ?hidden=${page !== "Settings"}>${this.settings()}</section>
+        ${signedIn && page !== "Settings" ? html`
+          ${this.blackbaud.error || (this.blackbaud.syncing && !records) ? html`<section class="ground notice" ?data-over-sky=${ownHero}>${this.syncStatus()}</section>` : ""}
+          ${records ? (ownHero ? this.content(records, this.top()) : html`<section class="ground">${this.content(records, this.top())}</section>`) : ""}
         ` : ""}
       </main>`;
   }

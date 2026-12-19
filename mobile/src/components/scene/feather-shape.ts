@@ -1,4 +1,4 @@
-import { mixHex, seeded } from './sky';
+import { mixHex, seeded } from '../../data/scene-shapes.ts';
 
 export type FeatherBand = {
   id?: string;

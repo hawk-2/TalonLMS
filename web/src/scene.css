@@ -1,0 +1,329 @@
+:root {
+  --scene-city: clamp(110px, 17vw, 220px);
+}
+talon-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: block;
+  pointer-events: none;
+  contain: strict;
+}
+.scene-root,
+.scene-sky,
+.scene-stars,
+.scene-veil {
+  position: absolute;
+  inset: 0;
+}
+.scene-sky svg,
+.scene-stars svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Headings and buttons stand on this sky, so it's a little deeper than the phone's. */
+.scene-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-background);
+  opacity: 0.18;
+}
+.scene-disc {
+  position: absolute;
+  /* Clear of the nav, the heading and the hawk at any height. */
+  left: 64%;
+  top: max(104px, calc(var(--fall) * 1%));
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  transition: opacity 600ms;
+}
+.scene-disc svg {
+  width: 100%;
+  height: 100%;
+}
+.scene-city {
+  position: absolute;
+  inset: auto 0 -2px;
+  height: var(--scene-city);
+  overflow: hidden;
+}
+.scene-layer {
+  position: absolute;
+  inset: 0;
+  transform: translateX(calc(-1 * var(--shift)));
+  transition: transform 600ms cubic-bezier(0.2, 0, 0, 1);
+}
+.scene-layer[data-layer="far"] {
+  transform: translateX(calc(-0.35 * var(--shift)));
+}
+.scene-track {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 7800 / 294;
+}
+.scene-track svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.scene-root[data-mode="focus"] .scene-layer,
+.scene-root[data-mode="unlocked"] .scene-layer,
+.scene-root[data-mode="paused"] .scene-layer {
+  transform: none;
+}
+.scene-root[data-mode="focus"] .scene-track,
+.scene-root[data-mode="unlocked"] .scene-track,
+.scene-root[data-mode="paused"] .scene-track {
+  animation: scene-slide 100s linear infinite;
+}
+.scene-root[data-mode="focus"] .scene-layer[data-layer="far"] .scene-track,
+.scene-root[data-mode="unlocked"] .scene-layer[data-layer="far"] .scene-track,
+.scene-root[data-mode="paused"] .scene-layer[data-layer="far"] .scene-track {
+  animation-duration: 285.7142857s;
+}
+.scene-root[data-mode="paused"] .scene-track {
+  animation-play-state: paused;
+}
+.scene-veil {
+  background: var(--color-background);
+}
+/* The hawk climbs inside this box, clear of the heading above it and the roofs below. */
+.scene-hawk,
+.scene-flock {
+  position: absolute;
+  inset: calc(132px + var(--scene-drop, 0px)) 4% calc(var(--scene-city) * 0.6) 46%;
+}
+.scene-hawk {
+  --hawk: min(28vw, 360px);
+  left: 56%;
+  transform: translateY(calc(-1 * var(--climb) * (100% - var(--hawk))));
+  transition: transform 1.6s cubic-bezier(0.2, 0, 0, 1);
+}
+.scene-hawk-flight {
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - var(--hawk) / 2);
+  width: var(--hawk);
+  height: var(--hawk);
+}
+.scene-hawk svg {
+  width: 100%;
+  height: 100%;
+}
+.scene-hawk-flight {
+  animation: scene-bob 4.2s ease-in-out infinite;
+}
+.hawk-wing,
+.hawk-body {
+  transform-origin: 0 0;
+}
+.scene-hawk .hawk-wing {
+  animation: scene-breathe 3.2s ease-in-out infinite;
+}
+.scene-root[data-mode="focus"] .scene-hawk-flight {
+  animation: scene-focus-bob 4.8s ease-in-out infinite;
+}
+.scene-root[data-mode="focus"] .scene-hawk .hawk-wing {
+  animation: scene-beats 4.8s ease-in-out infinite;
+}
+.scene-root[data-mode="focus"] .scene-hawk .hawk-body {
+  animation: scene-pitch 4.8s ease-in-out infinite;
+}
+.scene-root[data-mode="unlocked"] .scene-hawk-flight {
+  animation: scene-drop 1.6s ease-out both;
+}
+.scene-bird {
+  position: absolute;
+  width: 25%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--color-text-muted);
+  opacity: 0;
+  animation: scene-arrive 800ms ease-out var(--delay) forwards;
+}
+.scene-bird-art {
+  width: 54px;
+  height: 54px;
+  animation: scene-bob 4.2s ease-in-out var(--delay) infinite;
+}
+.scene-bird-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.scene-bird[data-tone="lead"] .scene-bird-art,
+.scene-bird[data-tone="flock-me"] .scene-bird-art {
+  width: 74px;
+  height: 74px;
+}
+.scene-bird[data-perched="true"] .scene-bird-art {
+  width: 34px;
+  height: 34px;
+  animation: none;
+}
+.scene-bird-label {
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.scene-bird-label span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scene-bird[data-tone="flock-me"] .scene-bird-label span:last-child {
+  color: var(--color-primary);
+}
+.feather {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.feather-part {
+  animation: feather-grow 400ms ease-out both;
+  animation-delay: calc(var(--step) * 65ms);
+}
+@keyframes scene-slide {
+  to {
+    transform: translateX(-33.333333333%);
+  }
+}
+@keyframes scene-breathe {
+  0%,
+  100% {
+    transform: scaleY(1.03);
+  }
+  50% {
+    transform: scaleY(0.97);
+  }
+}
+@keyframes scene-bob {
+  0%,
+  100% {
+    transform: translateY(-3px);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+@keyframes scene-focus-bob {
+  0%,
+  100% {
+    transform: translateY(9px);
+  }
+  34% {
+    transform: translateY(-9px);
+  }
+}
+@keyframes scene-beats {
+  0%,
+  12%,
+  24%,
+  36%,
+  100% {
+    transform: scaleY(1.06);
+  }
+  6%,
+  18%,
+  30% {
+    transform: scaleY(0.8);
+  }
+}
+@keyframes scene-pitch {
+  0%,
+  100% {
+    transform: rotate(0.03rad);
+  }
+  34% {
+    transform: rotate(-0.16rad);
+  }
+}
+@keyframes scene-drop {
+  0% {
+    transform: translateY(-25px);
+  }
+  55% {
+    transform: translateY(8px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes scene-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-220px);
+  }
+  to {
+    opacity: var(--bird-opacity);
+    transform: translateX(0);
+  }
+}
+@keyframes feather-grow {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-root .scene-track,
+  .scene-root .scene-hawk-flight,
+  .scene-root .hawk-wing,
+  .scene-root .hawk-body,
+  .scene-bird,
+  .scene-bird-art,
+  .feather-part {
+    animation: none !important;
+  }
+  .scene-bird {
+    opacity: var(--bird-opacity);
+  }
+  .scene-hawk,
+  .scene-layer {
+    transition: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Text fills the lower half here, so the moon stays up with the hawk. */
+  .scene-disc {
+    left: 84%;
+    top: max(calc(168px + var(--scene-drop, 0px)), calc(var(--fall) * 0.42%));
+  }
+  .scene-root[data-mode="focus"] .scene-hawk,
+  .scene-root[data-mode="paused"] .scene-hawk,
+  .scene-root[data-mode="unlocked"] .scene-hawk {
+    --hawk: clamp(110px, 18svh, 170px);
+    height: clamp(120px, 20svh, 200px);
+  }
+  .scene-hawk,
+  .scene-flock {
+    inset: calc(112px + var(--scene-drop, 0px)) 16px auto;
+  }
+  .scene-hawk {
+    --hawk: clamp(150px, 46vw, 240px);
+    height: clamp(170px, 27svh, 250px);
+  }
+  .scene-flock {
+    height: clamp(300px, 42svh, 380px);
+  }
+}
+@media (max-width: 360px) {
+  /* The view tabs wrap under the date here. */
+  .scene-hawk {
+    top: calc(144px + var(--scene-drop, 0px));
+  }
+}

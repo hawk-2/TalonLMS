@@ -159,7 +159,7 @@ test("runs a focus session from tonight's plan and posts it", async ({ page }) =
   await page.clock.runFor(10 * MINUTE);
 
   // The clock keeps running on other pages and survives a reload.
-  await nav(page, "Classroom").click();
+  await nav(page, "Classes").click();
   await expect(page.getByRole("button", { name: /Back to timer/ })).toBeVisible();
   await expect(page).toHaveTitle(/23:\d\d.*History.*Talon/);
   await page.reload();
@@ -212,7 +212,7 @@ test("shows the leaderboard, keeps it through a failed refresh, and closes it be
   page,
 }) => {
   const gateway = await open(page, FRIDAY_5PM);
-  await nav(page, "Leaderboard").click();
+  await nav(page, "Flock").click();
   const table = page.getByRole("table");
   await expect(table.getByRole("row", { name: /Maya/ })).toContainText("912");
   await expect(table.getByRole("row", { name: /\(you\)/ })).toContainText("865");
@@ -227,7 +227,7 @@ test("says the leaderboard is closed before the round opens", async ({ page }) =
   await open(page, FRIDAY_NOON);
   await expect(page.getByRole("heading", { name: "Starts at 3 PM" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
-  await nav(page, "Leaderboard").click();
+  await nav(page, "Flock").click();
   await expect(page.getByText("Leaderboard closed")).toBeVisible();
 });
 
@@ -294,8 +294,7 @@ test("opens with no assignments and with damaged saved data", async ({ page }) =
     splits: { a: "b" },
   });
   await expect(page.getByRole("heading", { name: history.title })).toBeVisible();
-  for (const name of ["Classroom", "Plan", "Leaderboard", "Settings", "Tonight"])
-    await nav(page, name).click();
+  for (const name of ["Classes", "Plan", "Flock", "Settings", "Tonight"]) await nav(page, name).click();
   gateway.assignments = [];
   await page.reload();
   await expect(page.getByRole("heading", { name: "No open assignments" })).toBeVisible();
@@ -314,30 +313,80 @@ test("wraps long and right-to-left names on a small phone", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
-  for (const name of ["Tonight", "Classroom", "Plan"]) {
+  for (const name of ["Tonight", "Classes", "Plan"]) {
     await nav(page, name).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(320);
   }
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [320, 375, 768, 1280]) {
-    test(`fits ${width} px in ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript((theme) => localStorage.setItem("talon.theme", theme), theme);
-      await open(page, FRIDAY_5PM);
-      for (const name of ["Tonight", "Classroom", "Plan", "Leaderboard", "Search", "Settings"]) {
-        await nav(page, name).click();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(
-          width,
-        );
-      }
-      await nav(page, "Tonight").click();
-      await page.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), "timer").toBeLessThanOrEqual(
+for (const width of [320, 375, 768, 1280]) {
+  test(`fits ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, FRIDAY_5PM);
+    for (const name of ["Tonight", "Classes", "Plan", "Flock", "Search", "Settings"]) {
+      await nav(page, name).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(
         width,
       );
-    });
-  }
+    }
+    await nav(page, "Tonight").click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "timer").toBeLessThanOrEqual(
+      width,
+    );
+  });
 }
+
+test("draws the sky down to the end of the first section, and flies the hawk with the timer", async ({
+  page,
+}) => {
+  await open(page, FRIDAY_5PM);
+  const ends = () =>
+    page.evaluate(() => {
+      const bottom = (selector: string) =>
+        Math.ceil(document.querySelector(selector)!.getBoundingClientRect().bottom);
+      return bottom(".scene-box") - bottom("main .hero");
+    });
+  const scene = page.locator("talon-scene .scene-root");
+  for (const name of ["Plan", "Flock", "Classes", "Search", "Settings", "Tonight"]) {
+    await nav(page, name).click();
+    await expect.poll(ends, name).toBe(0);
+  }
+  await expect(scene).toHaveAttribute("data-mode", "still");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(scene).toHaveAttribute("data-mode", "focus");
+  await expect.poll(ends, "timer").toBe(0);
+  await page.getByRole("button", { name: /^Pause/ }).click();
+  await expect(scene).toHaveAttribute("data-mode", "paused");
+  await nav(page, "Flock").click();
+  await expect(page.locator(".scene-bird")).toHaveCount(3);
+  await expect(page.locator(".scene-hawk")).toHaveCount(0);
+});
+
+test("a failed refresh during a session moves the hawk down, clear of the error", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, FRIDAY_5PM);
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.route("**/api/snapshot", (route) =>
+    route.fulfill({ status: 502, json: { error: "Bad gateway" } }),
+  );
+  await page.clock.runFor(6 * 60_000);
+  const alert = page.locator(".notice al-alert");
+  await expect(alert).toContainText("Couldn't refresh your classes");
+  await expect
+    .poll(async () => {
+      const panel = (await alert.boundingBox())!;
+      const hawk = (await page.locator(".scene-hawk").boundingBox())!;
+      return hawk.y - (panel.y + panel.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+});
+
+test("the page has no style tag of its own, which would turn off the app's styles on desktop", async ({
+  page,
+}) => {
+  const source = (await (await page.request.get("/")).text()).replace(/<!--[\s\S]*?-->/g, "");
+  expect(source).toContain("<talon-app>");
+  expect(source).not.toContain("<style");
+});

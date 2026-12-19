@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.route((url) => url.pathname === "/", async (route) => {
     const response = await route.fetch();
-    const body = (await response.text()).replace('src="/main.ts"', 'src="/src/app.ts"');
+    const body = (await response.text()).replace(/src="\/main\.ts[^"]*"/, 'src="/src/app.ts"');
     await route.fulfill({ response, body });
   });
 });

@@ -11,6 +11,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { starPaths } from '@/data/scene-shapes';
 import { skyAt, type Sky as SkyColors } from '@/data/sky';
 import { DRIFT, FADE } from '@/theme/motion';
 import { palette } from '@/theme/tokens';
@@ -27,49 +28,11 @@ type Props = {
   discs?: SharedValue<number>;
 };
 
-/** Blends two hex colors. Anything that is not a hex color comes back unchanged. */
-export function mixHex(from: string, to: string, amount: number): string {
-  const read = (hex: string) => {
-    const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex);
-    if (!match) return null;
-    const full = match[1].length === 3 ? match[1].split('').map((c) => c + c).join('') : match[1];
-    const n = parseInt(full, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const a = read(from);
-  const b = read(to);
-  if (!a || !b) return from;
-  const channel = (i: number) => Math.round(a[i] + (b[i] - a[i]) * amount).toString(16).padStart(2, '0');
-  return `#${channel(0)}${channel(1)}${channel(2)}`;
-}
-
 const sameColors = (a: SkyColors, b: SkyColors) =>
   a.top === b.top && a.middle === b.middle && a.bottom === b.bottom;
 
-/** The mockup's random generator, so the stars land where they do in the design. */
-export function seeded(seed: number): () => number {
-  return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-}
-
-// Stars are drawn in points and cropped to fit, so they stay round and small on any screen.
 const STAR_WIDTH = 430;
 const STAR_HEIGHT = 932;
-
-function starPaths(): [string, string] {
-  const random = seeded(41);
-  const faint: string[] = [];
-  const clear: string[] = [];
-  for (let i = 0; i < 130; i++) {
-    const x = random() * STAR_WIDTH;
-    const y = Math.pow(random(), 1.4) * 0.7 * STAR_HEIGHT;
-    const r = 0.4 + random() * 1.1;
-    const alpha = 0.35 + random() * 0.65;
-    (alpha > 0.675 ? clear : faint).push(
-      `M${(x - r).toFixed(2)} ${y.toFixed(2)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`,
-    );
-  }
-  return [faint.join(''), clear.join('')];
-}
 
 const [FAINT_STARS, CLEAR_STARS] = starPaths();
 

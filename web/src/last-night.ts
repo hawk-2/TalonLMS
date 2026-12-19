@@ -1,9 +1,11 @@
-import { html } from "lit";
+import { html, type TemplateResult } from "lit";
 import { durationText, nightReport, summarizeNight } from "../../mobile/src/data/night.ts";
 import { localTime } from "../../mobile/src/data/evening.ts";
 import { timeLabel } from "../../mobile/src/data/logic.ts";
 import { lastClosedRound } from "../../mobile/src/data/rounds.ts";
 import type { FocusStore } from "./focus-store.ts";
+import { courseDot, feathers } from "./course.ts";
+import { feather } from "./feather.ts";
 
 function key(text: string) {
   return text
@@ -25,9 +27,18 @@ function unique(text: string | null, seen: Set<string>) {
     .join(" ");
 }
 
-export function lastNight(store: FocusStore) {
+export function lastNight(store: FocusStore, top: TemplateResult, courses: string[]) {
   const night = summarizeNight(lastClosedRound(store.now), store.sessions, store.now);
-  if (!night) return html`<al-card><h2>No work last night</h2></al-card>`;
+  if (!night) {
+    return html`<section class="hero" data-size="tall">
+        ${top}
+        <div class="now">
+          <h2>No work last night</h2>
+          <p>Finish a session tonight and the report will be here in the morning.</p>
+        </div>
+      </section>
+      <section class="ground"></section>`;
+  }
   const local = nightReport(night),
     report = store.report;
   const title = local.headline.includes(durationText(night.minutes)) ? "Last night's report" : local.headline;
@@ -42,23 +53,45 @@ export function lastNight(store: FocusStore) {
   );
   const tonight = unique(report ? report.tonight : local.tonight, seen);
   const changes = ["more-time", "split", "stop-earlier"].includes(report?.suggestion?.kind ?? "");
-  return html`<al-card
-      ><h2>${title}</h2>
-      ${win ? html`<p>${win}</p>` : ""}${experiment ? html`<p>${experiment}</p>` : ""}${earnedBonus ? html`<p>${bonus}</p>` : ""}${
-        tonight
-          ? html`<h3>Tonight</h3>
-              <p>${tonight}</p>
-              ${changes ? (report?.accepted ? html`<p role="status">Added to tonight's plan</p>` : html`<al-button variant="outline" @click=${() => store.acceptSuggestion()}>Add it to tonight's plan</al-button>`) : ""}`
-          : ""
-      }</al-card
-    >
-    <al-card
-      ><h2>Numbers</h2>
-      <div class="focus-stats">
-        <p>${night.minutes} min worked</p>
-        <p>${night.unlocks} ${night.unlocks === 1 ? "unlock" : "unlocks"}</p>
-        <p>${night.focusPercent === null ? "–" : `${night.focusPercent}%`} focus</p>
-        <p>${night.streak}-night streak</p>
+  return html`<section class="hero" data-size="tall">
+      ${top}
+      <div class="now">
+        <h2 data-long=${title.length > 26}>${title}</h2>
+        ${win ? html`<p>${win}</p>` : ""}${experiment ? html`<p>${experiment}</p>` : ""}${earnedBonus ? html`<p>${bonus}</p>` : ""}
+      </div>
+    </section>
+    <section class="ground">
+      <div class="grid">
+        <div>
+          ${feather(feathers(night.sessions, courses))}
+          <dl class="numbers">
+            <div>
+              <dt>min worked</dt>
+              <dd>${night.minutes}</dd>
+            </div>
+            <div>
+              <dt>${night.unlocks === 1 ? "unlock" : "unlocks"}</dt>
+              <dd>${night.unlocks}</dd>
+            </div>
+            <div>
+              <dt>focus</dt>
+              <dd>${night.focusPercent === null ? "–" : `${night.focusPercent}%`}</dd>
+            </div>
+            <div>
+              <dt>night streak</dt>
+              <dd>${night.streak}</dd>
+            </div>
+          </dl>
+        </div>
+        ${
+          tonight
+            ? html`<al-card>
+                <h2>Tonight</h2>
+                <p>${tonight}</p>
+                ${changes ? (report?.accepted ? html`<p role="status">Added to tonight's plan</p>` : html`<al-button @click=${() => store.acceptSuggestion()}>Add it to tonight's plan</al-button>`) : ""}
+              </al-card>`
+            : ""
+        }
       </div>
       <div class="table-wrap">
         <table>
@@ -80,7 +113,7 @@ export function lastNight(store: FocusStore) {
             ${night.sessions.map(
               (s) =>
                 html`<tr>
-                  <td class="extra">${s.course}</td>
+                  <td class="extra">${courseDot(s.course, courses)}${s.course}</td>
                   <th scope="row">${s.title}</th>
                   <td class="extra">${timeLabel(localTime(s.startedAt))}</td>
                   <td>${s.minutes}</td>
@@ -91,6 +124,6 @@ export function lastNight(store: FocusStore) {
             )}
           </tbody>
         </table>
-      </div></al-card
-    >`;
+      </div>
+    </section>`;
 }

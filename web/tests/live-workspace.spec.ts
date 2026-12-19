@@ -64,7 +64,7 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Tonight", exact: true })).toBeDisabled();
   await expect(page.getByText(/Demo workspace/)).toHaveCount(0);
   const panel = page.locator("talon-blackbaud-sign-in");
@@ -114,7 +114,7 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
   await expect(page.locator(".calendar p").filter({ hasText: "Due" })).toContainText("School assignment");
   await page.reload();
   await expect(page.getByRole("heading", { name: /Tuesday, Dec 15/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Classroom", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Classes", exact: true })).toBeEnabled();
   releaseRestored();
   await expect(page.getByRole("button", { name: /School assignment/ })).toBeVisible();
   expect(snapshots).toBe(2);
@@ -132,20 +132,20 @@ test("signs in to Blackbaud through the sign-in page and clears classes on sign-
   expect(snapshots).toBe(2);
 });
 
-test("keeps the desktop header aligned and stacks the connection cards on compact windows", async ({ page }) => {
+test("keeps the routes and Search on one row, and moves the routes to the bottom of a small window", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, "isTauri", { value: true }));
   await page.setViewportSize({ width: 920, height: 900 });
   await page.goto("/");
   const signIn = page.locator("talon-blackbaud-sign-in");
   const google = page.locator("talon-source").first();
   await expect(google.getByText("Merlin · localhost:50052")).toBeVisible();
-  const routes = page.locator(".workspace-routes");
-  const actions = page.locator(".workspace-actions");
+  const routes = page.locator(".routes");
+  const actions = page.getByRole("button", { name: "Search", exact: true });
   await expect(signIn).toBeVisible();
   const [wideSignIn, wideGoogle, wideRoutes, wideActions] = await Promise.all(
     [signIn, google, routes, actions].map((element) => element.boundingBox()),
   );
-  expect(wideSignIn!.x).toBeGreaterThan(wideGoogle!.x + wideGoogle!.width);
+  expect(wideGoogle!.x).toBeGreaterThan(wideSignIn!.x + wideSignIn!.width);
   expect(wideSignIn!.y).toBe(wideGoogle!.y);
   expect(wideRoutes!.y).toBe(wideActions!.y);
   expect(wideActions!.x + wideActions!.width).toBeGreaterThan(850);
@@ -157,6 +157,7 @@ test("keeps the desktop header aligned and stacks the connection cards on compac
   expect(narrowSignIn!.x).toBe(narrowGoogle!.x);
   expect(narrowSignIn!.width).toBe(narrowGoogle!.width);
   expect(narrowGoogle!.y).toBeGreaterThanOrEqual(narrowSignIn!.y + narrowSignIn!.height);
-  expect(narrowRoutes!.y).toBeGreaterThanOrEqual(narrowActions!.y + narrowActions!.height);
+  expect(narrowActions!.y).toBeLessThan(80);
+  expect(Math.round(narrowRoutes!.y + narrowRoutes!.height)).toBe(800);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

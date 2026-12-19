@@ -3,7 +3,7 @@ body {
   --panel: var(--al-color-surface);
   --blue: var(--al-color-primary);
   --line: var(--al-color-surface-raised);
-  --al-font-interface: "Inter Variable", sans-serif;
+  --al-font-interface: "Figtree Variable", sans-serif;
   --al-card-radius: var(--al-space-8, 8px);
   font: 14px/1.45 var(--al-font-interface);
   background: var(--al-color-background);

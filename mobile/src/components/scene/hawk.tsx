@@ -15,27 +15,9 @@ import Animated, {
 
 import { palette } from '@/theme/tokens';
 
-import { mixHex } from './sky';
+import { HAWK, mixHex } from '@/data/scene-shapes';
 
-// The drawing is the hawk in mockups/results/flight.html: a red-tailed hawk seen from above,
-// banking right, in a box around its body.
-const BOX = 140;
-
-// A wing in its own frame, shoulder at the origin and tip toward the top. Long and broad, with
-// the outer feathers spread like fingers.
-const WING =
-  'M13 -2C18 -10 21 -19 19.5 -28C18 -40 13 -52 7.5 -64L4 -50' +
-  'Q5.5 -65.5 -1 -66L-2 -48.5Q-1.5 -64 -8.5 -62.5L-6.8 -46' +
-  'Q-8 -59.5 -14.5 -56L-11 -42.5Q-13.5 -53 -19 -48.5L-14.5 -38' +
-  'C-19.5 -34 -19 -27 -17.5 -20C-16 -12 -13 -7 -9 -2Z';
-// The short feathers over the shoulder, and the bars across the long ones.
-const COVERTS = 'M13 -2C18 -10 21 -19 19.5 -28C18.8 -33 17 -38 15 -43C13 -34 4 -27 -5 -21C-9 -17 -9 -8 -7 -2Z';
-const BARS = 'M-16.5 -27C-8 -31 -1 -36 5 -44M-15 -17.5C-11 -19 -8.5 -20.5 -6 -22.5';
-const TAIL = 'M-10 -3L-37 -13Q-44 0 -37 13L-10 3Z';
-const TAIL_BAR = 'M-33.5 -11.6Q-39.5 0 -33.5 11.6';
-const BODY =
-  'M31 2.4Q30.5 -1.8 26 -3.2Q21.5 -6.6 16.5 -5.4Q3 -8.4 -15 -3L-15 3' +
-  'Q3 8.4 16.5 5.4Q21.5 5.8 25 2.8Q28.5 1 31 2.4Z';
+const { BOX, WING, COVERTS, BARS, TAIL, TAIL_BAR, BODY, REST_LEAN } = HAWK;
 
 const AnimatedGroup = Animated.createAnimatedComponent(G);
 
@@ -48,8 +30,6 @@ function groupMotion(matrix: number[]): GroupMotion {
   'worklet';
   return IS_WEB ? { transform: `matrix(${matrix.join(' ')})` } : { matrix };
 }
-
-const REST_LEAN = 0.2;
 
 type Props = {
   size: number;
