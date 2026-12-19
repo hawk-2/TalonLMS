@@ -17,6 +17,7 @@ Each release of Talon gets a section here, newest first. Versions follow [semver
 ### Fixed
 
 - The web app builds from a folder whose path has a space in it.
+- The desktop app opens Blackbaud sign-in in your browser and can be built as an installable app.
 
 ## [0.3.2] - 2026-12-18
 

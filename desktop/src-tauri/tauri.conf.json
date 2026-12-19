@@ -9,10 +9,10 @@
     "frontendDist": "../../web/dist"
   },
   "app": {
-    "windows": [{ "title": "Talon", "width": 1440, "height": 960 }],
+    "windows": [{ "create": false, "title": "Talon", "width": 1440, "height": 960 }],
     "security": {
       "csp": "connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8790 https://talon-hawk2.fly.dev; default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
     }
   },
-  "bundle": { "icon": ["icons/icon.png"] }
+  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png"] }
 }

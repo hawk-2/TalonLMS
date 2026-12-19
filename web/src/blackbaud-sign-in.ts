@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { LitElement, html } from "lit";
 import {
   AccountError,
@@ -16,7 +17,8 @@ const configuredGateway = (import.meta.env.VITE_TALON_GATEWAY ?? "https://talon-
 const gateway = import.meta.env.DEV ? "" : configuredGateway;
 const storageKey = `talon.blackbaud.v1:${configuredGateway || location.origin}`;
 const configuredProxy = (import.meta.env.VITE_TALON_SIGNIN_PROXY ?? "/signin-proxy/").trim();
-const signinProxy = configuredProxy === "off" ? "" : configuredProxy.replace(/\/+$/, "");
+// The desktop window has no service workers, so sign-in there happens in the system browser.
+const signinProxy = isTauri() || configuredProxy === "off" ? "" : configuredProxy.replace(/\/+$/, "");
 const gatewayFetch = (url: RequestInfo | URL, init?: RequestInit) => {
   const timeout = AbortSignal.timeout(120_000);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
