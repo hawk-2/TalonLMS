@@ -113,9 +113,9 @@ export type Screen =
 
 const LIVE_KEY = "talon-live-ui";
 /** Reading the property itself throws when a browser blocks storage. */
-const storage = () => {
+const storage = (kind: "localStorage" | "sessionStorage" = "localStorage") => {
   try {
-    return globalThis.localStorage;
+    return globalThis[kind];
   } catch {
     return undefined;
   }
@@ -158,7 +158,7 @@ export class TalonApp extends LitElement {
   declare tonight: string[];
   /** What Talon is waiting for, shown in place of the buttons that would start it twice. */
   declare busy: string;
-  mode: Mode = "demo";
+  mode: Mode = "live";
   syncedAt = "";
   undated = 0;
   announcements: DateSource[] = [];
@@ -197,7 +197,7 @@ export class TalonApp extends LitElement {
     this.busy = "";
     this.panel = "";
     this.linking = false;
-    const { mode, begun } = openMode(location.href, storage());
+    const { mode, begun } = openMode(location.href, storage(), storage("sessionStorage"));
     this.mode = mode;
     const scene = sceneFromLink(location.href) ?? "planning";
     const sample = openScene(scene);

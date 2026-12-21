@@ -18,7 +18,7 @@ Browser tests use Playwright's Chromium; install it with `bunx playwright instal
 bun run build && bun server/live/main.ts
 ```
 
-This serves the app at `http://127.0.0.1:4190/`, on this computer only. It opens by asking you to link Blackbaud or Google Classroom. You can also pick mock data there, which opens a made-up student, or add homework by hand. Once a school is linked, mock data is only available after you sign out in Settings. Mock data and your own plans are saved separately.
+This serves the app at `http://127.0.0.1:4190/`, on this computer only. It opens by asking you to link Blackbaud or Google Classroom. You can also add homework by hand, or turn on mock data to look around as a made-up student. Mock data only lasts for the tab you turned it on in. Once a school is linked, mock data is only available after you sign out in Settings. Mock data and your own plans are saved separately.
 
 A copy of the app hosted as plain files offers mock data and adding homework by hand. It can link Blackbaud too, with the setup under [Put it on a website](#put-it-on-a-website).
 

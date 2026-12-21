@@ -136,11 +136,11 @@ for (const width of [390, 1280]) {
       await page.clock.install({ time: new Date("2026-12-21T18:00:30-05:00") });
       await page.goto(HOME);
       await expect(page.getByRole("heading", { name: "Link your school" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Use mock data" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeEnabled();
       await fits(page, width);
       await link(page, "Blackbaud");
       // Once a school is linked, this screen offers neither mock data nor a way to sign out.
-      await expect(page.getByRole("button", { name: "Use mock data" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
       await link(page, "Google Classroom");
       await page.getByRole("button", { name: "Continue to homework" }).click();
@@ -152,16 +152,16 @@ for (const width of [390, 1280]) {
       await page.goto(`${HOME}?mode=demo`);
       await expect(page.getByText("Your homework · America/New_York")).toBeAttached();
       await page.getByRole("button", { name: "Settings" }).click();
-      await expect(page.getByRole("button", { name: "Use mock data" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeDisabled();
       await expect(
         page.getByText("Sign out of Blackbaud and Google Classroom to use mock data."),
       ).toBeVisible();
       await fits(page, width);
       await page.getByRole("button", { name: "Sign out of Blackbaud" }).click();
       await expect(page.getByText("Sign out of Google Classroom to use mock data.")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Use mock data" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeDisabled();
       await page.getByRole("button", { name: "Sign out of Google Classroom" }).click();
-      await page.getByRole("button", { name: "Use mock data" }).click();
+      await page.getByRole("button", { name: "Turn on mock data" }).click();
       await expect(page.getByText("Sample student · America/New_York")).toBeAttached();
       await page.reload();
       await expect(page.getByText("Sample student · America/New_York")).toBeAttached();
@@ -192,9 +192,9 @@ for (const width of [390, 1280]) {
       await page.route("**/live/**", (route) => route.abort());
       await page.getByRole("button", { name: "Settings" }).click();
       await expect(page.getByRole("alert")).toHaveText(/Talon's helper stopped/);
-      await expect(page.getByRole("button", { name: "Use mock data" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeDisabled();
       await page.getByRole("button", { name: "Sign out of Google Classroom" }).click();
-      await expect(page.getByRole("button", { name: "Use mock data" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeDisabled();
     });
 
     test("works by hand without a helper, and the demo stays separate", async ({ page }) => {
@@ -221,10 +221,17 @@ for (const width of [390, 1280]) {
       await page.reload();
       await expect(page.getByRole("heading", { name: "Essay draft" })).toBeVisible();
       await page.getByRole("button", { name: "Settings" }).click();
-      await page.getByRole("button", { name: "Use mock data" }).click();
+      await page.getByRole("button", { name: "Turn on mock data" }).click();
       await expect(page.getByText("Sample student · America/New_York")).toBeVisible();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(page.getByText("Titration reading").first()).toBeVisible();
+      // It lasts through a reload, but the next visit opens the student's own homework.
+      await page.reload();
+      await expect(page.getByText("Sample student · America/New_York")).toBeAttached();
+      const later = await page.context().newPage();
+      await later.goto(HOME);
+      await expect(later.getByRole("heading", { name: "Essay draft" })).toBeVisible();
+      await later.close();
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: "Turn off mock data" }).click();
       await page.getByRole("button", { name: "Add my homework by hand" }).click();

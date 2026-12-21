@@ -95,8 +95,8 @@ export function connectView(app: TalonApp): TemplateResult {
                   )}
                 </ul>
                 <p class="note">
-                  School accounts only link when Talon runs on your own computer. You can try it
-                  here with mock data.
+                  School accounts only link when Talon runs on your own computer. You can still add
+                  your homework by hand.
                 </p>`
       }
     </div>
@@ -105,16 +105,16 @@ export function connectView(app: TalonApp): TemplateResult {
         ? nothing
         : html`<aside class="card connect-side" aria-label="Without a school account">
             <h3>Not linking a school?</h3>
-            <p>Mock data opens a made-up student with a full evening of homework.</p>
+            <p>Add your own homework, or turn on mock data to look around as a made-up student.</p>
             <button
               class=${app.helperChecked && !canLink ? "primary" : ""}
               ?disabled=${app.linking}
-              @click=${() => app.switchTo("demo")}
+              @click=${app.enter}
             >
-              Use mock data
-            </button>
-            <button class="link" ?disabled=${app.linking} @click=${app.enter}>
               Add my homework by hand
+            </button>
+            <button class="link" ?disabled=${app.linking} @click=${() => app.switchTo("demo")}>
+              Turn on mock data
             </button>
           </aside>`
     }

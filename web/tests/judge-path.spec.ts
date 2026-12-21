@@ -25,7 +25,7 @@ for (const width of [390, 1280]) {
     test.use({ viewport: { width, height: 900 }, timezoneId: "America/New_York" });
     test("plans, returns to work, answers a quiz, and reviews a topic", async ({ page }) => {
       await page.goto("/");
-      await page.getByRole("button", { name: "Use mock data" }).click();
+      await page.getByRole("button", { name: "Turn on mock data" }).click();
       await expect(page.getByText("Sample student · America/New_York")).toBeVisible();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       for (let i = 0; i < 5; i++) {

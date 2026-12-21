@@ -66,9 +66,9 @@ for (const width of [390, 1280]) {
     await page.goto(`${HOME}?mode=demo`);
     await expect(page.getByText("Your homework · America/New_York")).toBeAttached();
     await page.getByRole("button", { name: "Settings" }).click();
-    await expect(page.getByRole("button", { name: "Use mock data" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeDisabled();
     await page.getByRole("button", { name: "Sign out of Blackbaud" }).click();
-    await expect(page.getByRole("button", { name: "Use mock data" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Turn on mock data" })).toBeEnabled();
     expect(await page.evaluate(() => localStorage.getItem("talon-blackbaud"))).toBeNull();
   });
 }

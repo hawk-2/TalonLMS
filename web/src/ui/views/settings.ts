@@ -62,7 +62,7 @@ export function settingsView(app: TalonApp): TemplateResult {
               ?disabled=${linked.length > 0 || !app.helperChecked || app.linking}
               @click=${() => app.switchTo("demo")}
             >
-              Use mock data
+              Turn on mock data
             </button>`
         : html`<p class="note">
               Mock data is on. You're looking at a made-up student, and nothing here comes from a

@@ -25,30 +25,36 @@ const MODE_KEY = "talon-mode";
 const LINKED_KEY = "talon-linked";
 
 /**
- * What opens: mock data only if it was turned on, the student's own homework if they have been
- * here before, and otherwise the linking screen. A linked school always wins over mock data.
+ * What opens: the student's own homework if they have been here before, and otherwise the linking
+ * screen. Mock data opens only where it was turned on: it lasts for that tab, so the next visit
+ * never starts in it. A linked school always wins over it.
  */
 export function openMode(
   url: string,
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined,
+  storage: Pick<Storage, "getItem"> | undefined,
+  tab: Pick<Storage, "getItem" | "setItem"> | undefined,
 ): { mode: Mode; begun: boolean } {
   const params = new URL(url).searchParams;
   if (params.has("scene")) return { mode: "demo", begun: true };
-  const asked = params.get("mode");
+  const asked = params.get("mode") === "demo";
   try {
     if (storage?.getItem(LINKED_KEY)) return { mode: "live", begun: true };
-    if (asked === "demo") storage?.setItem(MODE_KEY, "demo");
-    const saved = storage?.getItem(MODE_KEY);
-    if (asked === "demo" || saved === "demo") return { mode: "demo", begun: true };
-    return { mode: "live", begun: saved === "live" };
+    if (asked) tab?.setItem(MODE_KEY, "demo");
+    if (asked || tab?.getItem(MODE_KEY) === "demo") return { mode: "demo", begun: true };
+    return { mode: "live", begun: storage?.getItem(MODE_KEY) === "live" };
   } catch {
-    return { mode: asked === "demo" ? "demo" : "live", begun: false };
+    return { mode: asked ? "demo" : "live", begun: false };
   }
 }
 
-/** Remembers the choice. False when this browser won't store it. */
+/** Remembers the choice: mock data for this tab, the rest for later visits. False if it can't. */
 export function rememberMode(mode: Mode | "connect"): boolean {
   try {
+    if (mode === "demo") {
+      sessionStorage.setItem(MODE_KEY, "demo");
+      return true;
+    }
+    sessionStorage.removeItem(MODE_KEY);
     if (mode === "connect") localStorage.removeItem(MODE_KEY);
     else localStorage.setItem(MODE_KEY, mode);
     return true;
