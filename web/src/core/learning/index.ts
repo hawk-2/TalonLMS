@@ -387,11 +387,11 @@ export function recordResults(
   }
   return next;
 }
-export function weakTopics(topics: Topic[], goalCourse?: string): Topic[] {
+export function weakTopics(topics: Topic[], hard: readonly string[] = []): Topic[] {
   return topics
     .filter((t) => t.history.length > 0 && !t.history.at(-1)!.correct)
     .slice()
-    .sort((a, b) => Number(b.course === goalCourse) - Number(a.course === goalCourse));
+    .sort((a, b) => Number(hard.includes(b.course)) - Number(hard.includes(a.course)));
 }
 export interface Review {
   topic: Topic;
@@ -419,13 +419,13 @@ export function reviewFor(topic: Topic): Review | undefined {
     instruction: `Explain ${topic.name} from memory, then check your answer.`,
   };
 }
-export function dueReviews(topics: Topic[], clock: Clock, goalCourse?: string): Review[] {
+export function dueReviews(topics: Topic[], clock: Clock, hard: readonly string[] = []): Review[] {
   const reviews = topics
     .map(reviewFor)
     .filter((r): r is Review => !!r && Date.parse(r.dueAt) <= clock.now().getTime());
   reviews.sort(
     (a, b) =>
-      Number(b.topic.course === goalCourse) - Number(a.topic.course === goalCourse) ||
+      Number(hard.includes(b.topic.course)) - Number(hard.includes(a.topic.course)) ||
       Date.parse(a.dueAt) - Date.parse(b.dueAt),
   );
   const courses = new Set<string>();

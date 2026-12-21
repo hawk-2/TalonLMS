@@ -30,6 +30,9 @@ export const calendarStyles = css`
     color: var(--_ink);
     font-family: "Figtree", system-ui, sans-serif;
     font-size: 16px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   @media (min-width: 700px) {
     :host {
@@ -62,7 +65,7 @@ export const calendarStyles = css`
       grid-template-columns: minmax(0, 2fr) minmax(var(--calendar-list-min), 1fr);
     }
   }
-  /* Two lanes need room: on a phone the timeline takes the full width and the list drops below. */
+  /* Two lanes need room: once a phone has nothing left to place, the timeline takes the full width. */
   @media (max-width: 699px) {
     .calendar.crowded {
       grid-template-columns: minmax(0, 1fr);
@@ -137,6 +140,26 @@ export const calendarStyles = css`
       0 4px 12px rgba(32, 43, 59, 0.2);
     z-index: 3;
   }
+  .block.lifted {
+    opacity: 0.45;
+  }
+  .ghost {
+    position: fixed;
+    z-index: 5;
+    max-width: 200px;
+    padding: 10px 12px;
+    transform: translate(-50%, -50%);
+    border-radius: var(--calendar-radius);
+    background: var(--tone);
+    color: var(--_ink);
+    font-size: var(--calendar-title);
+    font-weight: 700;
+    line-height: 18px;
+    box-shadow:
+      0 0 0 2px var(--_ink),
+      0 4px 12px rgba(32, 43, 59, 0.2);
+    pointer-events: none;
+  }
   .block:has(:focus-visible) {
     z-index: 3;
     outline: 3px solid var(--_gold);
@@ -157,7 +180,7 @@ export const calendarStyles = css`
     border: 0;
     text-align: left;
     cursor: grab;
-    touch-action: none;
+    touch-action: manipulation;
     outline: none;
   }
   .block-button:disabled {
@@ -338,8 +361,20 @@ export const calendarStyles = css`
   }
 
   /* Blocks still to place. */
+  /* The page scrolls the timeline. The list stays in view beside it and scrolls by itself. */
   .unplaced {
     min-width: 0;
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - var(--action-bar-height, 0px) - var(--bottom-nav-height, 0px));
+    max-height: calc(100dvh - var(--action-bar-height, 0px) - var(--bottom-nav-height, 0px));
+    padding-top: 8px;
+    margin-top: -8px;
+    overflow-y: auto;
+  }
+  .calendar.crowded .unplaced {
+    position: static;
+    max-height: none;
   }
   .unplaced .block {
     position: static;
@@ -389,6 +424,18 @@ export const calendarStyles = css`
   }
   .instructions {
     margin-top: 12px;
+  }
+  .for-touch {
+    display: none;
+  }
+  @media (hover: none) {
+    .instructions,
+    .for-mouse {
+      display: none;
+    }
+    .for-touch {
+      display: inline;
+    }
   }
 
   /* Block length sheet. */

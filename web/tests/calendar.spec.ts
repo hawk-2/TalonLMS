@@ -147,6 +147,13 @@ for (const width of [390, 1280]) {
       expect(box.height).toBeGreaterThan(0);
       expect(again.width).toBeGreaterThan(0);
     });
+    test("the list stays beside the timeline as the page scrolls", async ({ page }) => {
+      await page.setViewportSize({ width, height: 420 });
+      const list = page.getByRole("region", { name: "Unplaced blocks" });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+      await expect(list.getByRole("button", { name: /Chemistry/ })).toBeInViewport({ ratio: 1 });
+    });
     test("touch long press places and pointer cancellation restores", async ({ page }) => {
       const source = page.getByRole("button", { name: /Chemistry.*unplaced/ });
       await source.evaluate((el) =>
@@ -220,3 +227,49 @@ for (const width of [390, 1280]) {
     });
   });
 }
+
+test.describe("with a finger", () => {
+  test.use({ viewport: { width: 390, height: 420 }, hasTouch: true, isMobile: true });
+  test("a held block follows the finger, scrolls the timeline and selects no text", async ({
+    page,
+  }) => {
+    await page.goto("http://127.0.0.1:4174/tests/calendar.html");
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      });
+    const placed = () =>
+      page
+        .locator("talon-calendar")
+        .evaluate((el: TalonCalendar) => el.blocks.find((b) => b.id === "Chemistry")?.start);
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    const source = page.getByRole("button", { name: /Chemistry.*unplaced/ });
+    const from = (await source.boundingBox())!;
+    const [x, y] = [from.x + 20, from.y + 20];
+
+    // A quick swipe on a block scrolls the page.
+    await touch("touchStart", x, y);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", x, y - i * 20);
+    await touch("touchEnd");
+    await expect.poll(scrollY).toBeGreaterThan(40);
+    expect(await placed()).toBeUndefined();
+    // Touching a page that's still gliding only stops it, so let it settle.
+    await page.waitForTimeout(800);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+
+    // A hold lifts it. Held at the bottom of the screen, the timeline scrolls underneath.
+    await touch("touchStart", x, y);
+    await page.waitForTimeout(400);
+    const track = (await page.getByTestId("timeline").boundingBox())!;
+    for (let i = 1; i <= 6; i++)
+      await touch("touchMove", x + ((track.x + 60 - x) * i) / 6, y + ((410 - y) * i) / 6);
+    await expect.poll(scrollY).toBeGreaterThan(40);
+    expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+    await touch("touchEnd");
+    await expect.poll(placed).toBeTruthy();
+    expect(await page.evaluate(() => document.documentElement.style.userSelect)).toBe("");
+  });
+});

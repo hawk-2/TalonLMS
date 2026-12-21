@@ -240,7 +240,7 @@ export function sampleState(scene: Scene = "planning"): State {
       },
     ],
     goal: {
-      course: "Chemistry",
+      courses: ["Chemistry"],
       difficulty: "I have trouble connecting the steps of a lab to what the results mean.",
     },
     sources: [
@@ -253,8 +253,6 @@ export function sampleState(scene: Scene = "planning"): State {
   if (scene !== "planning") {
     state.estimates = assignments.map((a, i) => ({
       assignmentId: a.id,
-      guessMinutes: 40,
-      guessSetAt: stamp(today, "15:05"),
       talonMinutes: 45,
       reason: "A reading or practice session with time to check the work.",
       talonSetAt: stamp(today, "15:06"),

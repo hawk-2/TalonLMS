@@ -18,6 +18,7 @@ export const homeworkStyles = css`
     cursor: pointer;
   }
   .homework .stack input,
+  .homework .stack select,
   .homework .stack textarea,
   .notes textarea {
     display: block;

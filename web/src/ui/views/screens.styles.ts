@@ -1,6 +1,6 @@
 import { css } from "lit";
 
-/* Day screens: goal, estimate, quiz, results. Tokens come from styles.ts. */
+/* Day screens: goal, time for each, quiz, results. Tokens come from styles.ts. */
 export const screenStyles = css`
   .sr-only {
     position: absolute;
@@ -11,7 +11,6 @@ export const screenStyles = css`
     white-space: nowrap;
   }
   .goal,
-  .estimate,
   .quiz,
   .results {
     --accent-blue: #3a4a9f;
@@ -39,34 +38,73 @@ export const screenStyles = css`
     color: var(--fg);
   }
 
-  /* Estimate */
+  /* Time for each assignment */
   .estimate {
-    display: grid;
-    grid-template-columns: minmax(0, var(--field-width)) 320px;
-    justify-content: space-between;
-    gap: 40px;
+    max-width: 760px;
   }
-  .estimate-main {
-    min-width: 0;
+  .estimate .note {
+    color: var(--fg-muted);
   }
-  .assignment-title {
+  .time-list {
     margin: 0;
-    font: 700 calc(var(--heading-size) * 1.3) / 1.2 var(--font-body);
+    padding: 0;
+    list-style: none;
   }
-  .due {
-    margin: 4px 0 8px;
-    font-weight: 600;
+  .time-item {
+    border-bottom: 1px solid var(--line);
+  }
+  .time-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    min-height: 64px;
+    margin: 0;
+    padding: 10px 0;
+    font-size: var(--body-size);
+    line-height: 1.4;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .time-row .work-text {
+    overflow-wrap: anywhere;
+  }
+  .time-value {
+    display: grid;
+    flex: none;
+    justify-items: end;
+  }
+  .time-value .num {
+    font-size: 22px;
+  }
+  .time-note {
+    font-size: 13px;
+    font-weight: 500;
     color: var(--fg-muted);
-    font-size: 16px;
   }
-  .details {
-    margin-bottom: 8px;
+  .time-edit {
+    padding-bottom: 14px;
+  }
+  .time-edit input[type="range"] {
+    width: 100%;
+    height: 44px;
+    margin: 0 0 6px;
+    padding: 0;
+    accent-color: var(--ink);
+    background: none;
+    border: 0;
+  }
+  .reason {
+    margin: 0 0 6px;
     font-size: 15px;
-    color: var(--fg-muted);
   }
   .instructions {
-    margin: 0 0 24px;
+    margin: 0 0 8px;
     max-width: 34em;
+    font-size: 15px;
     color: var(--fg-muted);
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -74,118 +112,10 @@ export const screenStyles = css`
     line-clamp: 3;
     overflow: hidden;
   }
-  .step {
-    margin: 20px 0 8px;
-    font: 600 18px var(--font-body);
-    color: var(--fg-muted);
-  }
-  .minute-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .minute-row button {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    height: 56px;
-    margin: 0;
-    padding: 0 16px;
-    align-items: center;
-  }
-  .minute-row .num {
-    font-size: 20px;
-  }
   .unit {
     font-size: 14px;
     font-weight: 600;
     color: var(--fg-muted);
-  }
-  .custom {
-    display: block;
-    width: 100%;
-    margin: 12px 0 0;
-  }
-  .custom label {
-    margin: 0;
-    font-size: 15px;
-  }
-  .custom input {
-    width: 100%;
-    height: 56px;
-    font: 600 20px var(--font-display);
-    font-variant-numeric: tabular-nums;
-  }
-  .planned {
-    margin-top: 0;
-  }
-  .planned input {
-    margin-top: 0;
-  }
-  .reveal {
-    margin-top: 24px;
-    padding: 14px 16px;
-    background: var(--fixed);
-    border-radius: 4px;
-  }
-  .reveal-pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-  }
-  .reveal-label {
-    display: block;
-    font: 600 17px var(--font-body);
-    color: var(--ink-muted);
-  }
-  .reveal-value {
-    display: inline-block;
-    margin-top: 2px;
-  }
-  .reveal-value .num {
-    font-size: 28px;
-  }
-  .tag {
-    margin-left: 8px;
-    padding: 2px 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-muted);
-    background: var(--page);
-    border-radius: 999px;
-    vertical-align: middle;
-  }
-  .reason {
-    margin: 8px 0 4px;
-  }
-  .range {
-    margin: 0;
-    font-size: 15px;
-    color: var(--ink-muted);
-  }
-  .assignments {
-    align-self: start;
-    padding: 18px 16px;
-    background: var(--fixed);
-    border-radius: 12px;
-  }
-  .assignments h3 {
-    margin: 0 0 12px 4px;
-    font: 700 22px var(--font-body);
-  }
-  .assignments ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .assignments li {
-    padding: 10px 12px;
-    font-size: 16px;
-    border-radius: 4px;
-  }
-  .assignments li[aria-current="step"] {
-    font-weight: 700;
-    background: var(--band);
   }
 
   /* Quiz */
@@ -296,30 +226,11 @@ export const screenStyles = css`
   }
 
   @media (max-width: 699.98px) {
-    .estimate {
-      display: block;
-    }
-    .assignments {
-      display: none;
-    }
     .goal .lead {
       margin-bottom: 20px;
     }
     .result-list {
       grid-template-columns: 1fr;
-    }
-    .minute-row button {
-      padding: 0 8px;
-      gap: 4px;
-      justify-content: center;
-    }
-    .reveal-pair {
-      gap: 8px;
-    }
-    .tag {
-      display: block;
-      margin: 4px 0 0;
-      width: max-content;
     }
   }
 `;

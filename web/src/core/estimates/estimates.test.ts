@@ -6,7 +6,6 @@ import {
   estimateView,
   expectedMinutes,
   FIXED_MINUTES,
-  guessChoices,
   historyFactor,
   httpRater,
   kindOf,
@@ -15,7 +14,6 @@ import {
   rangeOf,
   readRating,
   recordFinal,
-  recordGuess,
   similarWork,
   talonNumber,
   thinInstructions,
@@ -54,7 +52,7 @@ const finished = (
   reportedMinutes,
   doneAt: "2026-12-01T19:00:00-05:00",
 });
-const guessed = () => recordGuess(readState({ finishedWork: [] }), "a1", 30, now);
+const empty = () => readState({ finishedWork: [] });
 
 describe("formula", () => {
   test("difficulty is 0.6 x complexity + 0.4 x volume and time is 5 x D^1.4", () => {
@@ -87,69 +85,8 @@ describe("formula", () => {
   });
 });
 
-describe("guess", () => {
-  test("the four choices suit the kind of work and are four different multiples of five", () => {
-    expect(guessChoices(assignment())).toEqual([15, 30, 45, 60]);
-    expect(guessChoices(assignment({ type: "lab report", title: "Acid-base lab" }))).toEqual([
-      30, 60, 90, 120,
-    ]);
-    expect(guessChoices(assignment({ type: "practice", title: "Quadratic methods" }))).toEqual([
-      20, 40, 60, 80,
-    ]);
-    for (const kind of ["reading", "practice", "writing", "lab", "project", "other"] as const)
-      expect(new Set(guessChoices(assignment({ type: kind, title: "" }))).size).toBe(4);
-  });
-  test("the guess is stored with its time and needs no model", () => {
-    const state = recordGuess(readState({}), "a1", 45, now);
-    expect(estimateView(state, "a1")).toEqual({ guessMinutes: 45 });
-    expect(state.estimates[0]).toEqual({
-      assignmentId: "a1",
-      guessMinutes: 45,
-      guessSetAt: now.toISOString(),
-    });
-  });
-  test("a typed number is checked", () => {
-    expect(recordGuess(readState({}), "a1", 0, now).estimates).toEqual([]);
-    expect(recordGuess(readState({}), "a1", 12.5, now).estimates).toEqual([]);
-    expect(recordGuess(readState({}), "a1", 601, now).estimates).toEqual([]);
-    expect(recordGuess(readState({}), "a1", 95, now).estimates[0]?.guessMinutes).toBe(95);
-  });
-  test("Talon's number is not available to the screen until the guess is stored", async () => {
-    const withoutGuess = readState({ finishedWork: [] });
-    expect(
-      await prepareTalon(
-        withoutGuess,
-        assignment(),
-        async () => rating(),
-        () => now,
-      ),
-    ).toBe(withoutGuess);
-    expect(estimateView(withoutGuess, "a1")).toEqual({});
-    const shown = await prepareTalon(
-      guessed(),
-      assignment(),
-      async () => rating(),
-      () => now,
-    );
-    expect(estimateView(shown, "a1").talon?.reason).toBe(
-      "Six questions at the end of the titration chapter.",
-    );
-    expect(estimateView(guessed(), "a1")).toEqual({ guessMinutes: 30 });
-  });
-  test("the guess cannot be changed after Talon's number is shown", async () => {
-    const shown = await prepareTalon(
-      guessed(),
-      assignment(),
-      async () => rating(),
-      () => now,
-    );
-    expect(recordGuess(shown, "a1", 60, now)).toBe(shown);
-    expect(recordGuess(guessed(), "a1", 60, now).estimates[0]?.guessMinutes).toBe(60);
-  });
-});
-
 describe("Talon's number", () => {
-  const base = recordGuess(readState({ finishedWork: [] }), "a1", 30, now);
+  const base = empty();
   test("comes from the ratings through the formula, and the score keeps T on its own", async () => {
     const state = await prepareTalon(
       base,
@@ -171,18 +108,15 @@ describe("Talon's number", () => {
     });
     expect(view.reason).toBe(rating().reason);
     expect(state.estimates[0]).toMatchObject({
-      guessMinutes: 30,
-      guessSetAt: now.toISOString(),
+      assignmentId: "a1",
       talonSetAt: now.toISOString(),
     });
   });
-  test("is asked for once, and never before the guess", async () => {
+  test("is asked for once, and needs no guess", async () => {
     let calls = 0;
     const rater = async () => (calls++, rating());
     const first = await prepareTalon(base, assignment(), rater, () => now);
     await prepareTalon(first, assignment(), rater, () => now);
-    expect(calls).toBe(1);
-    await prepareTalon(readState({}), assignment(), rater, () => now);
     expect(calls).toBe(1);
   });
   test("a rating that arrives late is still stored once, with the time it arrived", async () => {
@@ -219,9 +153,7 @@ describe("Talon's number", () => {
         shownMinutes: 30,
         complexity: null,
       });
-      expect(view.reason).toBe(
-        "Rough estimate: there was no model answer, so it uses the usual time for a reading.",
-      );
+      expect(view.reason).toBe("Rough estimate: the usual time for a reading.");
     }
     expect(FIXED_MINUTES.reading).toBe(30);
   });
@@ -242,7 +174,7 @@ describe("Talon's number", () => {
 });
 
 describe("range", () => {
-  const base = recordGuess(readState({ finishedWork: [] }), "a1", 30, now);
+  const base = empty();
   test("thin instructions give a wider range and say so", () => {
     const thin = talonNumber(assignment({ instructions: "Read chapter 4." }), rating(), base);
     const full = talonNumber(assignment(), rating(), base);
@@ -332,12 +264,11 @@ describe("similar past work", () => {
 });
 
 describe("final number", () => {
-  test("is stored apart from the guess and Talon's number, each with its own time", async () => {
+  test("is stored apart from Talon's number, each with its own time", async () => {
     const clock = new SettableClock(now);
-    const guessed = recordGuess(readState({ finishedWork: [] }), "a1", 30, clock.now());
     clock.move(60_000);
     const talon = await prepareTalon(
-      guessed,
+      empty(),
       assignment(),
       async () => rating(),
       () => clock.now(),
@@ -345,22 +276,22 @@ describe("final number", () => {
     clock.move(60_000);
     const final = recordFinal(talon, "a1", 50, clock.now());
     expect(final.estimates[0]).toMatchObject({
-      guessMinutes: 30,
-      guessSetAt: "2026-12-20T20:05:00.000Z",
       talonSetAt: "2026-12-20T20:06:00.000Z",
       finalMinutes: 50,
       finalSetAt: "2026-12-20T20:07:00.000Z",
     });
-    expect(estimateView(final, "a1")).toMatchObject({ guessMinutes: 30, finalMinutes: 50 });
+    expect(estimateView(final, "a1")).toMatchObject({ finalMinutes: 50 });
     expect(estimateView(final, "a1").talon?.talonMinutes).not.toBe(50);
   });
-  test("needs the guess first, and is checked", () => {
+  test("needs Talon's number first, and is checked", async () => {
     expect(recordFinal(readState({}), "a1", 50, now).estimates).toEqual([]);
-    expect(recordFinal(guessed(), "a1", 0, now).estimates[0]?.finalMinutes).toBeUndefined();
+    const talon = await prepareTalon(empty(), assignment(), undefined, () => now);
+    for (const bad of [0, 12.5, 601])
+      expect(recordFinal(talon, "a1", bad, now).estimates[0]?.finalMinutes).toBeUndefined();
   });
   test("survives saving and loading with its detail", async () => {
     const state = await prepareTalon(
-      guessed(),
+      empty(),
       assignment(),
       async () => rating(),
       () => now,

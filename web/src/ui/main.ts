@@ -11,15 +11,9 @@ import { openScene, sceneFromLink, type Scene } from "../sample/index.ts";
 import { sampleAnnouncements } from "../sample/announcements.ts";
 import { sampleEvening } from "../sample/evening.ts";
 import { makeReport, type Report } from "../core/report/index.ts";
+import { httpRater, prepareTalon, estimateView, recordFinal } from "../core/estimates/index.ts";
 import {
-  httpRater,
-  prepareTalon,
-  recordGuess,
-  recordTalon,
-  recordFinal,
-  validMinutes,
-} from "../core/estimates/index.ts";
-import {
+  EXTERNAL,
   announcementSources,
   finishWork,
   importHomework,
@@ -90,7 +84,7 @@ import { homeworkView } from "./views/homework.ts";
 import { connectView } from "./views/connect.ts";
 import { settingsView } from "./views/settings.ts";
 import { goalView } from "./views/goal.ts";
-import { estimateView } from "./views/estimate.ts";
+import { estimatesView } from "./views/estimate.ts";
 import { planningView } from "./views/planning.ts";
 import { flightView } from "./views/flight.ts";
 import { extensionView } from "./views/extension.ts";
@@ -133,7 +127,6 @@ export class TalonApp extends LitElement {
   static properties = {
     state: { state: true },
     screen: { state: true },
-    index: { state: true },
     draft: { state: true },
     unplaced: { state: true },
     runner: { state: true },
@@ -153,6 +146,8 @@ export class TalonApp extends LitElement {
     syncing: { state: true },
     tonight: { state: true },
     busy: { state: true },
+    adjusting: { state: true },
+    newClass: { state: true },
     extensionVisit: { state: true },
     extensionUndo: { state: true },
   };
@@ -167,6 +162,13 @@ export class TalonApp extends LitElement {
   declare tonight: string[];
   /** What Talon is waiting for, shown in place of the buttons that would start it twice. */
   declare busy: string;
+  /** The assignment whose slider is open on the time screen. */
+  declare adjusting: string;
+  /** Adding work for a class that isn't in the list yet. */
+  declare newClass: boolean;
+  /** Homework already ticked or unticked tonight, so Talon doesn't tick it again. */
+  decided: string[] = [];
+  private rating = new Set<string>();
   mode: Mode = "live";
   syncedAt = "";
   undated = 0;
@@ -178,7 +180,6 @@ export class TalonApp extends LitElement {
   watching?: ReturnType<typeof setTimeout>;
   declare state: State;
   declare screen: Screen;
-  declare index: number;
   declare draft: Flight;
   declare unplaced: UnplacedBlock[];
   declare runner: FlightState | null;
@@ -212,6 +213,8 @@ export class TalonApp extends LitElement {
     this.syncing = false;
     this.tonight = [];
     this.busy = "";
+    this.adjusting = "";
+    this.newClass = false;
     this.extensionVisit = null;
     this.extensionUndo = null;
     this.panel = "";
@@ -224,7 +227,6 @@ export class TalonApp extends LitElement {
     this.state = sample.state;
     this.report = null;
     this.requestedAction = null;
-    this.index = 0;
     this.unplaced = [];
     this.runner = null;
     this.attempt = null;
@@ -271,7 +273,6 @@ export class TalonApp extends LitElement {
           ) {
             this.state = readState(saved.state);
             this.screen = saved.screen;
-            this.index = saved.index;
             this.draft = saved.draft;
             this.unplaced = saved.unplaced;
             this.runner = saved.runner;
@@ -297,19 +298,23 @@ export class TalonApp extends LitElement {
   get work(): Assignment[] {
     return this.live ? tonightOnly(this.state, this.tonight).assignments : this.state.assignments;
   }
-  /** Classes to choose a goal from: the school's, and any the student typed with their own work. */
+  /** The school's classes, and any the student typed with their own work. */
   get classes(): string[] {
-    const own = this.state.assignments.filter((a) => a.source === "own").map((a) => a.course);
+    const own = this.state.assignments
+      .filter((a) => a.source !== "school" && a.course !== EXTERNAL)
+      .map((a) => a.course);
     return [...new Set([...this.schoolClasses, ...own])];
   }
   get goalSettled() {
-    return !!this.state.goal && this.classes.includes(this.state.goal.course);
+    const goal = this.state.goal;
+    // Ticking none is an answer too.
+    return !!goal && (!goal.courses.length || goal.courses.some((c) => this.classes.includes(c)));
   }
   get planned() {
     return this.live ? tonightOnly(this.state, this.tonight) : this.state;
   }
   get reviewTopic(): Topic | undefined {
-    if (this.live) return weakTopics(this.state.topics, this.state.goal?.course)[0];
+    if (this.live) return weakTopics(this.state.topics, this.state.goal?.courses)[0];
     return this.state.topics.find((t) => t.name === "titration") ?? this.state.topics[0];
   }
   get linkedAccounts(): AccountStatus[] {
@@ -336,7 +341,6 @@ export class TalonApp extends LitElement {
       if (saved.version !== 1 || !saved.state || !saved.draft) throw new Error("unreadable");
       this.state = readState(saved.state);
       this.screen = saved.screen;
-      this.index = saved.index;
       this.draft = saved.draft;
       this.unplaced = saved.unplaced;
       this.runner = saved.runner;
@@ -345,6 +349,7 @@ export class TalonApp extends LitElement {
       this.attempt = saved.attempt;
       this.quizIndex = saved.quizIndex;
       this.tonight = saved.tonight ?? [];
+      this.decided = saved.decided ?? [];
       this.announcements = saved.announcements ?? [];
       this.schoolClasses = saved.schoolClasses ?? [];
       if (this.screen === "goal" && !this.classes.length) this.screen = "homework";
@@ -353,6 +358,7 @@ export class TalonApp extends LitElement {
       this.clockText = localValue(this.clock.now());
       if (this.screen === "next-day") void this.loadReport();
       this.dropOldPlan();
+      this.pickToday();
     } catch {
       this.message = "Your saved plans couldn't be opened, so Talon started fresh and kept a copy.";
       try {
@@ -370,11 +376,14 @@ export class TalonApp extends LitElement {
     this.draft = this.newFlight();
     this.unplaced = [];
     this.tonight = [];
+    this.decided = [];
     this.screen = "homework";
+    this.pickToday();
     this.save();
   }
   async connect() {
     await this.checkHelper();
+    void this.rateWork();
     this.helperChecked = true;
     if (this.signingIn) this.watchSignIn();
     if (!this.linkedAccounts.length) return;
@@ -483,6 +492,7 @@ export class TalonApp extends LitElement {
       this.syncedAt = now.toISOString();
       const classes = schoolClasses(school);
       const complete = school.sources.every((s) => s.ok);
+      this.pickToday();
       // A read that missed a source can add classes. Only a complete one can take any away.
       this.schoolClasses = complete ? classes : [...new Set([...this.schoolClasses, ...classes])];
       if (complete && this.screen === "homework" && this.classes.length && !this.goalSettled)
@@ -503,8 +513,28 @@ export class TalonApp extends LitElement {
       this.syncing = false;
     }
   }
+  /** Ticks homework due today. Each is ticked once, so unticking it sticks. */
+  pickToday() {
+    if (!this.live || (this.screen !== "homework" && (this.screen !== "goal" || this.planNext)))
+      return;
+    const now = this.clock.now();
+    const day = (d: Date) => localValue(d).slice(0, 10);
+    const due = openWork(this.state, now)
+      .filter((a) => day(new Date(a.dueAt)) === day(now) && !this.decided.includes(a.id))
+      .map((a) => a.id);
+    this.tonight = [...new Set([...this.tonight, ...due])];
+    this.decided = [...this.decided, ...due];
+  }
   choose(id: string, on: boolean) {
-    this.tonight = on ? [...this.tonight, id] : this.tonight.filter((x) => x !== id);
+    this.tonight = this.tonight.filter((x) => x !== id);
+    if (on) this.tonight = [...this.tonight, id];
+    this.decided = [...new Set([...this.decided, id])];
+    this.save();
+  }
+  chooseAll(on: boolean) {
+    const open = openWork(this.state, this.clock.now()).map((a) => a.id);
+    this.tonight = on ? [...new Set([...this.tonight, ...open])] : [];
+    this.decided = [...new Set([...this.decided, ...open])];
     this.save();
   }
   addWork(e: SubmitEvent) {
@@ -513,7 +543,8 @@ export class TalonApp extends LitElement {
     const field = (name: string) => String(new FormData(form).get(name) ?? "").trim();
     try {
       const dueAt = localInstant(field("due"));
-      if (!field("title") || !field("course")) throw new RangeError("Enter a title and a class.");
+      const course = this.newClass ? field("new-class") : field("course");
+      if (!field("title") || !course) throw new RangeError("Enter a title and a class.");
       if (Date.parse(dueAt) <= this.clock.now().getTime())
         throw new RangeError("That due time has passed. Pick a later one.");
       const id = `own-${crypto.randomUUID()}`;
@@ -524,7 +555,7 @@ export class TalonApp extends LitElement {
           {
             id,
             title: field("title"),
-            course: field("course"),
+            course,
             type: "Homework",
             dueAt,
             instructions: field("instructions") || "No instructions added.",
@@ -534,11 +565,13 @@ export class TalonApp extends LitElement {
         ],
       };
       this.tonight = [...this.tonight, id];
+      this.decided = [...this.decided, id];
+      this.newClass = false;
       this.error = "";
       form.reset();
       this.save();
     } catch (error) {
-      this.error = error instanceof Error ? error.message : "That homework wasn't added.";
+      this.error = error instanceof Error ? error.message : "That work wasn't added.";
     }
   }
   addEvent(e: SubmitEvent) {
@@ -590,12 +623,13 @@ export class TalonApp extends LitElement {
     const open = new Set(openWork(this.state, this.clock.now()).map((a) => a.id));
     this.tonight = this.tonight.filter((id) => open.has(id));
     if (!this.tonight.length) return;
-    this.planNext = !this.goalSettled;
-    this.index = 0;
+    this.planNext = !!this.classes.length && !this.goalSettled;
     this.error = "";
     this.message = "";
     this.screen = this.planNext ? "goal" : "estimate";
     this.save();
+    scrollTo(0, 0);
+    void this.rateWork();
   }
   /** Back to the homework list for another Flight, once a report has been read. */
   newEvening() {
@@ -604,11 +638,13 @@ export class TalonApp extends LitElement {
     this.attempt = null;
     this.report = null;
     this.tonight = [];
+    this.decided = [];
     this.unplaced = [];
     this.draft = this.newFlight();
     this.message = "";
     this.error = "";
     this.screen = "homework";
+    this.pickToday();
     this.save();
     if (this.linkedAccounts.length) void this.sync();
   }
@@ -822,6 +858,7 @@ export class TalonApp extends LitElement {
           ...(this.live
             ? {
                 tonight: this.tonight,
+                decided: this.decided,
                 announcements: this.announcements,
                 schoolClasses: this.schoolClasses,
                 syncedAt: this.syncedAt,
@@ -830,7 +867,6 @@ export class TalonApp extends LitElement {
             : {}),
           state: this.state,
           screen: this.screen,
-          index: this.index,
           draft: this.draft,
           unplaced: this.unplaced,
           runner: this.runner,
@@ -854,7 +890,6 @@ export class TalonApp extends LitElement {
     this.breakAssignments = {};
     this.report = null;
     this.requestedAction = null;
-    this.index = 0;
     this.unplaced = [];
     this.runner = null;
     this.attempt = null;
@@ -939,89 +974,119 @@ export class TalonApp extends LitElement {
     this.state = {
       ...this.state,
       goal: {
-        course: String(f.get("course")).trim(),
-        difficulty: String(f.get("difficulty")).trim(),
+        courses: f.getAll("courses").map(String),
+        difficulty: String(f.get("difficulty") ?? "").trim(),
       },
     };
     this.screen = this.live && !this.planNext ? "homework" : "estimate";
     this.planNext = false;
     this.save();
+    scrollTo(0, 0);
+    void this.rateWork();
   }
-  async guess(minutes: number) {
-    const a = this.work[this.index]!;
-    if (!validMinutes(minutes)) {
-      this.error = "Enter a whole number from 5 to 600.";
-      return;
-    }
-    this.error = "";
-    this.state = recordGuess(this.state, a.id, minutes, this.clock.now());
-    this.save();
-    if (this.live) {
-      this.busy = "Working out Talon's number…";
-      const rated = await prepareTalon(
-        this.state,
-        a,
-        this.helper?.ai ? httpRater(fetch.bind(globalThis), "/estimate") : undefined,
-        () => this.clock.now(),
-      );
-      const estimate = rated.estimates.find((x) => x.assignmentId === a.id);
-      // Only this estimate: homework may have been read in the meantime.
-      if (estimate)
-        this.state = {
-          ...this.state,
-          estimates: this.state.estimates.map((x) => (x.assignmentId === a.id ? estimate : x)),
-        };
-      this.busy = "";
-      this.save();
-      return;
-    }
-    this.state = recordTalon(this.state, a, null, this.clock.now());
+  /** Works out Talon's number for any of tonight's work that doesn't have one, a few at a time. */
+  async rateWork() {
+    if (this.screen !== "estimate") return;
+    const rater =
+      this.live && this.helper?.ai ? httpRater(fetch.bind(globalThis), "/estimate") : undefined;
+    const waiting = this.work.filter(
+      (a) => !estimateView(this.state, a.id).talon && !this.rating.has(a.id),
+    );
+    for (const a of waiting) this.rating.add(a.id);
+    const rateNext = async () => {
+      for (let a = waiting.shift(); a; a = waiting.shift()) {
+        const { id } = a;
+        const rated = await prepareTalon(this.state, a, rater, () => this.clock.now());
+        this.rating.delete(id);
+        const estimate = rated.estimates.find((x) => x.assignmentId === id);
+        // Only this estimate: the rest may have changed in the meantime.
+        if (estimate)
+          this.state = {
+            ...this.state,
+            estimates: [...this.state.estimates.filter((x) => x.assignmentId !== id), estimate],
+          };
+      }
+    };
+    await Promise.all([rateNext(), rateNext(), rateNext(), rateNext()]);
     this.save();
   }
-  final(minutes: number) {
-    const a = this.work[this.index]!;
-    if (!validMinutes(minutes)) {
-      this.error = "Enter a whole number from 5 to 600.";
-      return;
+  /** Tonight's minutes for one assignment: the student's number, or Talon's until they change it. */
+  minutesFor(id: string): number | undefined {
+    const view = estimateView(this.state, id);
+    return view.finalMinutes ?? view.talon?.shownMinutes;
+  }
+  /** Changes the time, along with any block already made for it. The caller saves. */
+  setMinutes(id: string, minutes: number) {
+    this.state = recordFinal(this.state, id, minutes, this.clock.now());
+    this.unplaced = this.unplaced.map((u) => (u.block.assignmentId === id ? { ...u, minutes } : u));
+    const stop = Date.parse(this.draft.stopTime);
+    this.draft = {
+      ...this.draft,
+      blocks: this.draft.blocks
+        .map((b) =>
+          b.assignmentId === id ? { ...b, end: iso(Date.parse(b.start) + minutes * 60_000) } : b,
+        )
+        // A block that no longer fits before the stop time goes back to the list.
+        .filter((b) => b.assignmentId !== id || Date.parse(b.end) <= stop),
+    };
+  }
+  finishEstimates() {
+    for (const a of this.work) {
+      const view = estimateView(this.state, a.id);
+      if (!view.talon) return;
+      if (view.finalMinutes === undefined)
+        this.state = recordFinal(this.state, a.id, view.talon.shownMinutes, this.clock.now());
     }
+    this.preparePlan();
+    this.adjusting = "";
     this.error = "";
-    this.state = recordFinal(this.state, a.id, minutes, this.clock.now());
-    if (this.index < this.work.length - 1) this.index++;
-    else {
-      this.preparePlan();
-      this.screen = "planning";
-    }
+    this.screen = "planning";
     this.save();
+    scrollTo(0, 0);
+  }
+  /** One step back while planning. Everything entered so far stays. */
+  back() {
+    if (this.screen === "planning") this.screen = "estimate";
+    else if (this.screen === "estimate") this.screen = this.live ? "homework" : "goal";
+    else if (this.screen === "goal") this.screen = "homework";
+    this.planNext = false;
+    this.adjusting = "";
+    this.error = "";
+    this.message = "";
+    this.save();
+    scrollTo(0, 0);
   }
   preparePlan() {
-    let start = this.opening();
-    let work = this.state.assignments;
-    let reviews: UnplacedBlock[] = [];
-    if (this.live) {
-      const { kept, missing } = planTonight(this.draft.blocks, this.tonight);
-      this.draft = { ...this.draft, blocks: kept };
-      start = this.opening();
-      work = this.work.filter((a) => missing.includes(a.id));
-      reviews = dueReviews(this.state.topics, this.clock, this.state.goal?.course)
-        .filter((r) => !kept.some((b) => b.topic === r.topic.name))
-        .map((r, i) => ({
-          block: reviewBlock(r, `review-${this.draft.roundId}-${i + 1}`, start),
-          minutes: r.minutes,
-        }));
-    }
-    this.unplaced = work.map((a) => ({
-      block: {
-        id: `block-${a.id}`,
-        kind: "homework",
-        assignmentId: a.id,
-        start,
-        end: iso(Date.parse(start) + 5 * 60000),
-        locked: false,
-        state: "planned",
-      },
-      minutes: this.state.estimates.find((e) => e.assignmentId === a.id)?.finalMinutes ?? 40,
-    }));
-    this.unplaced = [...this.unplaced, ...reviews];
+    const { kept, missing } = planTonight(
+      this.draft.blocks,
+      this.work.map((a) => a.id),
+    );
+    this.draft = { ...this.draft, blocks: kept };
+    const start = this.opening();
+    const waiting = new Map(this.unplaced.map((u) => [u.block.assignmentId, u.minutes]));
+    const reviews = this.live
+      ? dueReviews(this.state.topics, this.clock, this.state.goal?.courses)
+          .filter((r) => !kept.some((b) => b.topic === r.topic.name))
+          .map((r, i) => ({
+            block: reviewBlock(r, `review-${this.draft.roundId}-${i + 1}`, start),
+            minutes: r.minutes,
+          }))
+      : [];
+    this.unplaced = [
+      ...missing.map((id) => ({
+        block: {
+          id: `block-${id}`,
+          kind: "homework" as const,
+          assignmentId: id,
+          start,
+          end: iso(Date.parse(start) + 5 * 60000),
+          locked: false,
+          state: "planned" as const,
+        },
+        minutes: waiting.get(id) ?? this.minutesFor(id) ?? 40,
+      })),
+      ...reviews,
+    ];
   }
   calendarChange(e: CustomEvent<CalendarChange>) {
     this.draft = { ...this.draft, blocks: e.detail.blocks };
@@ -1259,7 +1324,7 @@ export class TalonApp extends LitElement {
       .slice(0, 10);
     this.clock.set(localInstant(`${next}T15:00`));
     const plan = this.newFlight();
-    for (const topic of weakTopics(this.state.topics, this.state.goal?.course)) {
+    for (const topic of weakTopics(this.state.topics, this.state.goal?.courses)) {
       const review = reviewFor(topic);
       if (review && !plan.blocks.some((b) => b.topic === topic.name)) {
         const start = localInstant(`${next}T15:30`);
@@ -1415,7 +1480,7 @@ export class TalonApp extends LitElement {
   screenView() {
     return html`${this.screen === "homework" ? homeworkView(this) : nothing}
     ${this.screen === "goal" ? goalView(this) : nothing}
-    ${this.screen === "estimate" ? estimateView(this) : nothing}
+    ${this.screen === "estimate" ? estimatesView(this) : nothing}
     ${this.screen === "planning" ? planningView(this) : nothing}
     ${this.screen === "flight" ? html`${extensionView(this)}${flightView(this)}` : nothing}
     ${this.screen === "end" ? endView(this) : nothing}

@@ -1,17 +1,19 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { TalonApp } from "../main.ts";
 import type { Assignment } from "../../core/records/index.ts";
-import { openWork } from "../../core/live/index.ts";
+import { EXTERNAL, openWork } from "../../core/live/index.ts";
 import { format, localValue } from "../time.ts";
 
 const DAY = 86_400_000;
+/** The last choice in the class list, which asks for a name. */
+const NEW = "+";
 
 function school(app: TalonApp): TemplateResult | typeof nothing {
   if (!app.helperChecked) return nothing;
   const names = app.linkedAccounts.map((a) => a.name).join(" and ");
   if (!names)
     return html`<div class="school-line">
-      <p>No school is linked, so add your homework below.</p>
+      <p>No school is linked, so add your work below.</p>
       <button @click=${app.openConnect}>Link a school</button>
     </div>`;
   return html`<div class="school-line">
@@ -60,39 +62,53 @@ export function homeworkView(app: TalonApp): TemplateResult {
       work.length
         ? html`<h3 class="section-title">Pick what you'll work on tonight</h3>
             <ul class="work-list">
+              <li class="work-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    .checked=${chosen === work.length}
+                    .indeterminate=${chosen > 0 && chosen < work.length}
+                    @change=${(e: Event) => app.chooseAll((e.target as HTMLInputElement).checked)}
+                  />
+                  <span class="work-text"><strong>Select all (${work.length})</strong></span>
+                </label>
+              </li>
               ${work.map((a) => row(app, a, now))}
             </ul>`
         : html`<p class="note">Nothing to do yet. Homework you add or import shows up here.</p>`
     }
     <details class="card" ?open=${!work.length && !app.linkedAccounts.length}>
-      <summary>Add homework</summary>
+      <summary>Add other work</summary>
       <form class="stack" @submit=${app.addWork}>
         <label>Title <input name="title" required maxlength="200" /></label>
         <label
           >Class
-          <input
+          <select
             name="course"
+            aria-label="Class"
             required
-            maxlength="100"
-            list="courses"
-            .value=${app.state.goal?.course ?? ""}
-        /></label>
-        <datalist id="courses">
-          ${[...new Set(app.state.assignments.map((a) => a.course))].map((c) => html`<option value=${c}></option>`)}
-        </datalist>
+            @change=${(e: Event) => (app.newClass = (e.target as HTMLSelectElement).value === NEW)}
+          >
+            <option value="" selected disabled hidden>Choose one</option>
+            <option value=${EXTERNAL}>External (not for a class)</option>
+            ${app.classes.map((c) => html`<option value=${c}>${c}</option>`)}
+            <option value=${NEW}>Another class…</option>
+          </select></label
+        >
+        ${app.newClass ? html`<label>Class name <input name="new-class" required maxlength="100" /></label>` : nothing}
         <label
           >Due
           <input
             name="due"
             type="datetime-local"
             required
-            .value=${`${localValue(new Date(now + DAY)).slice(0, 10)}T08:00`}
+            value=${`${localValue(new Date(now + DAY)).slice(0, 10)}T08:00`}
         /></label>
         <label
           >Instructions, if you have them
           <textarea name="instructions" rows="4" maxlength="20000"></textarea>
         </label>
-        <button>Add homework</button>
+        <button>Add work</button>
       </form>
     </details>
     <details class="card">
@@ -112,7 +128,7 @@ export function homeworkView(app: TalonApp): TemplateResult {
         <label>What <input name="title" required maxlength="100" placeholder="Dinner" /></label>
         <label
           >From
-          <input name="start" type="datetime-local" required .value=${localValue(new Date(now))}
+          <input name="start" type="datetime-local" required value=${localValue(new Date(now))}
         /></label>
         <label>Minutes <input name="minutes" type="number" min="5" max="600" required /></label>
         <button>Add busy time</button>
@@ -142,7 +158,7 @@ export function homeworkView(app: TalonApp): TemplateResult {
     <p class="note">
       ${
         app.state.goal
-          ? html`Working on ${app.state.goal.course}: ${app.state.goal.difficulty}.
+          ? html`${app.state.goal.courses.length ? `Difficult classes: ${app.state.goal.courses.join(", ")}.` : "No difficult classes ticked."}
               <button class="link" @click=${() => (app.screen = "goal")}>Change</button>`
           : nothing
       }

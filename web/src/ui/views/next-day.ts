@@ -119,7 +119,7 @@ export function nextDayView(app: TalonApp): TemplateResult {
     <div class="card">
       <h3>Weak topics</h3>
       <ul class="plain">
-        ${weakTopics(app.state.topics, app.state.goal?.course).map((t) => html`<li>${t.course}: ${t.name}</li>`)}
+        ${weakTopics(app.state.topics, app.state.goal?.courses).map((t) => html`<li>${t.course}: ${t.name}</li>`)}
       </ul>
     </div>
     <div class="card">

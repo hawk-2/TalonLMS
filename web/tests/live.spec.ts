@@ -47,17 +47,17 @@ async function fits(page: Page, width: number) {
   expect(wide).toBeLessThanOrEqual(width);
 }
 async function setGoal(page: Page, course: string) {
-  await expect(page.getByText("Which class do you need the most help in?")).toBeVisible();
-  await page.getByRole("radio", { name: course }).check();
-  await page.getByLabel("What's hard about it?").fill("Acids and bases");
+  await expect(page.getByText("Tick any classes you've found difficult recently")).toBeVisible();
+  await page.getByRole("checkbox", { name: course }).check();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 }
-async function estimate(page: Page, title: string) {
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByLabel("Or enter minutes").fill("20");
-  await page.getByRole("button", { name: "Save guess" }).click();
-  await page.getByLabel("Final minutes").fill("20");
-  await page.getByRole("button", { name: "Save and continue" }).click();
+/** Sets every assignment's minutes on the time screen, then goes on to the planner. */
+async function setTimes(page: Page, titles: string[], minutes: number) {
+  for (const title of titles) {
+    await page.getByRole("button", { name: new RegExp(title) }).click();
+    await page.getByRole("slider", { name: `Minutes for ${title}` }).fill(String(minutes));
+  }
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 }
 /** Moves a waiting block onto the calendar, `steps` places below the first one. */
 async function place(page: Page, title: string, steps: number) {
@@ -85,18 +85,36 @@ for (const width of [390, 1280]) {
       await link(page, "Blackbaud");
       await page.getByRole("button", { name: "Continue to homework" }).click();
       // The class question waits for the homework, then lists every class, even one with no work.
-      await expect(page.getByRole("radio")).toHaveCount(4);
-      await expect(page.getByRole("radio", { name: "Studio Art" })).toBeVisible();
+      await expect(page.getByRole("checkbox")).toHaveCount(4);
+      await expect(page.getByRole("checkbox", { name: "Studio Art" })).toBeVisible();
       await setGoal(page, "Chemistry");
       await expect(page.getByLabel(/Acids reading/).first()).toBeVisible();
       await expect(page.getByText("Late", { exact: true })).toBeVisible();
 
       // The first night: two assignments, one of them already late.
+      // Work due today starts ticked, and unticking it sticks after the homework refreshes.
+      const today = page.getByRole("checkbox", { name: /Goggles form/ });
+      await expect(today).toBeChecked();
+      await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+      await page.getByRole("checkbox", { name: "Select all (4)" }).check();
+      await expect(page.getByRole("button", { name: "Plan 4 assignments" })).toBeVisible();
+      await page.getByRole("checkbox", { name: "Select all (4)" }).uncheck();
+      await page.reload();
+      await expect(today).not.toBeChecked();
       await page.getByRole("checkbox", { name: /Acids reading/ }).check();
+      await page.getByRole("checkbox", { name: /Map quiz practice/ }).check();
       await page.getByRole("checkbox", { name: /Late worksheet/ }).check();
+      await page.getByRole("button", { name: "Plan 3 assignments" }).click();
+      // Picking the wrong assignment can be undone from the time screen and from the planner.
+      await expect(page.getByRole("button", { name: /Map quiz practice/ })).toBeVisible();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await expect(page.getByRole("button", { name: /Map quiz.*unplaced/ })).toBeVisible();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("checkbox", { name: /Map quiz practice/ }).uncheck();
       await page.getByRole("button", { name: "Plan 2 assignments" }).click();
-      await estimate(page, "Acids reading");
-      await estimate(page, "Late worksheet");
+      await setTimes(page, ["Acids reading", "Late worksheet"], 20);
+      await expect(page.getByRole("button", { name: /Map quiz/ })).toHaveCount(0);
       await place(page, "Acids reading", 1);
       await place(page, "Late worksheet", 6);
       await page.getByRole("button", { name: "Confirm Flight" }).click();
@@ -123,7 +141,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("checkbox", { name: /Acids reading/ })).toHaveCount(0);
       await page.getByRole("checkbox", { name: /Map quiz practice/ }).check();
       await page.getByRole("button", { name: "Plan 1 assignment", exact: true }).click();
-      await estimate(page, "Map quiz practice");
+      await setTimes(page, ["Map quiz practice"], 20);
       await place(page, "Map quiz practice", 3);
       const review = page.getByRole("button", { name: /acids.*unplaced/ });
       if (await review.count()) await place(page, "acids", 9);
@@ -188,7 +206,7 @@ for (const width of [390, 1280]) {
       await page.goto(HOME);
       await link(page, "Google Classroom");
       await page.getByRole("button", { name: "Continue to homework" }).click();
-      await expect(page.getByRole("radio", { name: "Latin" })).toBeVisible();
+      await expect(page.getByRole("checkbox", { name: "Latin" })).toBeVisible();
       await page.route("**/live/**", (route) => route.abort());
       await page.getByRole("button", { name: "Settings" }).click();
       await expect(page.getByRole("alert")).toHaveText(/Talon's helper stopped/);
@@ -205,9 +223,18 @@ for (const width of [390, 1280]) {
       await fits(page, width);
       await page.getByRole("button", { name: "Add my homework by hand" }).click();
       await page.getByLabel("Title").fill("Essay draft");
-      await page.getByLabel("Class").fill("English");
-      await page.getByRole("button", { name: "Add homework" }).click();
+      const course = page.getByLabel("Class", { exact: true });
+      await expect(course.locator("option:not([disabled])").first()).toHaveText(/^External/);
+      await course.selectOption("Another class…");
+      await page.getByLabel("Class name").fill("English");
+      await page.getByRole("button", { name: "Add work" }).click();
       await expect(page.getByRole("checkbox", { name: /Essay draft/ })).toBeChecked();
+      await page.getByText("Add other work").click();
+      await page.getByLabel("Title").fill("Club poster");
+      await course.selectOption("External (not for a class)");
+      await page.getByRole("button", { name: "Add work" }).click();
+      await expect(page.getByRole("checkbox", { name: /Club poster/ })).toBeChecked();
+      await page.getByRole("checkbox", { name: /Club poster/ }).uncheck();
       await page.getByText("Busy times").click();
       await page.getByLabel("What", { exact: true }).fill("Dinner");
       await page.getByLabel("Minutes", { exact: true }).fill("45");
@@ -216,10 +243,12 @@ for (const width of [390, 1280]) {
       await fits(page, width);
       // By hand, the class question comes when planning starts, and planning then carries on.
       await page.getByRole("button", { name: "Plan 1 assignment", exact: true }).click();
+      // External work isn't a class.
+      await expect(page.getByRole("checkbox")).toHaveCount(1);
       await setGoal(page, "English");
-      await expect(page.getByRole("heading", { name: "Essay draft" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Essay draft/ })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole("heading", { name: "Essay draft" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Essay draft/ })).toBeVisible();
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: "Turn on mock data" }).click();
       await expect(page.getByText("Sample student · America/New_York")).toBeVisible();
@@ -230,12 +259,12 @@ for (const width of [390, 1280]) {
       await expect(page.getByText("Sample student · America/New_York")).toBeAttached();
       const later = await page.context().newPage();
       await later.goto(HOME);
-      await expect(later.getByRole("heading", { name: "Essay draft" })).toBeVisible();
+      await expect(later.getByRole("button", { name: /Essay draft/ })).toBeVisible();
       await later.close();
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: "Turn off mock data" }).click();
       await page.getByRole("button", { name: "Add my homework by hand" }).click();
-      await expect(page.getByRole("heading", { name: "Essay draft" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Essay draft/ })).toBeVisible();
     });
   });
 }

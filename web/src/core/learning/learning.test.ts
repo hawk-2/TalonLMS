@@ -331,8 +331,8 @@ describe("attempts and reviews", () => {
       { ...topic, name: "acids" },
       { ...topic, course: "Math" },
     ];
-    expect(weakTopics(topics, "Chemistry")[0]?.course).toBe("Chemistry");
-    const due = dueReviews(topics, clock, "Chemistry");
+    expect(weakTopics(topics, ["Chemistry"])[0]?.course).toBe("Chemistry");
+    const due = dueReviews(topics, clock, ["Chemistry"]);
     expect(due.map((r) => r.topic.course)).toEqual(["Chemistry", "History"]);
     expect(due[0]!.instruction).toContain("from memory");
     expect(reviewBlock(due[0]!, "id", "2026-12-22T15:00:00Z")).toMatchObject({

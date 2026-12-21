@@ -28,7 +28,7 @@ export function round5(minutes: number): number {
   return Math.max(MIN_MINUTES, 5 * Math.round(minutes / 5));
 }
 
-/** A typed guess or final number has to be a whole number in this range. */
+/** A final number has to be a whole number in this range. */
 export function validMinutes(value: unknown): value is number {
   return (
     Number.isInteger(value) && (value as number) >= MIN_MINUTES && (value as number) <= MAX_MINUTES
@@ -51,7 +51,7 @@ export function fixedEstimate(input: Pick<RatingInput, "title" | "type" | "instr
     volume: null as number | null,
     scoreMinutes: FIXED_MINUTES[kind],
     talonMinutes: FIXED_MINUTES[kind],
-    reason: `Rough estimate: there was no model answer, so it uses the usual time for ${kindLabel(kind)}.`,
+    reason: `Rough estimate: the usual time for ${kindLabel(kind)}.`,
     rough: true,
     thin,
     range: rangeOf(FIXED_MINUTES[kind], true, thin),

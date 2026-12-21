@@ -14,15 +14,14 @@ const navFor = (screen: Screen): NavItem =>
       ? "report"
       : "plan";
 
-/** "<Course> quiz"; a quiz that mixes courses uses the goal course, else just "Quiz". */
+/** "<Course> quiz"; a quiz that mixes courses is just "Quiz". */
 function quizTitle(app: TalonApp): string {
   const courses = new Set<string>();
   for (const q of app.attempt?.questions ?? []) {
     const course = app.state.topics.find((t) => t.name === q.topic)?.course;
     if (course) courses.add(course);
   }
-  const course = courses.size === 1 ? [...courses][0] : app.state.goal?.course;
-  return course ? `${course} quiz` : "Quiz";
+  return courses.size === 1 ? `${[...courses][0]} quiz` : "Quiz";
 }
 
 /** The page title shown in the header band. */
@@ -33,9 +32,9 @@ export function pageTitle(app: TalonApp): string {
     case "homework":
       return "Tonight's homework";
     case "goal":
-      return "Choose a class to improve";
+      return "Hard classes";
     case "estimate":
-      return "How long will this take?";
+      return "Time for each";
     case "planning":
       return "Plan your Flight";
     case "flight":

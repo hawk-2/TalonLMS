@@ -1,98 +1,94 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { TalonApp } from "../main.ts";
-import { guessChoices, estimateView as estimateState } from "../../core/estimates/index.ts";
+import type { Assignment } from "../../core/records/index.ts";
+import { estimateView } from "../../core/estimates/index.ts";
+import { NO_INSTRUCTIONS } from "../../core/live/index.ts";
 import { format } from "../time.ts";
 
-const minutes = (n: number) => html`<span class="num">${n}</span> <span class="unit">min</span>`;
+/** The slider stops at four hours, unless a longer time was already saved. */
+const LONGEST = 240;
 
-export function estimateView(app: TalonApp): TemplateResult | typeof nothing {
-  const a = app.work[app.index];
-  if (!a) return nothing;
-  const view = estimateState(app.state, a.id);
-  return html`<section class="estimate">
-    <div class="estimate-main">
-      <h2 class="assignment-title">${a.title}</h2>
-      <p class="due">Due ${format(a.dueAt)}</p>
-      <p class="details">${a.course} · Assignment ${app.index + 1} of ${app.work.length}</p>
-      <p class="instructions">${a.instructions}</p>
+function row(app: TalonApp, a: Assignment, i: number): TemplateResult {
+  const { talon } = estimateView(app.state, a.id);
+  const minutes = app.minutesFor(a.id);
+  if (!talon || minutes === undefined)
+    return html`<li class="time-item">
+      <div class="time-row">${text(a)}<span class="time-value">Estimating…</span></div>
+    </li>`;
+  const open = app.adjusting === a.id;
+  const changed = minutes !== talon.shownMinutes;
+  const set = (e: Event) => app.setMinutes(a.id, Number((e.target as HTMLInputElement).value));
+  return html`<li class="time-item">
+    <button
+      class="time-row"
+      aria-expanded=${open}
+      aria-controls="time-${i}"
+      @click=${() => (app.adjusting = open ? "" : a.id)}
+    >
+      ${text(a)}
+      <span class="time-value"
+        ><span><span class="num">${minutes}</span> <span class="unit">min</span></span> ${
+          changed
+            ? html`<span class="time-note">Talon said ${talon.shownMinutes}</span>`
+            : talon.rough
+              ? html`<span class="time-note">rough estimate</span>`
+              : nothing
+        }</span
+      >
+    </button>
+    <div id="time-${i}" class="time-edit" ?hidden=${!open}>
       ${
-        app.busy
-          ? html`<p role="status">${app.busy}</p>`
-          : !view.talon
-            ? html`<h3 class="step">How long do you think?</h3>
-                <div class="minute-row">
-                  ${guessChoices(a).map(
-                    (n) =>
-                      html`<button aria-label="${n} minutes" @click=${() => app.guess(n)}>
-                        <span class="num">${n}</span> <span class="unit">min</span>
-                      </button>`,
-                  )}
-                </div>
-                <form
-                  id="guess-form"
-                  class="custom"
-                  @submit=${(e: SubmitEvent) => {
-                    e.preventDefault();
-                    app.guess(Number(new FormData(e.target as HTMLFormElement).get("minutes")));
-                  }}
-                >
-                  <label
-                    >Or enter minutes
-                    <input name="minutes" type="number" min="5" max="600" required
-                  /></label>
-                </form>
-                <div class="action-bar">
-                  <button class="primary" form="guess-form">Save guess</button>
-                </div>`
-            : html`<div class="reveal">
-                  <div class="reveal-pair">
-                    <div>
-                      <span class="reveal-label">Your estimate</span>
-                      <span class="reveal-value"
-                        >${view.guessMinutes === undefined ? "–" : minutes(view.guessMinutes)}</span
-                      >
-                    </div>
-                    <div>
-                      <span class="reveal-label">Talon's estimate</span>
-                      <span class="reveal-value">${minutes(view.talon.shownMinutes)}</span>
-                      ${view.talon.rough ? html`<span class="tag">rough estimate</span>` : nothing}
-                    </div>
-                  </div>
-                  <p class="reason">${view.talon.reason}</p>
-                  <p class="range">Range: ${view.talon.range[0]}–${view.talon.range[1]} minutes</p>
-                </div>
-                <h3 class="step">Planned time</h3>
-                <form
-                  id="final-form"
-                  class="custom planned"
-                  @submit=${(e: SubmitEvent) => {
-                    e.preventDefault();
-                    app.final(Number(new FormData(e.target as HTMLFormElement).get("minutes")));
-                  }}
-                >
-                  <label
-                    ><span class="sr-only">Final minutes</span>
-                    <input
-                      name="minutes"
-                      type="number"
-                      min="5"
-                      max="600"
-                      required
-                      .value=${String(view.talon.shownMinutes)}
-                  /></label>
-                </form>
-                <div class="action-bar">
-                  <button class="primary" form="final-form">Save and continue</button>
-                </div>`
+        open
+          ? html`<input
+                type="range"
+                min="5"
+                max=${Math.max(LONGEST, minutes)}
+                step="5"
+                .value=${String(minutes)}
+                aria-label="Minutes for ${a.title}"
+                aria-valuetext="${minutes} minutes"
+                @input=${set}
+                @change=${() => app.save()}
+              />
+              <p class="reason">${talon.reason}</p>
+              ${
+                a.instructions && a.instructions !== NO_INSTRUCTIONS
+                  ? html`<p class="instructions">${a.instructions}</p>`
+                  : nothing
+              }
+              ${
+                changed
+                  ? html`<button
+                      @click=${() => {
+                        app.setMinutes(a.id, talon.shownMinutes);
+                        app.save();
+                      }}
+                    >
+                      Use Talon's ${talon.shownMinutes} minutes
+                    </button>`
+                  : nothing
+              }`
+          : nothing
       }
     </div>
-    <div class="assignments">
-      <h3>Assignments</h3>
-      <ul>
-        ${app.work.map(
-          (x, i) => html`<li aria-current=${i === app.index ? "step" : "false"}>${x.title}</li>`,
-        )}
-      </ul>
+  </li>`;
+}
+const text = (a: Assignment) =>
+  html`<span class="work-text"
+    ><strong>${a.title}</strong
+    ><span class="work-due">${a.course} · due ${format(a.dueAt)}</span></span
+  >`;
+
+export function estimatesView(app: TalonApp): TemplateResult {
+  const ready = app.work.every((a) => app.minutesFor(a.id) !== undefined);
+  return html`<section class="estimate">
+    <p class="note">These are Talon's estimates. Press one to change it.</p>
+    <ul class="time-list">
+      ${app.work.map((a, i) => row(app, a, i))}
+    </ul>
+    <div class="action-bar">
+      <button class="back" @click=${app.back}>Back</button>
+      <button class="primary" ?disabled=${!ready} @click=${app.finishEstimates}>Continue</button>
     </div>
   </section>`;
 }

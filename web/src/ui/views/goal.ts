@@ -1,49 +1,33 @@
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import type { TalonApp } from "../main.ts";
 
+/** Asked once the homework is in, so every class can be listed. */
 export function goalView(app: TalonApp): TemplateResult {
-  if (app.live && app.classes.length) return classChoice(app);
-  return html`<section class="goal">
-    <h2 class="lead">Which class do you want to get better at?</h2>
-    <form id="goal-form" class="goal-form" @submit=${app.goal}>
-      <label>Class <input name="course" required .value=${app.state.goal?.course ?? ""} /></label
-      ><label
-        >What is hard? <input name="difficulty" required .value=${app.state.goal?.difficulty ?? ""}
-      /></label>
-    </form>
-    <div class="action-bar"><button class="primary" form="goal-form">Continue</button></div>
-  </section>`;
-}
-
-/** Once homework is in, the student picks from their own classes, so the name always matches. */
-function classChoice(app: TalonApp): TemplateResult {
-  const goal = app.goalSettled ? app.state.goal : null;
+  const goal = app.state.goal;
   return html`<section class="goal">
     <form id="goal-form" class="goal-form" @submit=${app.goal}>
       <fieldset class="class-choice">
-        <legend class="lead">Which class do you need the most help in?</legend>
+        <legend class="lead">Tick any classes you've found difficult recently</legend>
         ${app.classes.map(
           (name) =>
             html`<label class="class-option"
               ><input
-                type="radio"
-                name="course"
+                type="checkbox"
+                name="courses"
                 value=${name}
-                required
-                .checked=${goal?.course === name}
+                .checked=${goal?.courses.includes(name) ?? false}
               /><span>${name}</span></label
             >`,
         )}
       </fieldset>
       <label
-        >What's hard about it?
-        <input
-          name="difficulty"
-          required
-          maxlength="200"
-          .value=${app.state.goal?.difficulty ?? ""}
+        >What's hard about them? (optional)
+        <input name="difficulty" maxlength="200" .value=${goal?.difficulty ?? ""}
       /></label>
     </form>
-    <div class="action-bar"><button class="primary" form="goal-form">Continue</button></div>
+    <div class="action-bar">
+      ${app.live ? html`<button class="back" @click=${app.back}>Back</button>` : nothing}
+      <button class="primary" form="goal-form">Continue</button>
+    </div>
   </section>`;
 }

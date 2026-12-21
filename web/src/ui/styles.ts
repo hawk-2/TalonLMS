@@ -319,6 +319,9 @@ export const styles = css`
       min-width: 0;
       height: 49px;
     }
+    .action-bar .back {
+      flex: 0 0 96px;
+    }
   }
 
   /* Bottom nav: phone only */

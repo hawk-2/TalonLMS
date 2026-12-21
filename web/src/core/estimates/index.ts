@@ -1,5 +1,5 @@
 import type { Assignment, Estimate, State } from "../records/index.ts";
-import { FIXED_MINUTES, kindOfAssignment, type KindOfWork } from "./kinds.ts";
+import { kindOfAssignment, type KindOfWork } from "./kinds.ts";
 import { historyFactor, similarWork } from "./history.ts";
 import {
   expectedMinutes,
@@ -55,22 +55,9 @@ export interface TalonNumber {
 
 /** Everything the estimate screen may show for one assignment. */
 export interface EstimateView {
-  /** The student's guess, as soon as it is stored. */
-  guessMinutes?: number;
-  /** Absent until the guess is stored. */
+  /** Absent until Talon has worked it out. */
   talon?: TalonNumber;
   finalMinutes?: number;
-}
-
-/** Four one-tap choices around the usual time for this kind of work, each a multiple of five. */
-export function guessChoices(
-  assignment: Pick<Assignment, "type" | "title">,
-): [number, number, number, number] {
-  const usual = FIXED_MINUTES[kindOfAssignment(assignment)];
-  const choices = [0.5, 1, 1.5, 2].map((share) => round5(usual * share));
-  for (let i = 1; i < choices.length; i++)
-    if (choices[i]! <= choices[i - 1]!) choices[i] = choices[i - 1]! + 5;
-  return choices as [number, number, number, number];
 }
 
 /** Talon's number from a rating, or from the kind of work when the rating is missing or unusable. */
@@ -118,11 +105,11 @@ const upsert = (state: State, estimate: Estimate): State => ({
   estimates: [...state.estimates.filter((e) => e.assignmentId !== estimate.assignmentId), estimate],
 });
 
-/** What the screen may show. Talon's number stays hidden until the guess is stored. */
+/** What the screen may show. */
 export function estimateView(state: State, assignmentId: string): EstimateView {
   const estimate = find(state, assignmentId);
   if (!estimate) return {};
-  const view: EstimateView = { guessMinutes: estimate.guessMinutes };
+  const view: EstimateView = {};
   if (estimate.talonMinutes === undefined || estimate.talonSetAt === undefined) return view;
   // The detail fields are saved beside the shared record and are optional there.
   const stored = estimate as Estimate & Partial<TalonNumber>;
@@ -144,42 +131,29 @@ export function estimateView(state: State, assignmentId: string): EstimateView {
   return view;
 }
 
-/** Stores the guess with its time. Once Talon's number has been shown, the guess stays as it was. */
-export function recordGuess(
-  state: State,
-  assignmentId: string,
-  guessMinutes: number,
-  now: Date,
-): State {
-  const existing = find(state, assignmentId);
-  if (existing?.talonMinutes !== undefined || !validMinutes(guessMinutes)) return state;
-  return upsert(state, { assignmentId, guessMinutes, guessSetAt: now.toISOString() });
-}
-
-/** Stores Talon's number with its time. It refuses when no guess is stored, so the guess always comes first. */
+/** Stores Talon's number with its time. */
 export function recordTalon(
   state: State,
   assignment: Pick<Assignment, "id" | "title" | "type" | "instructions">,
   rating: unknown,
   now: Date,
 ): State {
-  const guess = find(state, assignment.id);
-  if (!guess) return state;
   return upsert(state, {
-    ...guess,
+    ...find(state, assignment.id),
+    assignmentId: assignment.id,
     ...talonNumber(assignment, rating, state),
     talonSetAt: now.toISOString(),
   });
 }
 
-/** Asks for a rating once per assignment, only after its guess is stored. With no rater, or a failed one, the fixed estimate is stored. */
+/** Asks for a rating once per assignment. With no rater, or a failed one, the fixed estimate is stored. */
 export async function prepareTalon(
   state: State,
   assignment: Pick<Assignment, "id" | "title" | "course" | "type" | "instructions">,
   rater: Rater | undefined,
   now: () => Date,
 ): Promise<State> {
-  if (estimateView(state, assignment.id).talon || !find(state, assignment.id)) return state;
+  if (estimateView(state, assignment.id).talon) return state;
   let rating = null;
   try {
     rating = rater ? await rater(assignment) : null;
@@ -189,14 +163,14 @@ export async function prepareTalon(
   return recordTalon(state, assignment, rating, now());
 }
 
-/** Stores the final number the student chose. It needs the guess, and is kept apart from Talon's. */
+/** Stores the final number, kept apart from Talon's. Talon's comes first. */
 export function recordFinal(
   state: State,
   assignmentId: string,
   finalMinutes: number,
   now: Date,
 ): State {
-  const guess = find(state, assignmentId);
-  if (!guess || !validMinutes(finalMinutes)) return state;
-  return upsert(state, { ...guess, finalMinutes, finalSetAt: now.toISOString() });
+  const estimate = find(state, assignmentId);
+  if (!estimate?.talonSetAt || !validMinutes(finalMinutes)) return state;
+  return upsert(state, { ...estimate, finalMinutes, finalSetAt: now.toISOString() });
 }

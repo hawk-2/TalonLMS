@@ -11,8 +11,9 @@ export interface Assignment {
 }
 export interface Estimate {
   assignmentId: string;
-  guessMinutes: number;
-  guessSetAt: string;
+  /** Only on estimates made before Talon went first. */
+  guessMinutes?: number;
+  guessSetAt?: string;
   talonMinutes?: number;
   reason?: string;
   talonSetAt?: string;
@@ -64,8 +65,9 @@ export interface Flight {
   confirmedAt?: string;
   confirmedPlan?: ConfirmedPlan;
 }
+/** Classes the student finds hard. Both parts may be empty. */
 export interface Goal {
-  course: string;
+  courses: string[];
   difficulty: string;
 }
 export interface Source {
@@ -224,8 +226,8 @@ const checks: Record<Exclude<keyof State, "goal">, Check> = {
   }),
   estimates: object({
     assignmentId: str,
-    guessMinutes: minutes,
-    guessSetAt: date,
+    guessMinutes: optional(minutes),
+    guessSetAt: optional(date),
     talonMinutes: optional(minutes),
     reason: optional(str),
     talonSetAt: optional(date),
@@ -309,6 +311,13 @@ const checks: Record<Exclude<keyof State, "goal">, Check> = {
     ),
   }),
 };
+function readGoal(value: unknown): Goal | null {
+  if (typeof value !== "object" || value === null) return null;
+  // Goals used to name one class.
+  const { course, courses = [course], difficulty } = value as Record<string, unknown>;
+  if (!array(str)(courses) || typeof difficulty !== "string") return null;
+  return { courses: [...new Set(courses as string[])], difficulty };
+}
 /** Accept a versioned envelope or raw state. Invalid entries are discarded independently. */
 export function readState(input: unknown): State {
   const result = emptyState();
@@ -349,8 +358,7 @@ export function readState(input: unknown): State {
         : values;
     (result[key] as unknown[]) = candidates.filter(checks[key]).map((v) => structuredClone(v));
   }
-  if (object({ course: str, difficulty: str })(data.goal))
-    result.goal = structuredClone(data.goal) as Goal;
+  result.goal = readGoal(data.goal);
   return result;
 }
 export function serializeState(state: State): string {

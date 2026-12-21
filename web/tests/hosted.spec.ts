@@ -60,7 +60,7 @@ for (const width of [390, 1280]) {
     await start(page);
     await page.getByRole("button", { name: "Continue to homework" }).click();
     expect(finished).toEqual([{ attempt: "a1", callback: CALLBACK }]);
-    await expect(page.getByRole("radio", { name: "Chemistry" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Chemistry" })).toBeVisible();
 
     // The sign-in lasts across visits, and only Settings ends it.
     await page.goto(`${HOME}?mode=demo`);

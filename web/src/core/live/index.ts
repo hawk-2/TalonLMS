@@ -22,6 +22,8 @@ export const LATE_DAYS = 7;
 export const AHEAD_DAYS = 21;
 export const NO_INSTRUCTIONS = "No instructions were posted.";
 const NO_CLASS = "No class listed";
+/** Work that isn't for a class, such as a club or an application. */
+export const EXTERNAL = "External";
 
 const clean = (value: string | undefined, max: number) => (value ?? "").trim().slice(0, max);
 

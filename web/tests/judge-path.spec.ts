@@ -20,6 +20,20 @@ async function holdToFinish(page: Page) {
   await page.keyboard.up("Enter");
 }
 
+/** Opens one assignment's slider and sets its minutes. */
+async function setMinutes(page: Page, title: string, minutes: number) {
+  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await page.getByRole("slider", { name: `Minutes for ${title}` }).fill(String(minutes));
+  await page.getByRole("button", { name: new RegExp(title) }).click();
+}
+const work = [
+  "Titration reading",
+  "The Marrowick river fees",
+  "Quadratic methods",
+  "Character and setting",
+  "A weekend account",
+];
+
 for (const width of [390, 1280]) {
   test.describe(`judge path at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, timezoneId: "America/New_York" });
@@ -28,24 +42,16 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Turn on mock data" }).click();
       await expect(page.getByText("Sample student · America/New_York")).toBeVisible();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
-      for (let i = 0; i < 5; i++) {
-        await page.getByRole("heading", { name: "How long do you think?" }).waitFor();
-        await page
-          .getByRole("button", { name: /^(15|20) minutes$/ })
-          .first()
-          .click();
-        await expect(page.getByText(/rough estimate/i).first()).toBeVisible();
-        await page.getByLabel("Final minutes").fill(i < 2 ? "15" : "20");
-        await page.getByRole("button", { name: "Save and continue" }).click();
-      }
+      // Every estimate is there at once, and Talon's number stands unless it's changed.
+      await expect(page.getByText("rough estimate")).toHaveCount(5);
+      for (const [i, title] of work.entries()) await setMinutes(page, title, i < 2 ? 15 : 20);
+      await expect(page.getByText(/^Talon said \d+$/)).toHaveCount(5);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Plan your Flight" })).toBeVisible();
-      const work = [
-        "Titration reading",
-        "The Marrowick river fees",
-        "Quadratic methods",
-        "Character and setting",
-        "A weekend account",
-      ];
+      // Going back keeps the times.
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(page.getByRole("button", { name: /Titration reading/ })).toContainText("15 min");
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
       const offsets = [12, 15, 18, 22, 26];
       for (let i = 0; i < work.length; i++) {
         await page.getByRole("button", { name: new RegExp(`${work[i]}.*unplaced`) }).focus();
@@ -82,7 +88,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByText("Correct.", { exact: true })).toBeVisible();
     });
     for (const [scene, heading] of [
-      ["planning", "Choose a class to improve"],
+      ["planning", "Hard classes"],
       ["block-ending", "Flight in progress"],
       ["quiz", "End of Flight"],
       ["next-day", "Next-day report"],

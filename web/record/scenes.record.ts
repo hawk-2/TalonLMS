@@ -6,6 +6,14 @@ const sampleQuestions = sampleState("quiz").questions;
 // One clip per beat of the video script. Pauses are long enough to cut on.
 const beat = (page: Page, ms = 1500) => page.waitForTimeout(ms);
 
+const work = [
+  "Titration reading",
+  "The Marrowick river fees",
+  "Quadratic methods",
+  "Character and setting",
+  "A weekend account",
+];
+
 /** Moves the sample control strip off screen so it stays usable but out of shot. */
 async function hideSampleControls(page: Page) {
   await page.evaluate(() => {
@@ -60,41 +68,27 @@ test("estimate", async ({ page }) => {
   await open(page, "/?scene=planning");
   await beat(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "How long do you think?" })).toBeVisible();
-  await beat(page, 2500);
-  await page
-    .getByRole("button", { name: /^(15|20) minutes$/ })
-    .first()
-    .click();
   await expect(page.getByText(/rough estimate/i).first()).toBeVisible();
   await beat(page, 4000);
-  await page.getByLabel("Final minutes").fill("25");
-  await beat(page);
-  await page.getByRole("button", { name: "Save and continue" }).click();
+  await page.getByRole("button", { name: /Titration reading/ }).click();
+  await beat(page, 2500);
+  await page.getByRole("slider").fill("25");
+  await beat(page, 2500);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await beat(page, 2000);
 });
 
 test("plan", async ({ page }) => {
   await open(page, "/?scene=planning");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  for (let i = 0; i < 5; i++) {
-    await page.getByRole("heading", { name: "How long do you think?" }).waitFor();
-    await page
-      .getByRole("button", { name: /^(15|20) minutes$/ })
-      .first()
-      .click();
-    await page.getByLabel("Final minutes").fill(i < 2 ? "15" : "20");
-    await page.getByRole("button", { name: "Save and continue" }).click();
+  for (const [i, title] of work.entries()) {
+    await page.getByRole("button", { name: new RegExp(title) }).click();
+    await page.getByRole("slider").fill(i < 2 ? "15" : "20");
+    await page.getByRole("button", { name: new RegExp(title) }).click();
   }
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Plan your Flight" })).toBeVisible();
   await beat(page, 2500);
-  const work = [
-    "Titration reading",
-    "The Marrowick river fees",
-    "Quadratic methods",
-    "Character and setting",
-    "A weekend account",
-  ];
   const offsets = [12, 15, 18, 22, 26];
   for (let i = 0; i < work.length; i++) {
     await page.getByRole("button", { name: new RegExp(`${work[i]}.*unplaced`) }).focus();

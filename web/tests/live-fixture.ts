@@ -7,6 +7,7 @@ const TEXT = `Read this page and take notes on it. ${FACT} ${"The class will go 
 const homework = [
   ["corvus:1", "Acids reading", "Chemistry", "2026-12-22", "08:00", TEXT],
   ["corvus:2", "Map quiz practice", "History", "2026-12-23", "08:00", "Label the rivers."],
+  ["corvus:4", "Goggles form", "Chemistry", "2026-12-21", "23:59", "Get it signed."],
   ["corvus:3", "Late worksheet", "Mathematics", "2026-12-20", "08:00", "Finish page 4."],
 ].map(([id, title, course, date, time, instructions]) => ({
   id: id!,

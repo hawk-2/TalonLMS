@@ -1,5 +1,5 @@
 import { SettableClock } from "../core/clock/index.ts";
-import { recordFinal, recordGuess, recordTalon } from "../core/estimates/index.ts";
+import { recordFinal, recordTalon } from "../core/estimates/index.ts";
 import {
   act,
   checkPlan,
@@ -39,7 +39,6 @@ export async function sampleEvening(): Promise<{
   ] as const;
   for (const [i, assignment] of state.assignments.entries()) {
     const final = i === 4 ? 20 : 30;
-    state = recordGuess(state, assignment.id, final, clock.now());
     state = recordTalon(
       state,
       assignment,

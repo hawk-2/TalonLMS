@@ -109,9 +109,6 @@ export function planningView(app: TalonApp): TemplateResult {
       !(p.kind === "underplanned" && waiting.has(p.assignmentId)),
   );
   return html`<section class="planning">
-    <p class="hint">
-      Place each block. Select a block and use arrow keys, Enter to save, or drag it.
-    </p>
     <talon-calendar
       .opening=${app.opening()}
       .stopTime=${app.draft.stopTime}
@@ -134,18 +131,7 @@ export function planningView(app: TalonApp): TemplateResult {
         : ""
     }
     <div class="action-bar">
-      ${
-        app.live
-          ? html`<button
-              @click=${() => {
-                app.screen = "homework";
-                app.save();
-              }}
-            >
-              Change homework
-            </button>`
-          : ""
-      }
+      <button class="back" @click=${app.back}>Back</button>
       <button class="primary" @click=${app.confirmFlight}>Confirm Flight</button>
     </div>
   </section>`;
