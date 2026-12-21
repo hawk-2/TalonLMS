@@ -20,7 +20,7 @@ bun run build && bun server/live/main.ts
 
 This serves the app at `http://127.0.0.1:4190/`, on this computer only. It opens by asking you to link Blackbaud or Google Classroom. You can also pick mock data there, which opens a made-up student, or add homework by hand. Once a school is linked, mock data is only available after you sign out in Settings. Mock data and your own plans are saved separately.
 
-A copy of the app hosted as plain files can't link a school, so it offers mock data and adding homework by hand.
+A copy of the app hosted as plain files offers mock data and adding homework by hand. It can link Blackbaud too, with the setup under [Put it on a website](#put-it-on-a-website).
 
 Settings come from the environment, and all of them are optional:
 
@@ -30,3 +30,17 @@ Settings come from the environment, and all of them are optional:
 - `MODEL_KEY` turns on quizzes, rated estimates and test dates read by a model. Without it, estimates use fixed numbers and there's no quiz.
 
 For Blackbaud, Talon opens the school's own sign-in page in a separate Chrome window and waits for the address it ends on. For Google, it opens Google's page in your browser. It doesn't read either page or your password. Both logins are saved in `~/.talon`, readable by your user only, and never reach the web page. **Sign out** in Settings deletes that account's login; delete `~/.talon/chrome` to clear the Blackbaud window's own cookies too. Plans stay in the browser you made them in.
+
+## Put it on a website
+
+A website can't open a separate Chrome window, so Blackbaud's sign-in page opens in a new tab on Talon's own address. [Scramjet](https://github.com/MercuryWorkshop/scramjet) loads the page there, and [Epoxy](https://github.com/MercuryWorkshop/epoxy-tls) encrypts its traffic inside the browser and checks Blackbaud's certificate. A relay in `server/relay` passes the encrypted bytes along using the Wisp protocol, so it can see which servers the browser talks to but can't read the password. A relay that swaps in its own certificate is refused before anything is sent. The page runs on Talon's address, so you still have to trust the site that hosts it.
+
+It needs three things:
+
+1. The relay. `server/relay/fly.toml` runs it on Fly. `RELAY_ORIGINS` lists the sites that may use it, and it can reach any public server but no private network.
+2. A build that knows the relay's address: `TALON_RELAY=wss://your-relay.example/ bun run build`.
+3. A host that forwards `/api/` to the school service, so the browser only talks to one site.
+
+The student types the team code when they link, and it's never part of the build. The school login is kept in that browser until they sign out in Settings. Google Classroom can't be linked from a website yet.
+
+Scramjet, its controller and Epoxy are licensed under AGPL-3.0. Their source is at the links above.

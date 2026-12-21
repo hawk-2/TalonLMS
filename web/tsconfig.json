@@ -3,5 +3,13 @@
   "compilerOptions": {
     "types": ["node", "bun"]
   },
-  "include": ["src", "tests", "record", "../playwright.config.ts", "../record.config.ts"]
+  "include": [
+    "src",
+    "signin",
+    "vite.config.ts",
+    "tests",
+    "record",
+    "../playwright.config.ts",
+    "../record.config.ts"
+  ]
 }

@@ -418,8 +418,9 @@ export class TalonApp extends LitElement {
   }
   async link(e: SubmitEvent, account: AccountId) {
     e.preventDefault();
-    const username = String(new FormData(e.target as HTMLFormElement).get("username") ?? "").trim();
-    await this.change(() => signIn(account, username));
+    const data = new FormData(e.target as HTMLFormElement);
+    const field = (name: string) => String(data.get(name) ?? "").trim();
+    await this.change(() => signIn(account, field("username"), field("teamCode")));
     if (this.signingIn) this.watchSignIn();
   }
   async unlink(account: AccountId) {

@@ -4,6 +4,7 @@ import type { AccountStatus } from "../live.ts";
 
 const SIGNING_IN = {
   blackbaud: "Use the Chrome window that opened to sign in.",
+  hosted: "Use the tab that opened to sign in. Keep this one open too.",
   google: "Use the browser tab that opened to sign in. Leave every permission ticked.",
 } as const;
 
@@ -17,14 +18,14 @@ function account(app: TalonApp, a: AccountStatus): TemplateResult {
         ? html`<p class="account-state" role="status"><b>Linked</b></p>`
         : busy
           ? html`<p role="status">
-                ${state === "waiting" ? SIGNING_IN[a.id] : "Finishing sign-in. This takes a few seconds."}
+                ${state === "waiting" ? SIGNING_IN[app.helper?.hosted ? "hosted" : a.id] : "Finishing sign-in. This takes a few seconds."}
               </p>
               <button aria-label="Cancel ${a.name} sign-in" @click=${() => app.unlink(a.id)}>
                 Cancel
               </button>`
           : !a.ready
             ? html`<p class="account-state">
-                ${a.id === "google" ? "Not available yet. It still needs a Google app file on this computer." : "Not set up in this copy of Talon."}
+                ${a.id !== "google" ? "Not set up in this copy of Talon." : app.helper?.hosted ? "Can't be linked on this site yet." : "Not available yet. It still needs a Google app file on this computer."}
               </p>`
             : html`${message ? html`<p role="alert" class="warning">${message}</p>` : nothing}
                 <form @submit=${(e: SubmitEvent) => app.link(e, a.id)}>
@@ -37,6 +38,19 @@ function account(app: TalonApp, a: AccountStatus): TemplateResult {
                             autocomplete="username"
                             autocapitalize="off"
                             spellcheck="false"
+                            required
+                            maxlength="200"
+                        /></label>`
+                      : nothing
+                  }
+                  ${
+                    app.helper?.hosted
+                      ? html`<label
+                          >Talon team code
+                          <input
+                            name="teamCode"
+                            type="password"
+                            autocomplete="off"
                             required
                             maxlength="200"
                         /></label>`
@@ -69,7 +83,7 @@ export function connectView(app: TalonApp): TemplateResult {
                   ${accounts.map((a) => account(app, a))}
                 </ul>
                 <p class="note">
-                  You sign in on Blackbaud's or Google's own page. Talon never sees your password.
+                  ${app.helper?.hosted ? "Blackbaud's sign-in page opens in a new tab. Your browser encrypts your password before sending it, so Talon's servers can't read it." : "You sign in on Blackbaud's or Google's own page. Talon never sees your password."}
                 </p>`
             : html`<ul class="accounts">
                   ${["Blackbaud", "Google Classroom"].map(

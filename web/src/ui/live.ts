@@ -11,9 +11,11 @@ export interface AccountStatus {
   linked: boolean;
   signIn: { state: "idle" | "waiting" | "finishing" | "failed"; message?: string };
 }
-/** What the helper on this computer says about itself. Absent when Talon runs without one. */
+/** What can be linked, from the helper on this computer or the hosted copy of Talon. */
 export interface HelperStatus {
   helper: true;
+  /** True on a website, where the sign-in needs the team code and opens in a new tab. */
+  hosted?: true;
   ai: boolean;
   accounts: AccountStatus[];
 }
@@ -77,11 +79,20 @@ const isStatus = (v: unknown): v is HelperStatus =>
   (v as { helper?: unknown }).helper === true &&
   Array.isArray((v as { accounts?: unknown }).accounts);
 
-/** The helper only ever runs on the student's own computer, so a hosted copy never asks. */
+/** The helper only ever runs on the student's own computer. A website links in the browser. */
 const onThisComputer = () => ["127.0.0.1", "localhost"].includes(location.hostname);
+/** Loaded with the first status, so a button press can open the sign-in tab straight away. */
+let hosted: typeof import("./hosted.ts") | undefined;
 
 export async function helperStatus(): Promise<HelperStatus | null> {
-  if (!onThisComputer()) return null;
+  if (!onThisComputer()) {
+    try {
+      hosted ??= await import("./hosted.ts");
+      return await hosted.status();
+    } catch {
+      return null;
+    }
+  }
   try {
     const response = await fetch("/live/status", { signal: AbortSignal.timeout(5000) });
     const value: unknown = await response.json();
@@ -104,11 +115,15 @@ async function change(path: string, body: object): Promise<HelperStatus> {
     typeof error === "string" ? error : "Too many tries. Wait a minute, then try again.",
   );
 }
-export const signIn = (account: AccountId, username?: string) =>
-  change("/live/sign-in", { account, ...(username ? { username } : {}) });
-export const signOut = (account: AccountId) => change("/live/sign-out", { account });
+export const signIn = (account: AccountId, username = "", teamCode = "") =>
+  hosted
+    ? hosted.link(username, teamCode)
+    : change("/live/sign-in", { account, ...(username ? { username } : {}) });
+export const signOut = (account: AccountId) =>
+  hosted ? hosted.unlink() : change("/live/sign-out", { account });
 
 export async function readHomework(): Promise<SchoolHomework> {
+  if (hosted) return hosted.read();
   let value: { snapshot?: SchoolHomework; error?: unknown };
   try {
     const response = await fetch("/live/homework", { signal: AbortSignal.timeout(60_000) });

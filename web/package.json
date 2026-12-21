@@ -10,7 +10,11 @@
   "dependencies": {
     "@hawk/scheduler": "workspace:*",
     "lit": "^3.3.0",
-    "@talon/estimate-server": "workspace:*"
+    "@talon/estimate-server": "workspace:*",
+    "@hawk/lms-client": "workspace:*",
+    "@mercuryworkshop/epoxy-transport": "3.0.2",
+    "@mercuryworkshop/scramjet": "2.1.0",
+    "@mercuryworkshop/scramjet-controller": "0.1.0"
   },
   "devDependencies": {
     "vite": "^7.2.0"
