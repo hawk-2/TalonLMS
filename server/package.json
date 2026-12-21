@@ -1,0 +1,12 @@
+{
+  "name": "@talon/estimate-server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rating.ts": "./estimates/rating.ts"
+  },
+  "dependencies": {
+    "@hawk/ai-call": "workspace:*",
+    "@hawk/gateway-kit": "workspace:*"
+  }
+}

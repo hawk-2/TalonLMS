@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "bun"]
+  },
+  "include": ["src", "tests", "record", "../playwright.config.ts", "../record.config.ts"]
+}

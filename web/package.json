@@ -1,0 +1,18 @@
+{
+  "name": "@talon/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@hawk/scheduler": "workspace:*",
+    "lit": "^3.3.0",
+    "@talon/estimate-server": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^7.2.0"
+  }
+}
