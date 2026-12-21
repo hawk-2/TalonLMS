@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Sign in to Blackbaud</title>
+    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+    <style>
+      @font-face {
+        font-family: "Figtree";
+        font-weight: 300 900;
+        font-display: swap;
+        src: url("/fonts/figtree-latin-wght-normal.woff2") format("woff2");
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        margin: 0;
+        color: #ffffff;
+        font:
+          16px/1.45 Figtree,
+          sans-serif;
+        background: #0b1428;
+      }
+      p {
+        margin: 0;
+        padding: 12px 18px;
+      }
+      iframe {
+        flex: 1;
+        width: 100%;
+        border: 0;
+        background: #ffffff;
+      }
+    </style>
+    <script src="/signin/proxy/scramjet.js"></script>
+    <script src="/signin/proxy/controller.api.js"></script>
+  </head>
+  <body>
+    <p id="status" role="status">Opening Blackbaud…</p>
+    <iframe id="page" title="Blackbaud sign-in"></iframe>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

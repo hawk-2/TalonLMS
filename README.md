@@ -1,6 +1,8 @@
 # TalonLMS
 
-## Setup and checks
+The current app lives in [production](production/README.md). Run `cd production`, `bun install --frozen-lockfile`, then `bun run dev`. Build from that directory and publish `web/dist` at the site root. The UI, server, extension and four packages came from `hawk-2/talonLMS-prod@536dcf1`. The packages match `hawk-2/talon-libs@da8685f`. Make future changes here.
+
+## Setup for the existing desktop, mobile and legacy web clients
 
 Install Bun 1.4.5 and Bazelisk. Bazelisk reads the Bazel version from `.bazelversion`. Install Node 24 for the Expo, Vite and Playwright CLIs. From the repository root:
 

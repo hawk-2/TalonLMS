@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Talon</title>
+    <meta name="theme-color" content="#0b1428" />
+    <meta name="apple-mobile-web-app-title" content="Talon" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/fonts/krona-one-latin-400-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/figtree-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <style>
+      /* Fonts: SIL Open Font License, copies in /fonts. Declared here because shadow DOM cannot. */
+      @font-face {
+        font-family: "Krona One";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/krona-one-latin-400-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Figtree";
+        font-style: normal;
+        font-weight: 300 900;
+        font-display: swap;
+        src: url("/fonts/figtree-latin-wght-normal.woff2") format("woff2");
+      }
+      body {
+        margin: 0;
+        background: #0b1428;
+      }
+    </style>
+  </head>
+  <body>
+    <talon-app></talon-app>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>
