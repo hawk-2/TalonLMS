@@ -82,9 +82,11 @@ async function open() {
       if (!finished) handOver(url, attempt);
       finished = true;
     } else if (isGoogleBlock(url))
-      say("Google wouldn't sign in from this tab. Use your Blackbaud email and password instead.");
+      say(
+        "Google wouldn't sign in from this tab. Close it, then add your homework by hand in Talon.",
+      );
   });
-  say("Sign in below with your Blackbaud email and password.");
+  say("Sign in below with your school account.");
   frame.go(target);
 }
 
