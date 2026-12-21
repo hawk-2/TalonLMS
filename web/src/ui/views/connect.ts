@@ -43,19 +43,6 @@ function account(app: TalonApp, a: AccountStatus): TemplateResult {
                         /></label>`
                       : nothing
                   }
-                  ${
-                    app.helper?.hosted
-                      ? html`<label
-                          >Talon team code
-                          <input
-                            name="teamCode"
-                            type="password"
-                            autocomplete="off"
-                            required
-                            maxlength="200"
-                        /></label>`
-                      : nothing
-                  }
                   <button
                     class=${app.linkedAccounts.length ? "" : "primary"}
                     ?disabled=${app.linking}

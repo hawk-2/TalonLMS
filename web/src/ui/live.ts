@@ -14,7 +14,7 @@ export interface AccountStatus {
 /** What can be linked, from the helper on this computer or the hosted copy of Talon. */
 export interface HelperStatus {
   helper: true;
-  /** True on a website, where the sign-in needs the team code and opens in a new tab. */
+  /** True on a website, where the sign-in opens in a new tab. */
   hosted?: true;
   ai: boolean;
   accounts: AccountStatus[];
@@ -121,9 +121,9 @@ async function change(path: string, body: object): Promise<HelperStatus> {
     typeof error === "string" ? error : "Too many tries. Wait a minute, then try again.",
   );
 }
-export const signIn = (account: AccountId, username = "", teamCode = "") =>
+export const signIn = (account: AccountId, username = "") =>
   hosted
-    ? hosted.link(username, teamCode)
+    ? hosted.link(username)
     : change("/live/sign-in", { account, ...(username ? { username } : {}) });
 export const signOut = (account: AccountId) =>
   hosted ? hosted.unlink() : change("/live/sign-out", { account });

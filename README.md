@@ -24,12 +24,18 @@ A copy of the app hosted as plain files offers mock data and adding homework by 
 
 Settings come from the environment, and all of them are optional:
 
-- `TALON_GATEWAY` and `TALON_TEAM_CODE` connect Blackbaud.
+- `TALON_GATEWAY` connects Blackbaud. `TALON_TEAM_CODE` is only for a school service that asks for one.
 - `MERLIN_BIN` is the folder with the built `merlin` and `merlin-login`, which read Google Classroom.
 - `GOOGLE_CLIENT_FILE` is the desktop app file from Google Cloud that `merlin-login` signs in with. It's `~/.merlin/client.json` if you don't set it.
 - `MODEL_KEY` turns on quizzes, rated estimates and test dates read by a model. Without it, estimates use fixed numbers and there's no quiz.
 
 For Blackbaud, Talon opens the school's own sign-in page in a separate Chrome window and waits for the address it ends on. For Google, it opens Google's page in your browser. It doesn't read either page or your password. Both logins are saved in `~/.talon`, readable by your user only, and never reach the web page. **Sign out** in Settings deletes that account's login; delete `~/.talon/chrome` to clear the Blackbaud window's own cookies too. Plans stay in the browser you made them in.
+
+## Install it
+
+On a computer, open Talon in Chrome and press the install icon in the address bar. On an iPhone, open it in Safari and choose Share, then Add to Home Screen. Link your school inside the installed app, because an iPhone keeps its data separate from Safari's. Talon needs a connection to open.
+
+The Chrome extension in [`extension`](extension/README.md) notices when you spend two minutes or more on a site like YouTube during a homework block, and offers to move the rest of the evening. It never blocks a site, and it can only see the sites on your list.
 
 ## Put it on a website
 
@@ -41,6 +47,6 @@ It needs three things:
 2. A build that knows the relay's address: `TALON_RELAY=wss://your-relay.example/ bun run build`.
 3. A host that forwards `/api/` to the school service, so the browser only talks to one site.
 
-The student types the team code when they link, and it's never part of the build. The school login is kept in that browser until they sign out in Settings. Google Classroom can't be linked from a website yet.
+The student only needs their school account. The school login is kept in that browser until they sign out in Settings. Google Classroom can't be linked from a website yet.
 
 Scramjet, its controller and Epoxy are licensed under AGPL-3.0. Their source is at the links above.

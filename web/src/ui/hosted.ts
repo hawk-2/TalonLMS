@@ -25,7 +25,7 @@ function saved(): Account | undefined {
   try {
     const account = JSON.parse(localStorage.getItem(KEY) ?? "null") as Account | null;
     const b = account?.blackbaud;
-    return account?.teamCode && b?.session && b.renewal && b.instance ? account : undefined;
+    return b?.session && b.renewal && b.instance ? { teamCode: "", blackbaud: b } : undefined;
   } catch {
     return undefined;
   }
@@ -41,7 +41,7 @@ const request = (url: string, init: RequestInit = {}) => {
   });
 };
 const explain = (error: unknown) =>
-  error instanceof AccountError && error.kind !== "unavailable"
+  error instanceof AccountError && !["unavailable", "bad-code"].includes(error.kind)
     ? error.message
     : "Talon couldn't reach the school service. Try again.";
 
@@ -75,7 +75,7 @@ const current = (): HelperStatus => ({
 });
 
 /** Call this straight from the button press, or the browser blocks the new tab. */
-export async function link(username: string, teamCode: string): Promise<HelperStatus> {
+export async function link(username: string): Promise<HelperStatus> {
   cancel?.();
   const mine = ++attemptNumber;
   const tab = openSignInPopup();
@@ -83,9 +83,9 @@ export async function link(username: string, teamCode: string): Promise<HelperSt
   signIn = { state: "waiting" };
   cancel = () => tab.close();
   try {
-    const { url, attempt } = await startSignIn(request, "", teamCode, username);
+    const { url, attempt } = await startSignIn(request, "", "", username);
     if (mine !== attemptNumber) return current();
-    void finish(tab, mine, teamCode, attempt);
+    void finish(tab, mine, attempt);
     tab.location.href = `/signin/#${new URLSearchParams({ url, attempt })}`;
   } catch (error) {
     if (mine === attemptNumber) {
@@ -96,7 +96,7 @@ export async function link(username: string, teamCode: string): Promise<HelperSt
   return current();
 }
 
-async function finish(tab: Window, mine: number, teamCode: string, attempt: string) {
+async function finish(tab: Window, mine: number, attempt: string) {
   const callback = await new Promise<string | undefined>((resolve) => {
     const started = Date.now();
     const settle = (url?: string) => {
@@ -125,9 +125,9 @@ async function finish(tab: Window, mine: number, teamCode: string, attempt: stri
   }
   signIn = { state: "finishing" };
   try {
-    const blackbaud = await finishSignIn(request, "", teamCode, attempt, callback);
+    const blackbaud = await finishSignIn(request, "", "", attempt, callback);
     if (mine !== attemptNumber) return;
-    save({ teamCode, blackbaud });
+    save({ teamCode: "", blackbaud });
     signIn = { state: "idle" };
   } catch (error) {
     if (mine === attemptNumber) signIn = { state: "failed", message: explain(error) };

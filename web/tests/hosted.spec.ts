@@ -29,8 +29,9 @@ async function gateway(page: Page, address: string, relay = `ws://127.0.0.1:${RE
   await context.route("**/signin/config.json", (r) => r.fulfill({ json: { relay } }));
   await context.route("**/api/**", async (route) => {
     const request = route.request();
-    if (request.headers().authorization !== "Bearer team")
-      return route.fulfill({ status: 401, json: { error: "unauthorized" } });
+    // Nobody types a code, so nothing should be sent as one.
+    if (request.headers().authorization)
+      return route.fulfill({ status: 400, json: { error: "unexpected code" } });
     const step = new URL(request.url()).pathname.split("/").at(-1);
     if (step === "start") return route.fulfill({ json: { url: address, attempt: "a1" } });
     if (step === "finish") {
@@ -42,9 +43,8 @@ async function gateway(page: Page, address: string, relay = `ws://127.0.0.1:${RE
   });
   return finished;
 }
-async function start(page: Page, code = "team") {
+async function start(page: Page) {
   await page.getByLabel("School username or email").fill("student");
-  await page.getByLabel("Talon team code").fill(code);
   await page.getByRole("button", { name: "Link Blackbaud" }).click();
 }
 
@@ -73,11 +73,9 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("a wrong team code and a closed tab both say so", async ({ page }) => {
+test("a closed sign-in tab says so", async ({ page }) => {
   await gateway(page, "https://app.blackbaud.com/signin/");
   await page.goto(HOME);
-  await start(page, "wrong");
-  await expect(page.getByRole("alert")).toHaveText("That team code was not accepted.");
   const opened = page.waitForEvent("popup");
   await start(page);
   await (await opened).close();

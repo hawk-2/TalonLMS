@@ -11,12 +11,12 @@
     "dev": "bun run --cwd web dev",
     "build": "bun run --cwd web build",
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p server/tsconfig.json",
-    "test:unit": "bun test packages web/src server",
+    "test:unit": "bun test packages web/src server extension/test",
     "test:browser": "bun run build && playwright test",
     "test": "bun run test:unit && bun run test:browser",
     "record": "bun run build && playwright test -c record.config.ts",
-    "format": "prettier --write web --ignore-path .gitignore",
-    "format:check": "prettier --check web --ignore-path .gitignore"
+    "format": "prettier --write web extension --ignore-path .gitignore",
+    "format:check": "prettier --check web extension --ignore-path .gitignore"
   },
   "devDependencies": {
     "@playwright/test": "^1.57.0",

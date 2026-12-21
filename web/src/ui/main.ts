@@ -93,6 +93,13 @@ import { goalView } from "./views/goal.ts";
 import { estimateView } from "./views/estimate.ts";
 import { planningView } from "./views/planning.ts";
 import { flightView } from "./views/flight.ts";
+import { extensionView } from "./views/extension.ts";
+import {
+  extensionMessage,
+  postToExtension,
+  visitStatus,
+  type ExtensionVisit,
+} from "./extension.ts";
 import { endView } from "./views/end.ts";
 import { quizView } from "./views/quiz.ts";
 import { resultsView } from "./views/results.ts";
@@ -146,6 +153,8 @@ export class TalonApp extends LitElement {
     syncing: { state: true },
     tonight: { state: true },
     busy: { state: true },
+    extensionVisit: { state: true },
+    extensionUndo: { state: true },
   };
   declare helper: HelperStatus | null;
   declare helperChecked: boolean;
@@ -188,6 +197,14 @@ export class TalonApp extends LitElement {
   completedRunner: FlightState | null = null;
   breakAssignments: Record<string, string> = {};
   sceneVersion = 0;
+  declare extensionVisit: ExtensionVisit | null;
+  declare extensionUndo: {
+    runner: FlightState;
+    flights: Flight[];
+    breakAssignments: Record<string, string>;
+  } | null;
+  private lastBlock = "";
+  private seenVisits = new Set<string>();
   constructor() {
     super();
     this.helper = null;
@@ -195,6 +212,8 @@ export class TalonApp extends LitElement {
     this.syncing = false;
     this.tonight = [];
     this.busy = "";
+    this.extensionVisit = null;
+    this.extensionUndo = null;
     this.panel = "";
     this.linking = false;
     const { mode, begun } = openMode(location.href, storage(), storage("sessionStorage"));
@@ -418,9 +437,8 @@ export class TalonApp extends LitElement {
   }
   async link(e: SubmitEvent, account: AccountId) {
     e.preventDefault();
-    const data = new FormData(e.target as HTMLFormElement);
-    const field = (name: string) => String(data.get(name) ?? "").trim();
-    await this.change(() => signIn(account, field("username"), field("teamCode")));
+    const username = String(new FormData(e.target as HTMLFormElement).get("username") ?? "").trim();
+    await this.change(() => signIn(account, username));
     if (this.signingIn) this.watchSignIn();
   }
   async unlink(account: AccountId) {
@@ -617,18 +635,136 @@ export class TalonApp extends LitElement {
   }
   /** Another tab saved newer plans: take them, so the two don't overwrite each other. */
   onStorage = (e: StorageEvent) => {
-    if (this.live && e.key === LIVE_KEY && e.newValue) this.restoreLive();
+    if (this.live && e.key === LIVE_KEY && e.newValue) {
+      this.extensionUndo = null;
+      this.restoreLive();
+    }
+    if (this.extensionVisit && e.key === this.visitKey(this.extensionVisit.id) && e.newValue)
+      this.extensionVisit = null;
   };
   connectedCallback() {
     super.connectedCallback();
     this.timer = setInterval(() => this.tick(), 1000);
     window.addEventListener("storage", this.onStorage);
+    window.addEventListener("message", this.onExtensionMessage);
+    this.publishExtensionBlock(true);
   }
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("storage", this.onStorage);
+    window.removeEventListener("message", this.onExtensionMessage);
     clearTimeout(this.watching);
     if (this.timer) clearInterval(this.timer);
+  }
+  protected updated() {
+    this.publishExtensionBlock();
+    const visit = this.extensionVisit;
+    if (!visit) return;
+    const status = visitStatus(visit, this.runner, this.clock.now().getTime());
+    if (status === "overlap") this.markVisitSeen(visit.id);
+    else if (status === "ignore") this.extensionVisit = null;
+  }
+  /** The extension works in real time. Mock data has its own clock. */
+  private clockOffset() {
+    return this.clock.now().getTime() - realClock.now().getTime();
+  }
+  private publishExtensionBlock(force = false) {
+    const now = this.clock.now().getTime();
+    const runner = this.screen === "flight" ? this.runner : null;
+    const pause = runner?.breaks.some((b) => Date.parse(b.start) <= now && now < Date.parse(b.end));
+    const running = !pause
+      ? runner?.flight.blocks.find(
+          (b) => b.state === "running" && Date.parse(b.start) <= now && now < Date.parse(b.end),
+        )
+      : undefined;
+    const block = running
+      ? {
+          id: running.id,
+          title: title(running, this.state.assignments),
+          end: Date.parse(running.end) - this.clockOffset(),
+        }
+      : null;
+    // A paused mock clock drifts from real time, so this repeats once a minute at most.
+    const signature = running
+      ? `${running.id} ${running.end} ${block?.title} ${Math.round(this.clockOffset() / 60_000)}`
+      : "none";
+    if (force || signature !== this.lastBlock) {
+      this.lastBlock = signature;
+      postToExtension({ type: "block", block });
+    }
+  }
+  private visitKey(id: string) {
+    return `talon-extension-seen:${id}`;
+  }
+  private hasSeenVisit(id: string) {
+    if (this.seenVisits.has(id)) return true;
+    try {
+      return storage()?.getItem(this.visitKey(id)) === "1";
+    } catch {
+      return false;
+    }
+  }
+  private markVisitSeen(id: string) {
+    this.seenVisits.add(id);
+    try {
+      storage()?.setItem(this.visitKey(id), "1");
+    } catch {
+      // The current tab still remembers the visit.
+    }
+    if (this.extensionVisit?.id === id) this.extensionVisit = null;
+    postToExtension({ type: "visit-seen", id });
+  }
+  private onExtensionMessage = (event: MessageEvent<unknown>) => {
+    const message = extensionMessage(event, window, location.origin);
+    if (!message) return;
+    if (message.type === "hello") return this.publishExtensionBlock(true);
+    const visit = { ...message.visit, start: message.visit.start + this.clockOffset() };
+    if (this.hasSeenVisit(visit.id)) return this.markVisitSeen(visit.id);
+    if (this.screen !== "flight") return;
+    const status = visitStatus(visit, this.runner, this.clock.now().getTime());
+    if (status === "overlap") this.markVisitSeen(visit.id);
+    if (status === "offer" && !this.extensionVisit) this.extensionVisit = visit;
+  };
+  dismissExtensionVisit() {
+    if (this.extensionVisit) this.markVisitSeen(this.extensionVisit.id);
+  }
+  readjustExtensionVisit() {
+    const visit = this.extensionVisit;
+    const runner = this.runner;
+    if (!visit || !runner || this.screen !== "flight") return;
+    if (this.hasSeenVisit(visit.id)) return this.dismissExtensionVisit();
+    const status = visitStatus(visit, runner, this.clock.now().getTime());
+    if (status === "overlap") return this.dismissExtensionVisit();
+    if (status !== "offer") return;
+    const previous = {
+      runner,
+      flights: this.state.flights,
+      breakAssignments: this.breakAssignments,
+    };
+    const assignment = runner.flight.blocks.find((b) => b.id === visit.blockId)?.assignmentId;
+    this.doAction(
+      {
+        type: "break",
+        id: `extension-${visit.id}`,
+        start: iso(visit.start),
+        minutes: visit.minutes,
+        kind: "unplanned",
+      },
+      assignment,
+    );
+    if (this.runner === runner) return;
+    this.extensionUndo = previous;
+    this.markVisitSeen(visit.id);
+    if (this.message === "Plan updated.") this.message = "";
+  }
+  undoExtensionVisit() {
+    const previous = this.extensionUndo;
+    if (!previous) return;
+    this.runner = previous.runner;
+    this.state = { ...this.state, flights: previous.flights };
+    this.breakAssignments = previous.breakAssignments;
+    this.message = "";
+    this.save();
   }
   newFlight(): Flight {
     const p = parts(this.clock.now());
@@ -677,6 +813,7 @@ export class TalonApp extends LitElement {
     );
   }
   save() {
+    this.extensionUndo = null;
     try {
       localStorage.setItem(
         this.live ? LIVE_KEY : "talon-sample-ui",
@@ -941,12 +1078,13 @@ export class TalonApp extends LitElement {
     const due = this.state.assignments.find((a) => a.id === assignmentId)?.dueAt;
     return this.live && Date.parse(due ?? "") <= this.clock.now().getTime();
   }
-  doAction(action: Action) {
+  doAction(action: Action, breakAssignment?: string) {
     if (!this.runner) return;
     try {
       const interrupted =
         action.type === "break"
-          ? this.runner.flight.blocks.find((b) => b.state === "running")?.assignmentId
+          ? (breakAssignment ??
+            this.runner.flight.blocks.find((b) => b.state === "running")?.assignmentId)
           : undefined;
       const r = act(this.runner, action, this.clock);
       if (action.type === "break" && interrupted)
@@ -1279,7 +1417,7 @@ export class TalonApp extends LitElement {
     ${this.screen === "goal" ? goalView(this) : nothing}
     ${this.screen === "estimate" ? estimateView(this) : nothing}
     ${this.screen === "planning" ? planningView(this) : nothing}
-    ${this.screen === "flight" ? flightView(this) : nothing}
+    ${this.screen === "flight" ? html`${extensionView(this)}${flightView(this)}` : nothing}
     ${this.screen === "end" ? endView(this) : nothing}
     ${this.screen === "quiz" ? quizView(this) : nothing}
     ${this.screen === "results" ? resultsView(this) : nothing}
