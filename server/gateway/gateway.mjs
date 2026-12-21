@@ -26,9 +26,7 @@ const TEAM_TOKENS = (process.env.TALON_TEAM_TOKEN ?? '')
   .split(',')
   .map((code) => code.trim())
   .filter(Boolean);
-// A short code testers can type, accepted alongside the ones built into the apps.
-const TESTER_CODE = process.env.TALON_TESTER_CODE?.trim();
-const TEAM_TOKEN = TEAM_TOKENS.length ? [...TEAM_TOKENS, TESTER_CODE] : undefined;
+const TEAM_TOKEN = TEAM_TOKENS.length ? TEAM_TOKENS : undefined;
 const HOSTED = Boolean(TEAM_TOKEN);
 if (HOSTED && TEAM_TOKENS.some((code) => code.length < 24)) {
   console.error('Each TALON_TEAM_TOKEN code must be at least 24 characters.');
@@ -313,7 +311,10 @@ const log = ({ method, route, status, ms }) => console.log(`req ${method} ${rout
 
 const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, studentStore, currentStudent, log });
 const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
+// Lets everyone in without a team code. Each student's own sign-in is still checked.
+const OPEN = process.env.TALON_OPEN_ACCESS === 'true';
 createGatewayServer((request, response) => {
+  if (OPEN && HOSTED) request.headers.authorization = `Bearer ${TEAM_TOKENS[0]}`;
   if (proxy && LMSPEC_PATH.test(request.url ?? '')) return proxy(request, response);
   return handle(request, response);
 }, process.env.TALON_GATEWAY_HTTP2 === 'true').listen(PORT, HOST, () => {
