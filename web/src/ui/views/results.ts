@@ -28,6 +28,8 @@ export function resultsView(app: TalonApp): TemplateResult {
           </li>`,
       )}
     </ol>
-    <div class="action-bar"><button class="primary" @click=${app.nextDay}>Next day</button></div>
+    <div class="action-bar">
+      <button class="primary" @click=${app.nextDay}>${app.live ? "See report" : "Next day"}</button>
+    </div>
   </section>`;
 }

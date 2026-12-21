@@ -1,7 +1,30 @@
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import type { TalonApp } from "../main.ts";
 import { nightBackdrop } from "../scene/backdrop.ts";
 import { title } from "./shared.ts";
+import { MIN_WORDS, chooseSource } from "../../core/learning/index.ts";
+
+/** A quiz needs enough text to ask about, so short instructions can be topped up with notes. */
+function notes(app: TalonApp): TemplateResult | typeof nothing {
+  if (!app.helper?.ai) return nothing;
+  const done = new Set(
+    app.draft.blocks.filter((b) => b.state === "done").map((b) => b.assignmentId),
+  );
+  const short = app.work.filter((a) => done.has(a.id) && !chooseSource(a, app.state.sources));
+  return html`<div class="after notes">
+    ${short.map(
+      (a) =>
+        html`<form class="card" @submit=${(e: SubmitEvent) => app.addNotes(e, a.id)}>
+          <h3>${a.title}</h3>
+          <label
+            >Paste notes or reading for a quiz, at least ${MIN_WORDS} words
+            <textarea name="notes" rows="4" maxlength="20000" required></textarea>
+          </label>
+          <button>Save notes</button>
+        </form>`,
+    )}
+  </div>`;
+}
 
 export function endView(app: TalonApp): TemplateResult {
   const open = app.draft.blocks.filter((b) => b.state !== "done" && b.state !== "moved");
@@ -24,9 +47,11 @@ export function endView(app: TalonApp): TemplateResult {
           </div>`,
       )}
     </div>
+    ${app.live ? notes(app) : nothing}
+    ${app.busy ? html`<p class="card" role="status">${app.busy}</p>` : nothing}
     <div class="action-bar">
-      <button @click=${app.skip}>Skip quiz</button
-      ><button class="primary" @click=${app.quiz}>Take quiz</button>
+      <button ?disabled=${!!app.busy} @click=${app.skip}>Skip quiz</button
+      ><button class="primary" ?disabled=${!!app.busy} @click=${app.quiz}>Take quiz</button>
     </div>
   </section>`;
 }

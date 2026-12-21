@@ -31,16 +31,19 @@ function standing(rating: number, members: readonly { name: string; rating: numb
 const skyline = svg`<svg class="skyline" viewBox="0 0 1280 90" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 90V40h130v8h70V28h90V22h150V34h20v-8h110V10h95V30h70V22h90v26h130V14h130v34h70V24h110V8h40v82z"></path></svg>`;
 
 export function nextDayView(app: TalonApp): TemplateResult {
-  const review = app.state.topics.find((t) => t.name === "titration") ?? app.state.topics[0];
+  const review = app.reviewTopic;
   const report = app.report;
   const rating = report?.rating ? report.rating.value : null;
-  const group = [
-    ...SAMPLE_GROUP.members.map((m) => ({ ...m, you: false })),
-    ...(rating !== null ? [{ name: "Sample student (You)", rating, you: true }] : []),
-  ]
-    .sort((a, b) => b.rating - a.rating)
-    .map((m) => ({ ...m, label: `${m.name}: ${Math.round(m.rating)}` }));
-  const place = rating !== null ? standing(rating, SAMPLE_GROUP.members) : null;
+  // The other names are made up, so they stay out of a real report.
+  const group = app.live
+    ? []
+    : [
+        ...SAMPLE_GROUP.members.map((m) => ({ ...m, you: false })),
+        ...(rating !== null ? [{ name: "Sample student (You)", rating, you: true }] : []),
+      ]
+        .sort((a, b) => b.rating - a.rating)
+        .map((m) => ({ ...m, label: `${m.name}: ${Math.round(m.rating)}` }));
+  const place = rating !== null && !app.live ? standing(rating, SAMPLE_GROUP.members) : null;
   const planned = report?.assignments.reduce((sum, a) => sum + a.plannedMinutes.value, 0) ?? 0;
   const actual = report?.assignments.reduce((sum, a) => sum + a.actualMinutes.value, 0) ?? 0;
   const topicList = (topics: { course: string; name: string }[]) =>
@@ -60,9 +63,13 @@ export function nextDayView(app: TalonApp): TemplateResult {
           >
         </p>
       </div>
-      <ol class="flock" aria-label="Sample group tonight">
-        ${group.map((m) => html`<li class=${m.you ? "you" : ""}>${m.label}</li>`)}
-      </ol>
+      ${
+        group.length
+          ? html`<ol class="flock" aria-label="Sample group tonight">
+              ${group.map((m) => html`<li class=${m.you ? "you" : ""}>${m.label}</li>`)}
+            </ol>`
+          : nothing
+      }
       ${skyline}
     </div>
     ${
@@ -116,13 +123,13 @@ export function nextDayView(app: TalonApp): TemplateResult {
       </ul>
     </div>
     <div class="card">
-      <h3>Tomorrow’s plan</h3>
+      <h3>${app.live ? "Next review" : "Tomorrow’s plan"}</h3>
       ${
         review
           ? html`<p class="review-line">
               <span
-                >${review.name.charAt(0).toUpperCase() + review.name.slice(1)} review added to
-                tomorrow</span
+                >${review.name.charAt(0).toUpperCase() + review.name.slice(1)}
+                ${app.live ? "review comes up when you next plan" : "review added to tomorrow"}</span
               >
               <span><span class="num">${reviewFor(review)?.minutes ?? 10}</span> min</span>
             </p>`
@@ -152,17 +159,25 @@ export function nextDayView(app: TalonApp): TemplateResult {
         </div>`,
     )}
     ${
-      review
+      review || app.live
         ? html`<div class="action-bar">
-            <button
-              class="primary"
-              @click=${() => {
-                app.screen = "review";
-                app.reviewQuestion = false;
-              }}
-            >
-              Open ${review.name} review · ${reviewFor(review)?.minutes ?? 10} minutes
-            </button>
+            ${
+              review
+                ? html`<button
+                    class=${app.live ? "" : "primary"}
+                    @click=${() => {
+                      app.screen = "review";
+                      app.reviewQuestion = false;
+                    }}
+                  >
+                    Open ${review.name} review · ${reviewFor(review)?.minutes ?? 10} minutes
+                  </button>`
+                : nothing
+            }${
+              app.live
+                ? html`<button class="primary" @click=${app.newEvening}>Plan more homework</button>`
+                : nothing
+            }
           </div>`
         : nothing
     }

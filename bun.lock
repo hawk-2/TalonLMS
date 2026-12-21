@@ -38,6 +38,7 @@
       "dependencies": {
         "@hawk/ai-call": "workspace:*",
         "@hawk/gateway-kit": "workspace:*",
+        "@hawk/lms-client": "workspace:*",
       },
     },
     "web": {

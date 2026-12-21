@@ -1,0 +1,117 @@
+import { html, nothing, type TemplateResult } from "lit";
+import type { TalonApp } from "../main.ts";
+import type { AccountStatus } from "../live.ts";
+
+const SIGNING_IN = {
+  blackbaud: "Use the Chrome window that opened to sign in.",
+  google: "Use the browser tab that opened to sign in. Leave every permission ticked.",
+} as const;
+
+function account(app: TalonApp, a: AccountStatus): TemplateResult {
+  const { state, message } = a.signIn;
+  const busy = state === "waiting" || state === "finishing";
+  return html`<li class="account">
+    <h3>${a.name}</h3>
+    ${
+      a.linked && !busy
+        ? html`<p class="account-state" role="status"><b>Linked</b></p>`
+        : busy
+          ? html`<p role="status">
+                ${state === "waiting" ? SIGNING_IN[a.id] : "Finishing sign-in. This takes a few seconds."}
+              </p>
+              <button aria-label="Cancel ${a.name} sign-in" @click=${() => app.unlink(a.id)}>
+                Cancel
+              </button>`
+          : !a.ready
+            ? html`<p class="account-state">
+                ${a.id === "google" ? "Not available yet. It still needs a Google app file on this computer." : "Not set up in this copy of Talon."}
+              </p>`
+            : html`${message ? html`<p role="alert" class="warning">${message}</p>` : nothing}
+                <form @submit=${(e: SubmitEvent) => app.link(e, a.id)}>
+                  ${
+                    a.id === "blackbaud"
+                      ? html`<label
+                          >School username or email
+                          <input
+                            name="username"
+                            autocomplete="username"
+                            autocapitalize="off"
+                            spellcheck="false"
+                            required
+                            maxlength="200"
+                        /></label>`
+                      : nothing
+                  }
+                  <button
+                    class=${app.linkedAccounts.length ? "" : "primary"}
+                    ?disabled=${app.linking}
+                  >
+                    Link ${a.name}
+                  </button>
+                </form>`
+    }
+  </li>`;
+}
+
+/** The first screen: link a school, or look around with mock data. */
+export function connectView(app: TalonApp): TemplateResult {
+  const accounts = app.helper?.accounts ?? [];
+  const linked = app.linkedAccounts.length > 0;
+  const canLink = accounts.some((a) => a.ready);
+  return html`<section class="connect">
+    <div class="connect-main">
+      <p class="lead">Talon reads your classes and homework, then helps you plan the evening.</p>
+      ${
+        !app.helperChecked
+          ? html`<p class="note" role="status">Checking your accounts…</p>`
+          : canLink
+            ? html`<ul class="accounts">
+                  ${accounts.map((a) => account(app, a))}
+                </ul>
+                <p class="note">
+                  You sign in on Blackbaud's or Google's own page. Talon never sees your password.
+                </p>`
+            : html`<ul class="accounts">
+                  ${["Blackbaud", "Google Classroom"].map(
+                    (name) =>
+                      html`<li class="account">
+                        <h3>${name}</h3>
+                        <p class="account-state">Can't be linked on this site yet.</p>
+                      </li>`,
+                  )}
+                </ul>
+                <p class="note">
+                  School accounts only link when Talon runs on your own computer. You can try it
+                  here with mock data.
+                </p>`
+      }
+    </div>
+    ${
+      linked
+        ? nothing
+        : html`<aside class="card connect-side" aria-label="Without a school account">
+            <h3>Not linking a school?</h3>
+            <p>Mock data opens a made-up student with a full evening of homework.</p>
+            <button
+              class=${app.helperChecked && !canLink ? "primary" : ""}
+              ?disabled=${app.linking}
+              @click=${() => app.switchTo("demo")}
+            >
+              Use mock data
+            </button>
+            <button class="link" ?disabled=${app.linking} @click=${app.enter}>
+              Add my homework by hand
+            </button>
+          </aside>`
+    }
+    ${
+      linked
+        ? html`<div class="action-bar">
+            <button class="primary" ?disabled=${app.linking} @click=${app.enter}>
+              Continue to homework
+            </button>
+          </div>`
+        : nothing
+    }
+  </section>`;
+}

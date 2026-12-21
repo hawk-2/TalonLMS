@@ -94,8 +94,8 @@ function problemText(app: TalonApp, p: Problem): string {
 export function planningView(app: TalonApp): TemplateResult {
   const problems = checkPlan(
     app.draft,
-    app.state.assignments,
-    app.state.estimates,
+    app.planned.assignments,
+    app.planned.estimates,
     app.state.fixedEvents,
   );
   // Overlaps, including blocks over fixed events, already show as cards under the calendar.
@@ -105,6 +105,7 @@ export function planningView(app: TalonApp): TemplateResult {
     (p) =>
       p.kind !== "overlap" &&
       p.kind !== "fixed-event" &&
+      !(p.kind === "deadline" && app.lateAlready(p.assignmentId)) &&
       !(p.kind === "underplanned" && waiting.has(p.assignmentId)),
   );
   return html`<section class="planning">
@@ -133,6 +134,18 @@ export function planningView(app: TalonApp): TemplateResult {
         : ""
     }
     <div class="action-bar">
+      ${
+        app.live
+          ? html`<button
+              @click=${() => {
+                app.screen = "homework";
+                app.save();
+              }}
+            >
+              Change homework
+            </button>`
+          : ""
+      }
       <button class="primary" @click=${app.confirmFlight}>Confirm Flight</button>
     </div>
   </section>`;

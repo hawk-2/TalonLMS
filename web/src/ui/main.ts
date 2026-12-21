@@ -3,22 +3,44 @@ import { styles } from "./styles.ts";
 import { screenStyles } from "./views/screens.styles.ts";
 import { nightStyles } from "./views/night.styles.ts";
 import { dayStyles } from "./views/day.styles.ts";
+import { homeworkStyles } from "./views/homework.styles.ts";
+import { connectStyles } from "./views/connect.styles.ts";
 import "./calendar/index.ts";
 import type { CalendarChange, UnplacedBlock } from "./calendar/calendar.ts";
 import { openScene, sceneFromLink, type Scene } from "../sample/index.ts";
 import { sampleAnnouncements } from "../sample/announcements.ts";
 import { sampleEvening } from "../sample/evening.ts";
 import { makeReport, type Report } from "../core/report/index.ts";
-import { recordGuess, recordTalon, recordFinal, validMinutes } from "../core/estimates/index.ts";
+import {
+  httpRater,
+  prepareTalon,
+  recordGuess,
+  recordTalon,
+  recordFinal,
+  validMinutes,
+} from "../core/estimates/index.ts";
+import {
+  announcementSources,
+  finishWork,
+  importHomework,
+  openWork,
+  planTonight,
+  reopenWork,
+  schoolClasses,
+  startedAlready,
+  tonightOnly,
+} from "../core/live/index.ts";
 import {
   act,
   confirm,
   createFlightState,
+  minutesWorked,
   type Action,
   type FlightState,
 } from "../core/flight/index.ts";
 import {
   answerQuiz,
+  dueReviews,
   makeQuiz,
   recordResults,
   reviewFor,
@@ -28,19 +50,45 @@ import {
   reportWrongEverywhere,
   reviewBlock,
 } from "../core/learning/index.ts";
-import { findTestDates, fixDate, type ZonedTestDate } from "../core/test-dates/index.ts";
 import {
+  findTestDates,
+  fixDate,
+  type DateSource,
+  type ZonedTestDate,
+} from "../core/test-dates/index.ts";
+import {
+  emptyState,
   readState,
+  type Assignment,
   type Block,
   type Flight,
   type QuizAttempt,
   type State,
+  type Topic,
 } from "../core/records/index.ts";
-import type { SettableClock } from "../core/clock/index.ts";
+import { SettableClock, realClock } from "../core/clock/index.ts";
 import { zone, iso, parts, localInstant, localValue } from "./time.ts";
 import { title } from "./views/shared.ts";
 import { controlsView } from "./views/controls.ts";
 import { band, bottomNav, isNight, topBar } from "./views/shell.ts";
+import {
+  askDates,
+  askQuestions,
+  helperStatus,
+  openMode,
+  readHomework,
+  rememberLinked,
+  rememberMode,
+  signIn,
+  signOut,
+  type AccountId,
+  type AccountStatus,
+  type HelperStatus,
+  type Mode,
+} from "./live.ts";
+import { homeworkView } from "./views/homework.ts";
+import { connectView } from "./views/connect.ts";
+import { settingsView } from "./views/settings.ts";
 import { goalView } from "./views/goal.ts";
 import { estimateView } from "./views/estimate.ts";
 import { planningView } from "./views/planning.ts";
@@ -52,10 +100,29 @@ import { nextDayView } from "./views/next-day.ts";
 import { reviewView } from "./views/review.ts";
 
 export type Screen =
-  "goal" | "estimate" | "planning" | "flight" | "end" | "quiz" | "results" | "next-day" | "review";
+  | "homework"
+  | "goal"
+  | "estimate"
+  | "planning"
+  | "flight"
+  | "end"
+  | "quiz"
+  | "results"
+  | "next-day"
+  | "review";
+
+const LIVE_KEY = "talon-live-ui";
+/** Reading the property itself throws when a browser blocks storage. */
+const storage = () => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
 
 export class TalonApp extends LitElement {
-  static styles = [styles, screenStyles, nightStyles, dayStyles];
+  static styles = [styles, screenStyles, nightStyles, dayStyles, homeworkStyles, connectStyles];
   static properties = {
     state: { state: true },
     screen: { state: true },
@@ -72,7 +139,34 @@ export class TalonApp extends LitElement {
     notificationAllowed: { state: true },
     report: { state: true },
     requestedAction: { state: true },
+    helper: { state: true },
+    helperChecked: { state: true },
+    panel: { state: true },
+    linking: { state: true },
+    syncing: { state: true },
+    tonight: { state: true },
+    busy: { state: true },
   };
+  declare helper: HelperStatus | null;
+  declare helperChecked: boolean;
+  /** Shown over the current screen, which is kept as it was. */
+  declare panel: "" | "connect" | "settings";
+  /** A sign-in or sign-out request is on its way to the helper. */
+  declare linking: boolean;
+  declare syncing: boolean;
+  /** Live only: the assignments picked for tonight, in the order they were picked. */
+  declare tonight: string[];
+  /** What Talon is waiting for, shown in place of the buttons that would start it twice. */
+  declare busy: string;
+  mode: Mode = "demo";
+  syncedAt = "";
+  undated = 0;
+  announcements: DateSource[] = [];
+  /** Live only: the classes the school listed at the last read. */
+  schoolClasses: string[] = [];
+  /** Set when the class question interrupted planning, which then carries on. */
+  planNext = false;
+  watching?: ReturnType<typeof setTimeout>;
   declare state: State;
   declare screen: Screen;
   declare index: number;
@@ -96,6 +190,15 @@ export class TalonApp extends LitElement {
   sceneVersion = 0;
   constructor() {
     super();
+    this.helper = null;
+    this.helperChecked = false;
+    this.syncing = false;
+    this.tonight = [];
+    this.busy = "";
+    this.panel = "";
+    this.linking = false;
+    const { mode, begun } = openMode(location.href, storage());
+    this.mode = mode;
     const scene = sceneFromLink(location.href) ?? "planning";
     const sample = openScene(scene);
     this.clock = sample.clock;
@@ -130,8 +233,13 @@ export class TalonApp extends LitElement {
         this.clock,
       );
     if (scene === "quiz") this.draft = structuredClone(this.state.flights[0]!);
+    if (this.live) {
+      this.openLive(begun);
+      return;
+    }
     if (scene === "next-day") void this.loadSampleEvening();
     if (!sceneFromLink(location.href)) {
+      void this.leaveMockData();
       try {
         const raw = localStorage.getItem("talon-sample-ui");
         if (raw) {
@@ -163,12 +271,362 @@ export class TalonApp extends LitElement {
     }
     void this.loadDates();
   }
+  get live() {
+    return this.mode === "live";
+  }
+  /** The work this plan covers: all of it in the demo, tonight's picks in live mode. */
+  get work(): Assignment[] {
+    return this.live ? tonightOnly(this.state, this.tonight).assignments : this.state.assignments;
+  }
+  /** Classes to choose a goal from: the school's, and any the student typed with their own work. */
+  get classes(): string[] {
+    const own = this.state.assignments.filter((a) => a.source === "own").map((a) => a.course);
+    return [...new Set([...this.schoolClasses, ...own])];
+  }
+  get goalSettled() {
+    return !!this.state.goal && this.classes.includes(this.state.goal.course);
+  }
+  get planned() {
+    return this.live ? tonightOnly(this.state, this.tonight) : this.state;
+  }
+  get reviewTopic(): Topic | undefined {
+    if (this.live) return weakTopics(this.state.topics, this.state.goal?.course)[0];
+    return this.state.topics.find((t) => t.name === "titration") ?? this.state.topics[0];
+  }
+  get linkedAccounts(): AccountStatus[] {
+    return this.helper?.accounts.filter((a) => a.linked) ?? [];
+  }
+  openLive(begun: boolean) {
+    this.clock = new SettableClock(realClock.now(), realClock, 1);
+    this.state = emptyState();
+    this.runner = null;
+    this.draft = this.newFlight();
+    this.screen = "homework";
+    const saved = this.restoreLive();
+    if (!begun || !saved) this.panel = "connect";
+    void this.connect();
+    void this.loadDates();
+  }
+  /** False when this browser has no plans yet. */
+  restoreLive(): boolean {
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(LIVE_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (saved.version !== 1 || !saved.state || !saved.draft) throw new Error("unreadable");
+      this.state = readState(saved.state);
+      this.screen = saved.screen;
+      this.index = saved.index;
+      this.draft = saved.draft;
+      this.unplaced = saved.unplaced;
+      this.runner = saved.runner;
+      this.completedRunner = saved.completedRunner;
+      this.breakAssignments = saved.breakAssignments ?? {};
+      this.attempt = saved.attempt;
+      this.quizIndex = saved.quizIndex;
+      this.tonight = saved.tonight ?? [];
+      this.announcements = saved.announcements ?? [];
+      this.schoolClasses = saved.schoolClasses ?? [];
+      if (this.screen === "goal" && !this.classes.length) this.screen = "homework";
+      this.syncedAt = saved.syncedAt ?? "";
+      this.undated = saved.undated ?? 0;
+      this.clockText = localValue(this.clock.now());
+      if (this.screen === "next-day") void this.loadReport();
+      this.dropOldPlan();
+    } catch {
+      this.message = "Your saved plans couldn't be opened, so Talon started fresh and kept a copy.";
+      try {
+        if (raw) localStorage.setItem(`${LIVE_KEY}-unreadable`, raw);
+      } catch {
+        /* The message still says what happened. */
+      }
+    }
+    return true;
+  }
+  /** A plan that was never confirmed ends with its night. */
+  dropOldPlan() {
+    if (this.runner || !["homework", "estimate", "planning"].includes(this.screen)) return;
+    if (this.clock.now().getTime() < Date.parse(this.draft.stopTime)) return;
+    this.draft = this.newFlight();
+    this.unplaced = [];
+    this.tonight = [];
+    this.screen = "homework";
+    this.save();
+  }
+  async connect() {
+    await this.checkHelper();
+    this.helperChecked = true;
+    if (this.signingIn) this.watchSignIn();
+    if (!this.linkedAccounts.length) return;
+    // Linked in another browser or on an earlier day: there's nothing left to ask.
+    if (this.panel === "connect" && !this.signingIn) this.panel = "";
+    rememberMode("live");
+    await this.sync();
+  }
+  async checkHelper() {
+    const next = await helperStatus();
+    if (next) {
+      this.helper = next;
+      rememberLinked(this.linkedAccounts.length > 0);
+    } else if (this.helper) this.helperStopped();
+  }
+  /** Keeps what was linked, so a helper that's away for a moment doesn't open up mock data. */
+  helperStopped() {
+    this.error = "Talon's helper stopped. Start it again on this computer.";
+    if (this.helper)
+      this.helper = {
+        ...this.helper,
+        accounts: this.helper.accounts.map((a) => ({ ...a, signIn: { state: "idle" as const } })),
+      };
+  }
+  /** Mock data never stays open over a linked school. */
+  async leaveMockData() {
+    const helper = await helperStatus();
+    if (helper?.accounts.some((a) => a.linked)) this.switchTo("live");
+  }
+  get signingIn() {
+    return !!this.helper?.accounts.some((a) => ["waiting", "finishing"].includes(a.signIn.state));
+  }
+  openSettings() {
+    this.panel = "settings";
+    if (this.live) void this.checkHelper().then(() => (this.helperChecked = true));
+    scrollTo(0, 0);
+  }
+  openConnect() {
+    this.error = "";
+    this.panel = "connect";
+    scrollTo(0, 0);
+  }
+  closePanel() {
+    this.panel = "";
+    this.error = "";
+    // Turned mock data off or signed out, then pressed Done: the student's own homework is next.
+    if (this.live) rememberMode("live");
+    this.save();
+    scrollTo(0, 0);
+  }
+  /** Leaves the linking screen for the student's own homework. */
+  enter() {
+    this.closePanel();
+    if (this.linkedAccounts.length) void this.sync();
+  }
+  /** Opens the other set of data from a clean start. Each keeps its own saved plans. */
+  switchTo(mode: Mode | "connect") {
+    const kept = rememberMode(mode);
+    location.assign(location.pathname + (!kept && mode === "demo" ? "?mode=demo" : ""));
+  }
+  async link(e: SubmitEvent, account: AccountId) {
+    e.preventDefault();
+    const username = String(new FormData(e.target as HTMLFormElement).get("username") ?? "").trim();
+    await this.change(() => signIn(account, username));
+    if (this.signingIn) this.watchSignIn();
+  }
+  async unlink(account: AccountId) {
+    await this.change(() => signOut(account));
+    // Signed out everywhere, so the next visit starts at the linking screen.
+    if (this.helper && !this.linkedAccounts.length && !this.signingIn) rememberMode("connect");
+  }
+  async change(request: () => Promise<HelperStatus>) {
+    if (this.linking) return;
+    this.linking = true;
+    this.error = "";
+    try {
+      this.helper = await request();
+      rememberLinked(this.linkedAccounts.length > 0);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : "That didn't go through. Try again.";
+    } finally {
+      this.linking = false;
+    }
+  }
+  watchSignIn() {
+    clearTimeout(this.watching);
+    this.watching = setTimeout(async () => {
+      const next = await helperStatus();
+      if (!next) return this.helperStopped();
+      this.helper = next;
+      rememberLinked(this.linkedAccounts.length > 0);
+      if (this.signingIn) this.watchSignIn();
+    }, 1000);
+  }
+  async sync() {
+    if (this.syncing) return;
+    this.syncing = true;
+    this.error = "";
+    try {
+      const school = await readHomework();
+      const now = this.clock.now();
+      const result = importHomework(this.state, school, now, localInstant);
+      this.state = result.state;
+      this.undated = result.undated;
+      this.announcements = announcementSources(school, now);
+      this.syncedAt = now.toISOString();
+      const classes = schoolClasses(school);
+      const complete = school.sources.every((s) => s.ok);
+      // A read that missed a source can add classes. Only a complete one can take any away.
+      this.schoolClasses = complete ? classes : [...new Set([...this.schoolClasses, ...classes])];
+      if (complete && this.screen === "homework" && this.classes.length && !this.goalSettled)
+        this.screen = "goal";
+      const failed = school.sources.filter((s) => !s.ok);
+      if (failed.length) {
+        this.error = failed
+          .map((s) => s.message ?? `${s.name} couldn't be read. Try Refresh.`)
+          .join(" ");
+        await this.checkHelper();
+      }
+      this.save();
+      void this.loadDates();
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : "Your homework didn't load.";
+      await this.checkHelper();
+    } finally {
+      this.syncing = false;
+    }
+  }
+  choose(id: string, on: boolean) {
+    this.tonight = on ? [...this.tonight, id] : this.tonight.filter((x) => x !== id);
+    this.save();
+  }
+  addWork(e: SubmitEvent) {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const field = (name: string) => String(new FormData(form).get(name) ?? "").trim();
+    try {
+      const dueAt = localInstant(field("due"));
+      if (!field("title") || !field("course")) throw new RangeError("Enter a title and a class.");
+      if (Date.parse(dueAt) <= this.clock.now().getTime())
+        throw new RangeError("That due time has passed. Pick a later one.");
+      const id = `own-${crypto.randomUUID()}`;
+      this.state = {
+        ...this.state,
+        assignments: [
+          ...this.state.assignments,
+          {
+            id,
+            title: field("title"),
+            course: field("course"),
+            type: "Homework",
+            dueAt,
+            instructions: field("instructions") || "No instructions added.",
+            schoolStatus: "open",
+            source: "own",
+          },
+        ],
+      };
+      this.tonight = [...this.tonight, id];
+      this.error = "";
+      form.reset();
+      this.save();
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : "That homework wasn't added.";
+    }
+  }
+  addEvent(e: SubmitEvent) {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const data = new FormData(form);
+    try {
+      const start = localInstant(String(data.get("start")));
+      const minutes = Number(data.get("minutes"));
+      const name = String(data.get("title")).trim();
+      if (!name || !Number.isInteger(minutes) || minutes < 5 || minutes > 600)
+        throw new RangeError("Enter a name and a whole number of minutes from 5 to 600.");
+      this.state = {
+        ...this.state,
+        fixedEvents: [
+          ...this.state.fixedEvents,
+          {
+            id: `busy-${crypto.randomUUID()}`,
+            title: name,
+            start,
+            end: iso(Date.parse(start) + minutes * 60_000),
+          },
+        ],
+      };
+      this.error = "";
+      form.reset();
+      this.save();
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : "That busy time wasn't added.";
+    }
+  }
+  removeEvent(id: string) {
+    this.state = {
+      ...this.state,
+      fixedEvents: this.state.fixedEvents.filter((x) => x.id !== id),
+    };
+    this.save();
+  }
+  finishElsewhere(id: string) {
+    this.state = finishWork(this.state, id, this.clock.now());
+    this.tonight = this.tonight.filter((x) => x !== id);
+    this.save();
+  }
+  putBack(id: string) {
+    this.state = reopenWork(this.state, id);
+    this.save();
+  }
+  startPlanning() {
+    const open = new Set(openWork(this.state, this.clock.now()).map((a) => a.id));
+    this.tonight = this.tonight.filter((id) => open.has(id));
+    if (!this.tonight.length) return;
+    this.planNext = !this.goalSettled;
+    this.index = 0;
+    this.error = "";
+    this.message = "";
+    this.screen = this.planNext ? "goal" : "estimate";
+    this.save();
+  }
+  /** Back to the homework list for another Flight, once a report has been read. */
+  newEvening() {
+    this.completedRunner = null;
+    this.breakAssignments = {};
+    this.attempt = null;
+    this.report = null;
+    this.tonight = [];
+    this.unplaced = [];
+    this.draft = this.newFlight();
+    this.message = "";
+    this.error = "";
+    this.screen = "homework";
+    this.save();
+    if (this.linkedAccounts.length) void this.sync();
+  }
+  addNotes(e: SubmitEvent, assignmentId: string) {
+    e.preventDefault();
+    const text = String(new FormData(e.target as HTMLFormElement).get("notes")).trim();
+    if (!text) return;
+    const id = `notes:${assignmentId}`;
+    this.state = {
+      ...this.state,
+      sources: [
+        ...this.state.sources.filter((s) => s.id !== id),
+        { id, assignmentId, kind: "pasted", text },
+      ],
+    };
+    this.message = "Notes saved.";
+    this.save();
+  }
+  /** Tonight's minutes on one assignment, across every block it had. */
+  workedOn(runner: FlightState | null, assignmentId: string): number {
+    return (runner?.flight.blocks ?? [])
+      .filter((b) => b.assignmentId === assignmentId)
+      .reduce((n, b) => n + minutesWorked(runner!, b.id), 0);
+  }
+  /** Another tab saved newer plans: take them, so the two don't overwrite each other. */
+  onStorage = (e: StorageEvent) => {
+    if (this.live && e.key === LIVE_KEY && e.newValue) this.restoreLive();
+  };
   connectedCallback() {
     super.connectedCallback();
     this.timer = setInterval(() => this.tick(), 1000);
+    window.addEventListener("storage", this.onStorage);
   }
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener("storage", this.onStorage);
+    clearTimeout(this.watching);
     if (this.timer) clearInterval(this.timer);
   }
   newFlight(): Flight {
@@ -182,25 +640,56 @@ export class TalonApp extends LitElement {
     );
     const nextDay = next.toISOString().slice(0, 10);
     const end = localInstant(`${nextDay}T08:00`);
-    return { roundId: `sample-${day}`, stopTime: end, blocks: [], breaks: [] };
+    const nights = this.state.flights.filter((f) => f.roundId.startsWith(`night-${day}`)).length;
+    const roundId = this.live ? `night-${day}${nights ? `-${nights + 1}` : ""}` : `sample-${day}`;
+    return { roundId, stopTime: end, blocks: [], breaks: [] };
   }
   opening(): string {
     const end = Date.parse(this.draft.stopTime);
     const p = parts(new Date(end - 12 * 60 * 60_000));
-    return localInstant(`${p.year}-${p.month}-${p.day}T14:00`);
+    const opens = localInstant(`${p.year}-${p.month}-${p.day}T14:00`);
+    if (!this.live) return opens;
+    // Hours that have passed can't be planned. Blocks already placed keep their place in view.
+    const hour = 60 * 60_000;
+    const current = Math.floor(this.clock.now().getTime() / hour) * hour;
+    const from = Math.min(
+      current,
+      ...this.draft.blocks.map((b) => Date.parse(b.start)),
+      end - hour,
+    );
+    return iso(Math.max(Date.parse(opens), Math.floor(from / hour) * hour));
   }
   async loadDates() {
     const existing = this.state.testDates.filter(
       (date): date is ZonedTestDate => typeof date.timeZone === "string",
     );
-    this.dates = await findTestDates(sampleAnnouncements, this.clock, zone, undefined, existing);
+    if (!this.live) {
+      this.dates = await findTestDates(sampleAnnouncements, this.clock, zone, undefined, existing);
+      return;
+    }
+    this.dates = await findTestDates(
+      this.announcements,
+      this.clock,
+      zone,
+      this.helper?.ai ? askDates : undefined,
+      existing,
+    );
   }
   save() {
     try {
       localStorage.setItem(
-        "talon-sample-ui",
+        this.live ? LIVE_KEY : "talon-sample-ui",
         JSON.stringify({
           version: 1,
+          ...(this.live
+            ? {
+                tonight: this.tonight,
+                announcements: this.announcements,
+                schoolClasses: this.schoolClasses,
+                syncedAt: this.syncedAt,
+                undated: this.undated,
+              }
+            : {}),
           state: this.state,
           screen: this.screen,
           index: this.index,
@@ -259,6 +748,7 @@ export class TalonApp extends LitElement {
   }
   tick() {
     this.clockText = localValue(this.clock.now());
+    if (this.live) this.dropOldPlan();
     if (!this.runner) return;
     try {
       const r = act(this.runner, { type: "tick" }, this.clock);
@@ -315,11 +805,12 @@ export class TalonApp extends LitElement {
         difficulty: String(f.get("difficulty")).trim(),
       },
     };
-    this.screen = "estimate";
+    this.screen = this.live && !this.planNext ? "homework" : "estimate";
+    this.planNext = false;
     this.save();
   }
-  guess(minutes: number) {
-    const a = this.state.assignments[this.index]!;
+  async guess(minutes: number) {
+    const a = this.work[this.index]!;
     if (!validMinutes(minutes)) {
       this.error = "Enter a whole number from 5 to 600.";
       return;
@@ -327,18 +818,37 @@ export class TalonApp extends LitElement {
     this.error = "";
     this.state = recordGuess(this.state, a.id, minutes, this.clock.now());
     this.save();
+    if (this.live) {
+      this.busy = "Working out Talon's number…";
+      const rated = await prepareTalon(
+        this.state,
+        a,
+        this.helper?.ai ? httpRater(fetch.bind(globalThis), "/estimate") : undefined,
+        () => this.clock.now(),
+      );
+      const estimate = rated.estimates.find((x) => x.assignmentId === a.id);
+      // Only this estimate: homework may have been read in the meantime.
+      if (estimate)
+        this.state = {
+          ...this.state,
+          estimates: this.state.estimates.map((x) => (x.assignmentId === a.id ? estimate : x)),
+        };
+      this.busy = "";
+      this.save();
+      return;
+    }
     this.state = recordTalon(this.state, a, null, this.clock.now());
     this.save();
   }
   final(minutes: number) {
-    const a = this.state.assignments[this.index]!;
+    const a = this.work[this.index]!;
     if (!validMinutes(minutes)) {
       this.error = "Enter a whole number from 5 to 600.";
       return;
     }
     this.error = "";
     this.state = recordFinal(this.state, a.id, minutes, this.clock.now());
-    if (this.index < this.state.assignments.length - 1) this.index++;
+    if (this.index < this.work.length - 1) this.index++;
     else {
       this.preparePlan();
       this.screen = "planning";
@@ -346,8 +856,22 @@ export class TalonApp extends LitElement {
     this.save();
   }
   preparePlan() {
-    const start = this.opening();
-    this.unplaced = this.state.assignments.map((a) => ({
+    let start = this.opening();
+    let work = this.state.assignments;
+    let reviews: UnplacedBlock[] = [];
+    if (this.live) {
+      const { kept, missing } = planTonight(this.draft.blocks, this.tonight);
+      this.draft = { ...this.draft, blocks: kept };
+      start = this.opening();
+      work = this.work.filter((a) => missing.includes(a.id));
+      reviews = dueReviews(this.state.topics, this.clock, this.state.goal?.course)
+        .filter((r) => !kept.some((b) => b.topic === r.topic.name))
+        .map((r, i) => ({
+          block: reviewBlock(r, `review-${this.draft.roundId}-${i + 1}`, start),
+          minutes: r.minutes,
+        }));
+    }
+    this.unplaced = work.map((a) => ({
       block: {
         id: `block-${a.id}`,
         kind: "homework",
@@ -359,6 +883,7 @@ export class TalonApp extends LitElement {
       },
       minutes: this.state.estimates.find((e) => e.assignmentId === a.id)?.finalMinutes ?? 40,
     }));
+    this.unplaced = [...this.unplaced, ...reviews];
   }
   calendarChange(e: CustomEvent<CalendarChange>) {
     this.draft = { ...this.draft, blocks: e.detail.blocks };
@@ -377,11 +902,16 @@ export class TalonApp extends LitElement {
       this.error = "Place every block before confirming.";
       return;
     }
+    const past = this.live ? startedAlready(this.draft.blocks, this.clock.now()) : undefined;
+    if (past) {
+      this.error = `${title(past, this.state.assignments)} starts at a time that has passed. Move it later.`;
+      return;
+    }
     const initial = createFlightState(
       this.draft,
       this.state.fixedEvents,
-      this.state.assignments,
-      this.state.estimates,
+      this.planned.assignments,
+      this.planned.estimates,
       this.clock,
     );
     const result = confirm(initial, this.clock);
@@ -390,7 +920,7 @@ export class TalonApp extends LitElement {
       result.problems.some(
         (p) =>
           p.kind === "fixed-event" ||
-          p.kind === "deadline" ||
+          (p.kind === "deadline" && !this.lateAlready(p.assignmentId)) ||
           p.kind === "stop-time" ||
           p.kind === "underplanned",
       )
@@ -404,6 +934,11 @@ export class TalonApp extends LitElement {
     this.screen = "flight";
     this.tick();
     this.save();
+  }
+  /** Late work can still be planned: no time tonight would meet its due time. */
+  lateAlready(assignmentId: string) {
+    const due = this.state.assignments.find((a) => a.id === assignmentId)?.dueAt;
+    return this.live && Date.parse(due ?? "") <= this.clock.now().getTime();
   }
   doAction(action: Action) {
     if (!this.runner) return;
@@ -424,7 +959,14 @@ export class TalonApp extends LitElement {
       };
       if (action.type === "done") {
         const b = r.state.flight.blocks.find((x) => x.id === action.blockId);
-        if (
+        if (this.live && b?.assignmentId)
+          this.state = finishWork(
+            this.state,
+            b.assignmentId,
+            this.clock.now(),
+            this.workedOn(r.state, b.assignmentId),
+          );
+        else if (
           b?.assignmentId &&
           !this.state.finishedWork.some((w) => w.assignmentId === b.assignmentId)
         )
@@ -493,7 +1035,14 @@ export class TalonApp extends LitElement {
       ),
     };
     this.draft = updated;
-    if (
+    if (this.live && done && b.assignmentId)
+      this.state = finishWork(
+        this.state,
+        b.assignmentId,
+        this.clock.now(),
+        this.workedOn(this.completedRunner, b.assignmentId),
+      );
+    else if (
       done &&
       b.assignmentId &&
       !this.state.finishedWork.some((w) => w.assignmentId === b.assignmentId)
@@ -559,6 +1108,12 @@ export class TalonApp extends LitElement {
     }
   }
   nextDay() {
+    if (this.live) {
+      this.screen = "next-day";
+      void this.loadReport();
+      this.save();
+      return;
+    }
     const p = parts(this.clock.now());
     const next = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) + 1))
       .toISOString()
@@ -593,6 +1148,15 @@ export class TalonApp extends LitElement {
     const done = f.blocks
       .filter((b) => b.state === "done" && b.assignmentId)
       .map((b) => b.assignmentId!);
+    if (this.busy) return;
+    if (this.live) {
+      if (!this.helper?.ai) {
+        this.message = "Quizzes need a model key, and this copy of Talon doesn't have one yet.";
+        return;
+      }
+      this.busy = "Writing your quiz. This can take a minute.";
+      this.message = "";
+    }
     const offer = await makeQuiz(
       {
         flight: f,
@@ -601,12 +1165,26 @@ export class TalonApp extends LitElement {
         sampleQuestions: this.state.questions,
         finishedAssignmentIds: done,
       },
-      async () => [],
+      this.live ? askQuestions : async () => [],
       this.clock,
     );
+    this.busy = "";
+    if (this.live) {
+      const add = <T extends { id: string }>(old: T[], more: T[]) => [
+        ...old.filter((x) => !more.some((y) => y.id === x.id)),
+        ...more,
+      ];
+      this.state = {
+        ...this.state,
+        sources: add(this.state.sources, offer.sources),
+        questions: add(this.state.questions, offer.questions),
+      };
+    }
     if (!offer.questions.length) {
       this.message =
-        "There is not enough finished work with source text for a quiz. Add notes and try again.";
+        this.live && offer.sources.length
+          ? "Talon couldn't write a quiz this time. Try again or skip it."
+          : "There is not enough finished work with source text for a quiz. Add notes and try again.";
       return;
     }
     this.attempt = startQuiz(f.roundId, offer.questions);
@@ -682,22 +1260,30 @@ export class TalonApp extends LitElement {
     }
   }
   render() {
-    return html`<div class="app" data-theme=${isNight(this.screen) ? "night" : "day"}>
+    return html`<div
+      class="app"
+      data-theme=${!this.panel && isNight(this.screen) ? "night" : "day"}
+    >
       ${topBar(this)}${band(this)}
       <main>
         ${this.message ? html`<aside class="banner" role="status">${this.message}</aside>` : nothing}${this.error ? html`<p role="alert" class="warning">${this.error}</p>` : nothing}
-        ${this.screen === "goal" ? goalView(this) : nothing}
-        ${this.screen === "estimate" ? estimateView(this) : nothing}
-        ${this.screen === "planning" ? planningView(this) : nothing}
-        ${this.screen === "flight" ? flightView(this) : nothing}
-        ${this.screen === "end" ? endView(this) : nothing}
-        ${this.screen === "quiz" ? quizView(this) : nothing}
-        ${this.screen === "results" ? resultsView(this) : nothing}
-        ${this.screen === "next-day" ? nextDayView(this) : nothing}
-        ${this.screen === "review" ? reviewView(this) : nothing} ${controlsView(this)}
+        ${this.panel === "connect" ? connectView(this) : this.panel === "settings" ? settingsView(this) : this.screenView()}
+        ${this.live || this.panel ? nothing : controlsView(this)}
       </main>
       ${bottomNav(this)}
     </div>`;
+  }
+  screenView() {
+    return html`${this.screen === "homework" ? homeworkView(this) : nothing}
+    ${this.screen === "goal" ? goalView(this) : nothing}
+    ${this.screen === "estimate" ? estimateView(this) : nothing}
+    ${this.screen === "planning" ? planningView(this) : nothing}
+    ${this.screen === "flight" ? flightView(this) : nothing}
+    ${this.screen === "end" ? endView(this) : nothing}
+    ${this.screen === "quiz" ? quizView(this) : nothing}
+    ${this.screen === "results" ? resultsView(this) : nothing}
+    ${this.screen === "next-day" ? nextDayView(this) : nothing}
+    ${this.screen === "review" ? reviewView(this) : nothing}`;
   }
 }
 customElements.define("talon-app", TalonApp);

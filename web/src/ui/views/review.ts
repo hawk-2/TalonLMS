@@ -21,7 +21,7 @@ function dueLabel(app: TalonApp, dueAt: string): string {
 }
 
 export function reviewView(app: TalonApp): TemplateResult | typeof nothing {
-  const review = app.state.topics.find((t) => t.name === "titration") ?? app.state.topics[0];
+  const review = app.reviewTopic;
   if (!review) return nothing;
   const rq = app.state.questions.find((q) => q.topic === review.name);
   const courseTopics = app.state.topics.filter((t) => t.course === review.course);

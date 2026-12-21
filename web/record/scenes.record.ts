@@ -52,7 +52,7 @@ test.afterEach(async ({ page }, info) => {
 });
 
 test("turn", async ({ page }) => {
-  await open(page, "/");
+  await open(page, "/?mode=demo");
   await beat(page, 4000);
 });
 
