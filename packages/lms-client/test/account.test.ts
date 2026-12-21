@@ -173,7 +173,7 @@ test('other failures and healthy reads never touch the renewal', async () => {
 test('only this computer counts as a local gateway', () => {
   assert.equal(isLocalGateway('http://127.0.0.1:8787'), true);
   assert.equal(isLocalGateway('http://localhost:8787'), true);
-  assert.equal(isLocalGateway('https://talon-hawk2.fly.dev'), false);
+  assert.equal(isLocalGateway('https://gateway.example'), false);
   assert.equal(isLocalGateway('https://127.0.0.1.evil.example'), false);
 });
 

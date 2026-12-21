@@ -2,8 +2,7 @@
 
 Plumbing for a small Node HTTP gateway: a JSON request handler with bearer auth, CORS, rate
 limiting and body limits, an HTTP/1 plus HTTP/2 server, an LMSpec authorization header, a gRPC
-relay, and a small per-student JSON store for Postgres. It was extracted from the Talon
-prototype before ForgeHacks began. It has no routes, names or data of its own: the caller passes
+relay, and a small per-student JSON store for Postgres. It has no routes, names or data of its own: the caller passes
 all of them.
 
 ## Exports
@@ -84,18 +83,15 @@ an origin that is not allowed `403`. Log lines carry the method, the route's own
 code: its `grpc-message` and the body of a failed reply are dropped, and its own refusals are
 fixed sentences.
 
-## Left out
+## Not included
 
-The prototype's routes and their handlers, its snapshot mapping and topic matching, its
-configuration names, defaults and environment variables, and the caches for boards and focus
-state (`rankingDay`, `postgresFocus`, `redisDailyBoard`). The stored-file names of the
-authorization reader and the session header are parameters.
+Routes and their handlers, snapshot mapping and topic matching, and configuration names, defaults
+and environment variables. The stored-file names of the authorization reader and the session
+header are parameters.
 
-## Behavior changed in extraction
+## Routing details
 
 - A route's path is matched without its query string, and the query is passed to the handler.
-  The prototype matched the full URL.
-- An unknown method or path is answered `404` before the token is checked. The prototype
-  answered `401` first.
-- The proxy no longer relays the upstream's `grpc-message`.
-- A preflight is answered in local mode too, where the prototype gave `404`.
+- An unknown method or path is answered `404` before the token is checked.
+- The proxy does not relay the upstream's `grpc-message`.
+- A preflight is answered in local mode too.

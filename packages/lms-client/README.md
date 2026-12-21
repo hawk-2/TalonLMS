@@ -1,6 +1,6 @@
 # LMS client
 
-This package reads LMSpec assignments, announcements, materials, grades and progress through a direct connector or a compatible gateway. It also provides gateway sign-in and refresh helpers. It was extracted from the Talon prototype before ForgeHacks began.
+This package reads LMSpec assignments, announcements, materials, grades and progress through a direct connector or a compatible gateway. It also provides gateway sign-in and refresh helpers.
 
 ```ts
 import { readAdapter, keepCached, type Snapshot } from '@hawk/lms-client';
@@ -24,8 +24,8 @@ const visible = keepCached(previousSnapshot, next);
 
 `singleFlight`, `retryDelay`, `latestSync`, `oldRecordsSince`, `worthRetrying`, `mayTrySilentSignIn`, `signInNeeded` and `nextRefreshDelay` provide refresh coordination and timing. `OLD_AFTER_MS`, `SILENT_SIGN_IN_MS` and `SilentSignInContext` describe timing and eligibility. Callers supply the current time where needed.
 
-`openSignInPopup`, `showSignIn` and `waitForCallback` support the existing sign-in proxy protocol. Pass the proxy address to `showSignIn`. Browser, storage and channel dependencies can be supplied to the callback listener.
+`openSignInPopup`, `showSignIn` and `waitForCallback` support a sign-in proxy page. Pass the proxy address to `showSignIn`. Browser, storage and channel dependencies can be supplied to the callback listener.
 
 `assignmentCapabilities`, `assignmentOperation` and `progressValues` implement the gateway's assignment operations over injected provider calls. `readCorvusAssignment` performs direct gRPC-Web assignment reads and progress changes using the supplied endpoint, instance, headers and fetch. `CorvusOptions`, `AssignmentDetail` and `registry` are also exported.
 
-The reference client uses sections to label assignment courses, but does not expose a separate course list or calendar event reader. Those are not implemented here. UI submission drafts, demo content, scheduling, chat and other application features were left out. The generated protobuf descriptor is built from the protocol files bundled with the reference copy; the generator is not included.
+Assignment courses are labeled from their sections. There is no separate course list or calendar event reader. The protobuf descriptor in `schema.generated.mjs` is built from the LMSpec protocol files; the generator is not included.

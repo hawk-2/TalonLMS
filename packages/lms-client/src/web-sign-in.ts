@@ -1,5 +1,5 @@
-// Web only. A browser can't embed Blackbaud's sign-in page, so Talon opens it in a popup
-// through the sign-in proxy page (web/signin-proxy, served next to the app). When Blackbaud
+// Web only. A browser can't embed Blackbaud's sign-in page, so the app opens it in a popup
+// through a sign-in proxy page that the caller hosts. When Blackbaud
 // redirects to its callback, the proxy page sends that address back here.
 
 type Callback = { type: 'talon:blackbaud-callback'; url: string; attempt?: string };

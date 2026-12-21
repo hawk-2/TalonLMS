@@ -1,6 +1,6 @@
 # @hawk/scheduler
 
-A deterministic day planner that places tasks of known length around pinned blocks, protected time, and calendar events. It was extracted from the Talon prototype before ForgeHacks began.
+A deterministic day planner that places tasks of known length around pinned blocks, protected time, and calendar events.
 
 ```ts
 import { planDay, initialPlannerState } from '@hawk/scheduler';
@@ -19,4 +19,4 @@ Use local dates in YYYY-MM-DD and times in HH:MM. The input supplies the current
 
 Pinned blocks occupy time but are not included in `blocks`; matching assignment pins also credit task minutes, with labeled parts credited first. Pins and previously worked minutes are separate: pass already worked minutes in `workedMinutesToday`. The daily cap applies to newly planned work. `unplaced` identifies each remaining task or part and its minutes, including deliberately skipped tasks; `atRisk` identifies due work that could not fit or is overdue. Overlapping fixed inputs all remain busy, but the returned protected and calendar blocks are clipped to show non-overlapping portions. Cross-midnight displayed fixed blocks are split at midnight and the first portion ends at 23:59, as HH:MM has no same-day 24:00 representation. Work also never crosses midnight.
 
-Optional `hourQuality` weights use clock hours 0 through 23. The planner tries a weighted placement in task order and keeps it only if it preserves every task's allocated minutes and does not extend the original planned stretch. Travel, places, task estimation, difficulty, scoring, and other product-specific behavior were left out.
+Optional `hourQuality` weights use clock hours 0 through 23. The planner tries a weighted placement in task order and keeps it only if it preserves every task's allocated minutes and does not extend the original planned stretch. Travel, places, task estimation, difficulty, scoring, and other product-specific behavior are not included.

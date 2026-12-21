@@ -1,6 +1,6 @@
 # @hawk/ai-call
 
-Makes one JSON-returning model call to an OpenRouter-compatible chat completions endpoint, with per-caller limits, a timeout and a cache. It was extracted from the Talon prototype before ForgeHacks began.
+Makes one JSON-returning model call to an OpenRouter-compatible chat completions endpoint, with per-caller limits, a timeout and a cache.
 
 Nothing the model sends back is trusted. The caller supplies a validator that turns the parsed reply into a value, and a reply that fails it is reported as `unusable`. A failed call never throws.
 
@@ -55,8 +55,8 @@ else if (result.reason === 'unusable') skip();
 - A call is `timeout` when its own `AbortSignal.timeout` fired before the reply arrived. Any other failure of the request, including a non-2xx status or a body that is not JSON, is `upstream`.
 - `usage` on a fresh answer is `{ inputTokens, outputTokens }` read from the reply; on a cached answer both are 0.
 
-## Left out
+## Not included
 
-- The prototype's prompts, tool calling and multi-round conversations, reply-block parsing, citations, the request parsing and validation of the chat route.
+- Prompts, tool calling and multi-round conversations, reply-block parsing, citations, and the request parsing of a chat route.
 - Everything product-specific: ratings, plan events, reports, their fallback values and messages, and the fixed list of allowed models. Any model string is sent as given.
 - Status codes and the fixed user-facing error texts of the gateway routes. Callers map the reason to their own response.
