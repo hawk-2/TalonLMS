@@ -105,6 +105,8 @@ describe("site input", () => {
   test("normalizes a hostname or a full address", () => {
     expect(parseSite(" youtube.com ")).toBe("youtube.com");
     expect(parseSite("https://YouTube.com./watch?v=1")).toBe("youtube.com");
+    expect(parseSite("https://www.youtube.com/watch?v=1")).toBe("youtube.com");
+    expect(parseSite("www.com")).toBe("www.com");
   });
 
   test("rejects unusable site entries", () => {

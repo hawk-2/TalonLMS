@@ -1,4 +1,4 @@
-import { parseSite, STARTING_SITES } from "./visits.js";
+import { matchesSite, parseSite, STARTING_SITES } from "./visits.js";
 
 const list = document.querySelector("#sites");
 const blockStatus = document.querySelector("#block");
@@ -74,7 +74,8 @@ form.addEventListener("submit", (event) => {
   void edit(async () => {
     const site = parseSite(input.value);
     if (!site) return showError("Enter a site name or an HTTP or HTTPS address.");
-    if (sites.includes(site)) return showError("That site is already on the list.");
+    if (matchesSite(`https://${site}`, sites))
+      return showError("That site is already on the list.");
     if (!STARTING_SITES.includes(site)) {
       const granted = await chrome.permissions.request({ origins: [pattern(site)] });
       if (!granted) return showError("Allow access in Chrome to add this site.");

@@ -19,7 +19,11 @@ export function parseSite(input) {
     const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port)
       return null;
-    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    // A listed site covers its subdomains, so "www." would only make a second entry.
+    const host = url.hostname
+      .toLowerCase()
+      .replace(/\.$/, "")
+      .replace(/^www\.(?=.*\.)/, "");
     if (
       host.length > 253 ||
       !host.includes(".") ||
