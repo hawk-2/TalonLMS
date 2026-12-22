@@ -146,20 +146,33 @@ export function recordTalon(
   });
 }
 
-/** Asks for a rating once per assignment. With no rater, or a failed one, the fixed estimate is stored. */
+/** Whether a rater should be asked: no number yet, or a rough one the student hasn't changed. */
+export function needsRating(state: State, assignmentId: string, canRate: boolean): boolean {
+  const view = estimateView(state, assignmentId);
+  if (!view.talon) return true;
+  return canRate && view.talon.rough && view.finalMinutes === undefined;
+}
+
+/**
+ * Asks for a rating once per assignment. With no rater, or a failed one, the fixed estimate is
+ * stored. A rough number is asked about again whenever a rater is offered, until one answers.
+ */
 export async function prepareTalon(
   state: State,
   assignment: Pick<Assignment, "id" | "title" | "course" | "type" | "instructions">,
   rater: Rater | undefined,
   now: () => Date,
 ): Promise<State> {
-  if (estimateView(state, assignment.id).talon) return state;
+  if (!needsRating(state, assignment.id, Boolean(rater))) return state;
+  const had = Boolean(estimateView(state, assignment.id).talon);
   let rating = null;
   try {
     rating = rater ? await rater(assignment) : null;
   } catch {
     rating = null;
   }
+  // Asked again and still no answer: the rough number already stored stays as it is.
+  if (had && rating === null) return state;
   return recordTalon(state, assignment, rating, now());
 }
 
