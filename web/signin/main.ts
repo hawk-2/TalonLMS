@@ -4,7 +4,7 @@
 import EpoxyTransport from "@mercuryworkshop/epoxy-transport";
 import { Plugin, ScramjetHeaders } from "@mercuryworkshop/scramjet";
 import { Controller } from "@mercuryworkshop/scramjet-controller";
-import { isBlackbaudCallback, isGoogleBlock } from "@hawk/lms-client";
+import { isBlackbaudCallback, isGoogleBlock } from "@hawk2/osprey";
 
 const status = document.querySelector<HTMLElement>("#status")!;
 const page = document.querySelector<HTMLIFrameElement>("#page")!;

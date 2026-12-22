@@ -1,4 +1,4 @@
-# @hawk/ai-call
+# @hawk2/myna
 
 Makes one JSON-returning model call to an OpenRouter-compatible chat completions endpoint, with per-caller limits, a timeout and a cache.
 
@@ -16,7 +16,7 @@ Nothing the model sends back is trusted. The caller supplies a validator that tu
 ## Example
 
 ```ts
-import { createAiCall, keyedLimiter, memoryCache } from '@hawk/ai-call';
+import { createAiCall, keyedLimiter, memoryCache } from '@hawk2/myna';
 
 const { call } = createAiCall({
   apiKey: process.env.MODEL_KEY,
@@ -60,3 +60,7 @@ else if (result.reason === 'unusable') skip();
 - Prompts, tool calling and multi-round conversations, reply-block parsing, citations, and the request parsing of a chat route.
 - Everything product-specific: ratings, plan events, reports, their fallback values and messages, and the fixed list of allowed models. Any model string is sent as given.
 - Status codes and the fixed user-facing error texts of the gateway routes. Callers map the reason to their own response.
+
+## Development
+
+Run `bun install` and `bun run test` from this repository. The entry point is `src/index.ts`.

@@ -9,7 +9,7 @@ import {
   startSignIn,
   waitForCallback,
   type Account,
-} from "@hawk/lms-client";
+} from "@hawk2/osprey";
 import type { SchoolHomework } from "../core/live/index.ts";
 import type { AccountStatus, HelperStatus } from "./live.ts";
 

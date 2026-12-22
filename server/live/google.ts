@@ -6,7 +6,7 @@ import { access, chmod, mkdir, rm } from "node:fs/promises";
 import { connect, type ClientHttp2Session } from "node:http2";
 import { connect as dial } from "node:net";
 import { join } from "node:path";
-import { readAdapter, type Records } from "@hawk/lms-client";
+import { readAdapter, type Records } from "@hawk2/osprey";
 
 /** What the helper needs from a Classroom connection. */
 export interface Classroom {

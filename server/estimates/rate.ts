@@ -1,7 +1,7 @@
 // Rates one assignment's complexity and volume through one model call.
 // The instructions are data from a school system: they are sent as a quoted string inside the
 // request, and the reply is checked before any of it is used.
-import { createAiCall, keyedLimiter, memoryCache, type Cache } from "@hawk/ai-call";
+import { createAiCall, keyedLimiter, memoryCache, type Cache } from "@hawk2/myna";
 import { readRating, type Rater, type Rating, type RatingInput } from "./rating.ts";
 
 /** The longest assignment text that is sent. */

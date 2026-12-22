@@ -6,9 +6,9 @@
     "./rating.ts": "./estimates/rating.ts"
   },
   "dependencies": {
-    "@hawk/ai-call": "workspace:*",
-    "@hawk/gateway-kit": "workspace:*",
-    "@hawk/lms-client": "workspace:*",
+    "@hawk2/myna": "workspace:*",
+    "@hawk2/rook": "workspace:*",
+    "@hawk2/osprey": "workspace:*",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1"
   },

@@ -1,4 +1,4 @@
-import { createAiCall, keyedLimiter, memoryCache, type Cache } from "@hawk/ai-call";
+import { createAiCall, keyedLimiter, memoryCache, type Cache } from "@hawk2/myna";
 import {
   calendarDay,
   type Candidate,

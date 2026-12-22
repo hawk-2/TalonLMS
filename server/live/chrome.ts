@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
-import { isBlackbaudCallback, isGoogleBlock } from "@hawk/lms-client";
+import { isBlackbaudCallback, isGoogleBlock } from "@hawk2/osprey";
 
 const CHROME_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

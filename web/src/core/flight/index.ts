@@ -1,4 +1,4 @@
-import { splitTask } from "@hawk/scheduler";
+import { splitTask } from "@hawk2/weaver";
 import type { Clock } from "../clock/index.ts";
 import type { Assignment, Block, Estimate, FixedEvent, Flight } from "../records/index.ts";
 

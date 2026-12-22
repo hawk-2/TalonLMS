@@ -3,7 +3,7 @@
 This package reads LMSpec assignments, announcements, materials, grades and progress through a direct connector or a compatible gateway. It also provides gateway sign-in and refresh helpers.
 
 ```ts
-import { readAdapter, keepCached, type Snapshot } from '@hawk/lms-client';
+import { readAdapter, keepCached, type Snapshot } from '@hawk2/osprey';
 
 // Supply a connector transport that performs a unary LMSpec call.
 const records = await readAdapter(unary, { id: 'provider', name: 'School' }, 'UTC');
@@ -29,3 +29,7 @@ const visible = keepCached(previousSnapshot, next);
 `assignmentCapabilities`, `assignmentOperation` and `progressValues` implement the gateway's assignment operations over injected provider calls. `readCorvusAssignment` performs direct gRPC-Web assignment reads and progress changes using the supplied endpoint, instance, headers and fetch. `CorvusOptions`, `AssignmentDetail` and `registry` are also exported.
 
 Assignment courses are labeled from their sections. There is no separate course list or calendar event reader. The protobuf descriptor in `schema.generated.mjs` is built from the LMSpec protocol files; the generator is not included.
+
+## Development
+
+Run `bun install` and `bun run test` from this repository. The entry point is `src/index.ts`.

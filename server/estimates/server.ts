@@ -7,7 +7,7 @@ import {
   limiter,
   type GatewayHandler,
   type Route,
-} from "@hawk/gateway-kit";
+} from "@hawk2/rook";
 import type { AddressInfo } from "node:net";
 import type { Rater } from "./rating.ts";
 

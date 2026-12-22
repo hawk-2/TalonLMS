@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
-import { createGatewayServer, createHandler, limiter, type Route } from "@hawk/gateway-kit";
+import { createGatewayServer, createHandler, limiter, type Route } from "@hawk2/rook";
 import {
   AccountError,
   finishSignIn,
@@ -10,7 +10,7 @@ import {
   type Account,
   type Blackbaud,
   type Snapshot,
-} from "@hawk/lms-client";
+} from "@hawk2/osprey";
 import { estimateRoute } from "../estimates/server.ts";
 import type { Rater } from "../estimates/rating.ts";
 import { quizRoute } from "../quiz/server.ts";

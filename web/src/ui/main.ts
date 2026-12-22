@@ -1,3 +1,4 @@
+import { talonTheme, talonControls } from "../../vendor/alula/talon.ts";
 import { LitElement, html, nothing } from "lit";
 import { styles } from "./styles.ts";
 import { screenStyles } from "./views/screens.styles.ts";
@@ -117,7 +118,16 @@ const storage = (kind: "localStorage" | "sessionStorage" = "localStorage") => {
 };
 
 export class TalonApp extends LitElement {
-  static styles = [styles, screenStyles, nightStyles, dayStyles, homeworkStyles, connectStyles];
+  static styles = [
+    talonTheme,
+    talonControls,
+    styles,
+    screenStyles,
+    nightStyles,
+    dayStyles,
+    homeworkStyles,
+    connectStyles,
+  ];
   static properties = {
     state: { state: true },
     screen: { state: true },

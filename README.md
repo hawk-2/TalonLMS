@@ -12,6 +12,19 @@ bun run build
 
 Browser tests use Playwright's Chromium; install it with `bunx playwright install chromium`, or set `CHROMIUM_PATH` to an installed Chrome executable.
 
+## Libraries
+
+Talon builds from checked-in snapshots so it can run without sibling repositories. Each package has its own entry point, tests and license. Use the standalone repositories for library changes and update the corresponding snapshot and revision together.
+
+| Library | Responsibility | Source revision |
+| --- | --- | --- |
+| [@hawk2/weaver](packages/weaver/README.md) | Schedule tasks around fixed events and replan | `4309dd1482dd7c5c7ca01be457ab17632d599e55` |
+| [@hawk2/myna](packages/myna/README.md) | Call AI models and validate replies | `165c43f8f7ac98b243f595f67388756705860988` |
+| [@hawk2/osprey](packages/osprey/README.md) | Link school accounts and load homework | `527a6fd39fb31616eaa7a7340da85f94acef339f` |
+| [@hawk2/rook](packages/rook/README.md) | Handle gateway requests, access checks and storage | `7de8356e179dca3cf1e79b74770003c5d0d79bdd` |
+
+The [Alula theme](https://github.com/hawk-2/alula/blob/ea7f236a881e6dda6b174249fb8a07632ef3d4f3/packages/alula/src/talon.ts) supplies day and night colors, typography, responsive spacing and controls. Keep the source in Alula. The web build imports its copy from `web/vendor/alula/talon.ts`. Keep screen-specific layouts in `web/src/ui`.
+
 ## Use it on your own homework
 
 ```bash

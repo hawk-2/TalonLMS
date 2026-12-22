@@ -1,4 +1,4 @@
-import { createGatewayServer, createHandler, limiter, type Route } from "@hawk/gateway-kit";
+import { createGatewayServer, createHandler, limiter, type Route } from "@hawk2/rook";
 import type { AddressInfo } from "node:net";
 import type { GenerateQuestions } from "../../web/src/core/learning/index.ts";
 import { wikipediaSource } from "./wikipedia.ts";

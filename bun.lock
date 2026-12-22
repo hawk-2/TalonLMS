@@ -13,16 +13,12 @@
         "typescript": "^5.9.0",
       },
     },
-    "packages/ai-call": {
-      "name": "@hawk/ai-call",
+    "packages/myna": {
+      "name": "@hawk2/myna",
       "version": "0.1.0",
     },
-    "packages/gateway-kit": {
-      "name": "@hawk/gateway-kit",
-      "version": "0.1.0",
-    },
-    "packages/lms-client": {
-      "name": "@hawk/lms-client",
+    "packages/osprey": {
+      "name": "@hawk2/osprey",
       "version": "0.1.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
@@ -30,8 +26,12 @@
         "@connectrpc/connect-web": "^2.4.1",
       },
     },
-    "packages/scheduler": {
-      "name": "@hawk/scheduler",
+    "packages/rook": {
+      "name": "@hawk2/rook",
+      "version": "0.1.0",
+    },
+    "packages/weaver": {
+      "name": "@hawk2/weaver",
       "version": "0.1.0",
     },
     "server": {
@@ -39,16 +39,16 @@
       "dependencies": {
         "@grpc/grpc-js": "^1.14.7",
         "@grpc/proto-loader": "^0.8.1",
-        "@hawk/ai-call": "workspace:*",
-        "@hawk/gateway-kit": "workspace:*",
-        "@hawk/lms-client": "workspace:*",
+        "@hawk2/myna": "workspace:*",
+        "@hawk2/osprey": "workspace:*",
+        "@hawk2/rook": "workspace:*",
       },
     },
     "web": {
       "name": "@talon/web",
       "dependencies": {
-        "@hawk/lms-client": "workspace:*",
-        "@hawk/scheduler": "workspace:*",
+        "@hawk2/osprey": "workspace:*",
+        "@hawk2/weaver": "workspace:*",
         "@mercuryworkshop/epoxy-transport": "3.0.2",
         "@mercuryworkshop/scramjet": "2.1.0",
         "@mercuryworkshop/scramjet-controller": "0.1.0",
@@ -125,13 +125,13 @@
 
     "@grpc/proto-loader": ["@grpc/proto-loader@0.8.1", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.5.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg=="],
 
-    "@hawk/ai-call": ["@hawk/ai-call@workspace:packages/ai-call"],
+    "@hawk2/myna": ["@hawk2/myna@workspace:packages/myna"],
 
-    "@hawk/gateway-kit": ["@hawk/gateway-kit@workspace:packages/gateway-kit"],
+    "@hawk2/osprey": ["@hawk2/osprey@workspace:packages/osprey"],
 
-    "@hawk/lms-client": ["@hawk/lms-client@workspace:packages/lms-client"],
+    "@hawk2/rook": ["@hawk2/rook@workspace:packages/rook"],
 
-    "@hawk/scheduler": ["@hawk/scheduler@workspace:packages/scheduler"],
+    "@hawk2/weaver": ["@hawk2/weaver@workspace:packages/weaver"],
 
     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
 

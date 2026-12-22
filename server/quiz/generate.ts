@@ -1,4 +1,4 @@
-import { createAiCall, keyedLimiter } from "@hawk/ai-call";
+import { createAiCall, keyedLimiter } from "@hawk2/myna";
 import {
   assignmentQuestions,
   assignmentTasks,

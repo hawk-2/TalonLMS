@@ -1,4 +1,4 @@
-# @hawk/gateway-kit
+# @hawk2/rook
 
 Plumbing for a small Node HTTP gateway: a JSON request handler with bearer auth, CORS, rate
 limiting and body limits, an HTTP/1 plus HTTP/2 server, an LMSpec authorization header, a gRPC
@@ -13,7 +13,7 @@ import {
   createStudentStore, studentKey,
   allowedRequest, createHandler, headerSession, limiter, teamAuthorized,
   createGatewayServer, LMSPEC_PATH, createGrpcProxy,
-} from '@hawk/gateway-kit';
+} from '@hawk2/rook';
 ```
 
 - `createHandler({ routes, teamToken?, webOrigins, healthCheck?, sessionHeader?, log?, now? })`
@@ -95,3 +95,7 @@ header are parameters.
 - An unknown method or path is answered `404` before the token is checked.
 - The proxy does not relay the upstream's `grpc-message`.
 - A preflight is answered in local mode too.
+
+## Development
+
+Run `bun install` and `bun run test` from this repository. The entry point is `src/index.ts`.
