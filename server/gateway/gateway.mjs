@@ -40,7 +40,7 @@ const TIMEZONE = process.env.TALON_TIMEZONE ?? 'America/New_York';
 // Must equal the school Corvus is configured for; the app never chooses it.
 const BLACKBAUD_INSTANCE = process.env.CORVUS_INSTANCE_ID ?? 'hunterschools';
 const SIGNIN_URL = `http://${process.env.CORVUS_SIGNIN_ADDRESS ?? '127.0.0.1:50061'}`;
-// Corvus reads Blackbaud one class at a time, so a full schedule can take a while.
+// Corvus reads Blackbaud a few classes at a time, so a full schedule can take a while.
 // One budget covers a whole refresh of a source; the app waits a little longer.
 const SOURCE_TIMEOUT_MS = 100_000;
 const sql = HOSTED && process.env.DATABASE_URL
@@ -150,19 +150,15 @@ async function fetchSource(source, context) {
   const list = (client, method, field, filter) => listAll(client, method, field, auth, filter);
 
   try {
-    const [sections, capabilities] = await Promise.all([
-      list(academic, 'ListSections', 'sections'),
-      source.id === 'corvus' && HOSTED
-        ? assignmentCapabilities((method, request) => call(provider, method, request, auth))
-        : undefined,
-    ]);
+    // Everything starts at once. Only a provider that lists by section has to wait for the sections.
+    const sectionList = list(academic, 'ListSections', 'sections');
     // Some providers only list a kind of record one section at a time.
     const bySection = async (client, method, field) => {
       try {
         return await list(client, method, field);
       } catch (error) {
         if (error.code !== grpc.status.INVALID_ARGUMENT) throw error;
-        const each = sections.map((s) => list(client, method, field, { section: s.metadata.ref }));
+        const each = (await sectionList).map((s) => list(client, method, field, { section: s.metadata.ref }));
         return (await Promise.all(each)).flat();
       }
     };
@@ -170,7 +166,11 @@ async function fetchSource(source, context) {
     // open is not a reason to lose the rest, so a refusal counts as an empty list.
     const extra = (client, method, field) =>
       optional(() => bySection(client, method, field), [grpc.status.PERMISSION_DENIED]);
-    const [assignments, studentAssignments, submissions, news, topics, materials, grades, me] = await Promise.all([
+    const [sections, capabilities, assignments, studentAssignments, submissions, news, topics, materials, grades, me] = await Promise.all([
+      sectionList,
+      source.id === 'corvus' && HOSTED
+        ? assignmentCapabilities((method, request) => call(provider, method, request, auth))
+        : undefined,
       list(classroom, 'ListAssignments', 'assignments'),
       list(classroom, 'ListStudentAssignments', 'student_assignments'),
       optional(() => list(classroom, 'ListSubmissions', 'submissions')),
