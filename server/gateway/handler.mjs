@@ -72,9 +72,11 @@ async function readBody(request, limit) {
 }
 
 const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
+// The bytes of one file a teacher attached. Nothing here opens or keeps it.
+const FILE_ROUTE = '/api/blackbaud/file';
 // Tells another Talon server which student a session belongs to.
 const STUDENT_ID_ROUTE = '/api/student-id';
-const KNOWN_ROUTES = new Set(['/healthz', '/readyz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE, STUDENT_ID_ROUTE]);
+const KNOWN_ROUTES = new Set(['/healthz', '/readyz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, FILE_ROUTE, STUDENT_ROUTE, STUDENT_ID_ROUTE]);
 /** The focus routes (docs/focus-api.md), each with the methods it takes. */
 export const FOCUS_ROUTES = new Map([
   ['/v1/focus/profile', ['PUT']],
@@ -116,6 +118,7 @@ export function createHandler({
   snapshot,
   signIn,
   assignment,
+  file,
   ai,
   focus,
   studentStore,
@@ -137,7 +140,7 @@ export function createHandler({
     const webSnapshot = request.url === '/api/snapshot';
     const webSignIn = Boolean(signInStep('POST', request.url));
     const webChat = request.url === '/api/ai/chat';
-    const webAssignment = request.url === ASSIGNMENT_ROUTE;
+    const webAssignment = request.url === ASSIGNMENT_ROUTE || request.url === FILE_ROUTE;
     const webStudentData = request.url === STUDENT_ROUTE;
     // The browser extension reads the current session from one of these origins.
     const webFocus = focusRoute(request.url);
@@ -283,6 +286,35 @@ export function createHandler({
         return send(result.status, result.body);
       } catch {
         return send(502, { error: 'The assignment service is unavailable.' });
+      }
+    }
+
+    if (request.method === 'POST' && request.url === FILE_ROUTE && file) {
+      const session = hosted ? blackbaudSession(request.headers) : undefined;
+      if (hosted && !session) return send(401, { error: 'Sign in to Blackbaud first.' });
+      const body = await readBody(request, 1024);
+      if (body === undefined) return send(413, { error: 'too large' });
+      let id;
+      try {
+        id = JSON.parse(body)?.id;
+      } catch {
+        // Refused below.
+      }
+      if (typeof id !== 'string' || !/^[\w.:-]{1,100}$/.test(id)) return send(400, { error: 'Invalid file.' });
+      try {
+        const result = await file(id, session);
+        if (!result.bytes) return send(result.status, result.body);
+        response.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+          ...webCors,
+          ...(!hosted && origin ? { 'access-control-allow-origin': origin, vary: 'origin' } : {}),
+        });
+        return response.end(result.bytes);
+      } catch {
+        return send(502, { error: 'The file service is unavailable.' });
       }
     }
 

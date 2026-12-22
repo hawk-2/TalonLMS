@@ -338,3 +338,34 @@ test('a session is matched to its student, and a lapsed one is refused', async (
     await server.close();
   }
 });
+
+test('hosted: one attached file is passed on as plain bytes, only with a session and a real id', async () => {
+  const asked = [];
+  const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 255]);
+  const server = await serve({
+    teamToken: TOKEN,
+    file: async (...input) => {
+      asked.push(input);
+      return input[0] === '501:9' ? { status: 404, body: { error: 'gone' } } : { status: 200, bytes };
+    },
+  });
+  const ask = (body, session = 'student-session') =>
+    fetch(`${server.base}/api/blackbaud/file`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, ...(session ? { 'x-talon-blackbaud-session': session } : {}) },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+  try {
+    const good = await ask({ id: '501:1' });
+    assert.equal(good.status, 200);
+    assert.equal(good.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(good.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await good.arrayBuffer()), bytes);
+    assert.equal((await ask({ id: '501:9' })).status, 404);
+    assert.equal((await ask({ id: '501:1' }, '')).status, 401);
+    for (const bad of ['{', 'null', { id: 'https://example.com/a.pdf' }, { id: 5 }]) assert.equal((await ask(bad)).status, 400);
+    assert.deepEqual(asked, [['501:1', 'student-session'], ['501:9', 'student-session']]);
+  } finally {
+    await server.close();
+  }
+});

@@ -84,6 +84,7 @@ const definition = protoLoader.loadSync(
     'lmspec/academic/v1/service.proto',
     'lmspec/assessment/v1/service.proto',
     'lmspec/classroom/v1/service.proto',
+    'lmspec/files/v1/service.proto',
     'lmspec/provider/v1/service.proto',
   ],
   { includeDirs: [root], keepCase: true, longs: String, enums: String, defaults: false, oneofs: true },
@@ -275,6 +276,34 @@ async function blackbaudAssignment(input, session) {
   }
 }
 
+/** Hands on one attached file. Corvus stops at 12 MB. */
+async function blackbaudFile(id, session) {
+  const source = SOURCES[0];
+  const files = new lmspec.files.v1.FileService(source.address, grpc.credentials.createInsecure());
+  try {
+    const metadata = new grpc.Metadata();
+    metadata.set('authorization', source.authorization({ blackbaudSession: session }));
+    const ref = { provider_id: 'blackbaud', instance_id: BLACKBAUD_INSTANCE, kind: 'RESOURCE_KIND_FILE', resource_id: id };
+    const chunks = [];
+    for await (const message of files.DownloadFile({ ref }, metadata, { deadline: Date.now() + 60_000 })) {
+      if (message.chunk) chunks.push(message.chunk.data);
+    }
+    return { status: 200, bytes: Buffer.concat(chunks) };
+  } catch (error) {
+    if ([grpc.status.UNAUTHENTICATED, grpc.status.PERMISSION_DENIED].includes(error.code)) {
+      return { status: 403, body: { error: 'Blackbaud denied access to this file.' } };
+    }
+    if (error.code === grpc.status.NOT_FOUND) return { status: 404, body: { error: 'Blackbaud could not find this file.' } };
+    // Only the code is logged. A file that can't be passed on is told apart from an outage.
+    console.warn(`corvus: file failed (${grpc.status[error.code] ?? 'error'})`);
+    return error.code === grpc.status.DATA_LOSS || error.code === grpc.status.INVALID_ARGUMENT
+      ? { status: 422, body: { error: 'This file cannot be read.' } }
+      : { status: 502, body: { error: 'Blackbaud did not send the file.' } };
+  } finally {
+    files.close();
+  }
+}
+
 /** Passes a sign-in step to the Corvus sign-in service. Only its status and JSON come back. */
 async function signIn(step, body) {
   const upstream = await fetch(`${SIGNIN_URL}/signin/${step}`, {
@@ -311,7 +340,7 @@ const focus = createFocus({
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
 const ready = readiness([SOURCES[0].address, new URL(SIGNIN_URL).host]);
-const handle = createHandler({ ready, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, studentStore, currentStudent, log });
+const handle = createHandler({ ready, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, file: blackbaudFile, ai, focus, studentStore, currentStudent, log });
 const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
 // Lets everyone in without a team code. Each student's own sign-in is still checked.
 const OPEN = process.env.TALON_OPEN_ACCESS === 'true';
