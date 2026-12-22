@@ -317,3 +317,24 @@ test('readiness checks both listeners, shares probes and recovers independently 
     await close();
   }
 });
+
+test('a session is matched to its student, and a lapsed one is refused', async () => {
+  const server = await serve({
+    teamToken: TOKEN,
+    currentStudent: async (session) => {
+      if (session === 'broken-session') throw new Error('down');
+      return session === 'alice-session' ? 'alice' : undefined;
+    },
+  });
+  const ask = (session) => fetch(`${server.base}/api/student-id`, {
+    headers: { authorization: `Bearer ${TOKEN}`, ...(session ? { 'x-talon-blackbaud-session': session } : {}) },
+  });
+  try {
+    assert.deepEqual(await (await ask('alice-session')).json(), { student: 'alice' });
+    assert.equal((await ask('lapsed-session')).status, 401);
+    assert.equal((await ask()).status, 401);
+    assert.equal((await ask('broken-session')).status, 503);
+  } finally {
+    await server.close();
+  }
+});

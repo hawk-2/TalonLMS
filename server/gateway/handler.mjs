@@ -72,7 +72,9 @@ async function readBody(request, limit) {
 }
 
 const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
-const KNOWN_ROUTES = new Set(['/healthz', '/readyz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE]);
+// Tells another Talon server which student a session belongs to.
+const STUDENT_ID_ROUTE = '/api/student-id';
+const KNOWN_ROUTES = new Set(['/healthz', '/readyz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE, STUDENT_ID_ROUTE]);
 /** The focus routes (docs/focus-api.md), each with the methods it takes. */
 export const FOCUS_ROUTES = new Map([
   ['/v1/focus/profile', ['PUT']],
@@ -183,6 +185,18 @@ export function createHandler({
     } else if (!allowedRequest({ host, origin })) {
       response.writeHead(403).end();
       return undefined;
+    }
+
+    if (request.method === 'GET' && request.url === STUDENT_ID_ROUTE) {
+      if (!hosted || !currentStudent) return send(404, { error: 'not found' });
+      const session = blackbaudSession(request.headers);
+      if (!session) return send(401, { error: 'Sign in to Blackbaud first.' });
+      try {
+        const student = await currentStudent(session);
+        return student ? send(200, { student }) : send(401, { error: 'Sign in to Blackbaud again.' });
+      } catch {
+        return send(503, { error: 'The school service is unavailable.' });
+      }
     }
 
     if (webStudentData && ['GET', 'PUT'].includes(request.method)) {
