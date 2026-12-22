@@ -21,6 +21,21 @@ let signIn: AccountStatus["signIn"] = { state: "idle" };
 let cancel: (() => void) | undefined;
 let attemptNumber = 0;
 let available: boolean | undefined;
+/** Whether the site's model service answered, and when it was last asked. */
+let ai = false;
+let aiAsked = 0;
+
+/** The site sends /ai/ to its model service. A copy put online without one answers with a page, which reads as no. */
+async function checkAi() {
+  if (ai || Date.now() - aiAsked < 60_000) return;
+  aiAsked = Date.now();
+  try {
+    const reply = await fetch("/ai/healthz", { signal: AbortSignal.timeout(6000) });
+    ai = reply.ok && ((await reply.json()) as { ok?: unknown }).ok === true;
+  } catch {
+    ai = false;
+  }
+}
 
 // Some cross-site frames cannot access browser storage. Keep their session
 // only for the lifetime of this document.
@@ -76,13 +91,15 @@ export async function status(): Promise<HelperStatus | null> {
       return null;
     }
   }
-  return available ? current() : null;
+  if (!available) return null;
+  await checkAi();
+  return current();
 }
 
 const current = (): HelperStatus => ({
   helper: true,
   hosted: true,
-  ai: false,
+  ai,
   accounts: [
     { id: "blackbaud", name: "Blackbaud", ready: true, linked: Boolean(saved()), signIn },
     {

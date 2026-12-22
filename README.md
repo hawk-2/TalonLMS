@@ -40,7 +40,7 @@ Settings come from the environment, and all of them are optional:
 - `TALON_GATEWAY` connects Blackbaud. `TALON_TEAM_CODE` is only for a school service that asks for one.
 - `MERLIN_BIN` is the folder with the built `merlin` and `merlin-login`, which read Google Classroom.
 - `GOOGLE_CLIENT_FILE` is the desktop app file from Google Cloud that `merlin-login` signs in with. It's `~/.merlin/client.json` if you don't set it.
-- `MODEL_KEY` turns on quizzes, rated estimates and test dates read by a model. Without it, estimates use fixed numbers and there's no quiz.
+- `MODEL_KEY` turns on quizzes, rated estimates and test dates read by a model. If the local helper has no key, set `TALON_AI` to a trusted model service URL. With neither setting, estimates use fixed numbers and there's no quiz.
 
 For Blackbaud, Talon opens the school's own sign-in page in a separate Chrome window and waits for the address it ends on. For Google, it opens Google's page in your browser. It doesn't read either page or your password. Both logins are saved in `~/.talon`, readable by your user only, and never reach the web page. **Sign out** in Settings deletes that account's login; delete `~/.talon/chrome` to clear the Blackbaud window's own cookies too. Plans stay in the browser you made them in.
 
@@ -64,6 +64,12 @@ It needs three things:
 The student only needs their school account. The school login is kept in that browser until they sign out in Settings. Google Classroom can't be linked from a website yet.
 
 Scramjet, its controller and Epoxy are licensed under AGPL-3.0. Their source is at the links above.
+
+## Hosted model service
+
+The web app checks `/ai/healthz` before enabling model features. Vercel forwards that check to `/healthz` on the Fly service and forwards `/estimate`, `/quiz` and `/test-dates` unchanged. These endpoints share a daily request limit. A rough estimate can be retried when the service becomes available. A student’s own adjustment takes precedence.
+
+Keep `MODEL_KEY` in the service secrets and list trusted web origins in `AI_ORIGINS`. Build from the repository root with `bun build server/ai/main.ts --target=bun --outfile server/ai/dist/main.js`. The Docker build context is `server/ai/`.
 
 ## Embed the hosted app
 

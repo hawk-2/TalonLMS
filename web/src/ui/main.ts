@@ -12,7 +12,13 @@ import { openScene, sceneFromLink, type Scene } from "../sample/index.ts";
 import { sampleAnnouncements } from "../sample/announcements.ts";
 import { sampleEvening } from "../sample/evening.ts";
 import { makeReport, type Report } from "../core/report/index.ts";
-import { httpRater, prepareTalon, estimateView, recordFinal } from "../core/estimates/index.ts";
+import {
+  httpRater,
+  prepareTalon,
+  estimateView,
+  needsRating,
+  recordFinal,
+} from "../core/estimates/index.ts";
 import {
   EXTERNAL,
   announcementSources,
@@ -872,7 +878,7 @@ export class TalonApp extends LitElement {
     const rater =
       this.live && this.helper?.ai ? httpRater(fetch.bind(globalThis), "/estimate") : undefined;
     const waiting = this.work.filter(
-      (a) => !estimateView(this.state, a.id).talon && !this.rating.has(a.id),
+      (a) => needsRating(this.state, a.id, Boolean(rater)) && !this.rating.has(a.id),
     );
     for (const a of waiting) this.rating.add(a.id);
     const rateNext = async () => {

@@ -3,6 +3,10 @@
   "buildCommand": "bun run build",
   "outputDirectory": "web/dist",
   "rewrites": [
+    { "source": "/ai/healthz", "destination": "https://talon-ai.fly.dev/healthz" },
+    { "source": "/estimate", "destination": "https://talon-ai.fly.dev/estimate" },
+    { "source": "/quiz", "destination": "https://talon-ai.fly.dev/quiz" },
+    { "source": "/test-dates", "destination": "https://talon-ai.fly.dev/test-dates" },
     { "source": "/api/:path*", "destination": "https://talon-hawk2.fly.dev/api/:path*" }
   ],
   "headers": [

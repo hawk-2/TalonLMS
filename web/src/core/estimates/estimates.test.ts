@@ -11,6 +11,7 @@ import {
   kindOf,
   median,
   prepareTalon,
+  needsRating,
   rangeOf,
   readRating,
   recordFinal,
@@ -118,6 +119,46 @@ describe("Talon's number", () => {
     const first = await prepareTalon(base, assignment(), rater, () => now);
     await prepareTalon(first, assignment(), rater, () => now);
     expect(calls).toBe(1);
+  });
+  test("a rough number is asked about again once a model answers", async () => {
+    const rough = await prepareTalon(
+      base,
+      assignment(),
+      async () => null,
+      () => now,
+    );
+    expect(estimateView(rough, "a1").talon?.rough).toBe(true);
+    // Still no model: nothing to ask, and the rough number stays.
+    expect(await prepareTalon(rough, assignment(), undefined, () => now)).toBe(rough);
+    // A model that fails again keeps the stored number as it was.
+    expect(
+      await prepareTalon(
+        rough,
+        assignment(),
+        async () => null,
+        () => now,
+      ),
+    ).toBe(rough);
+    const rated = await prepareTalon(
+      rough,
+      assignment(),
+      async () => rating(),
+      () => now,
+    );
+    expect(estimateView(rated, "a1").talon).toMatchObject({ rough: false, complexity: 5 });
+  });
+  test("a rough number the student already changed is left alone", async () => {
+    const rough = await prepareTalon(base, assignment(), undefined, () => now);
+    const changed = recordFinal(rough, "a1", 50, now);
+    let calls = 0;
+    await prepareTalon(
+      changed,
+      assignment(),
+      async () => (calls++, rating()),
+      () => now,
+    );
+    expect(calls).toBe(0);
+    expect(needsRating(changed, "a1", true)).toBe(false);
   });
   test("a rating that arrives late is still stored once, with the time it arrived", async () => {
     const clock = new SettableClock(now);
