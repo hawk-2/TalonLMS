@@ -72,7 +72,7 @@ async function readBody(request, limit) {
 }
 
 const ASSIGNMENT_ROUTE = '/api/blackbaud/assignment';
-const KNOWN_ROUTES = new Set(['/healthz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE]);
+const KNOWN_ROUTES = new Set(['/healthz', '/readyz', '/api/snapshot', '/api/ai/chat', ASSIGNMENT_ROUTE, STUDENT_ROUTE]);
 /** The focus routes (docs/focus-api.md), each with the methods it takes. */
 export const FOCUS_ROUTES = new Map([
   ['/v1/focus/profile', ['PUT']],
@@ -110,6 +110,7 @@ export function routeName(url) {
 export function createHandler({
   teamToken,
   webOrigins = [],
+  ready,
   snapshot,
   signIn,
   assignment,
@@ -157,6 +158,10 @@ export function createHandler({
     };
 
     if (request.method === 'GET' && request.url === '/healthz') return send(200, { ok: true });
+    if (ready && request.method === 'GET' && request.url === '/readyz') {
+      const ok = await ready();
+      return send(ok ? 200 : 503, { ok });
+    }
 
     if (webRoute && request.method === 'OPTIONS') {
       if (!webOrigins.includes(origin)) return send(403, { error: 'origin not allowed' });

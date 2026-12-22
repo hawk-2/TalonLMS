@@ -292,3 +292,28 @@ test('local cloud backups use the Blackbaud identity rather than a supplied stud
     await server.close();
   }
 });
+
+test('readiness checks both listeners, shares probes and recovers independently of liveness', async () => {
+  const { readiness } = await import('./readiness.mjs');
+  let now = 0;
+  let calls = 0;
+  const ready = readiness(['corvus', 'signin'], async name => {
+    calls++;
+    return name === 'corvus' || now >= 2000;
+  }, () => now);
+  const { base, close } = await serve({ teamToken: TOKEN, ready });
+  try {
+    assert.equal((await fetch(base + '/healthz')).status, 200);
+    assert.equal(calls, 0);
+    for (const reply of await Promise.all([fetch(base + '/readyz'), fetch(base + '/readyz')])) {
+      assert.equal(reply.status, 503);
+      assert.deepEqual(await reply.json(), { ok: false });
+    }
+    assert.equal(calls, 2);
+    now = 2000;
+    assert.equal((await fetch(base + '/readyz')).status, 200);
+    assert.equal(calls, 4);
+  } finally {
+    await close();
+  }
+});

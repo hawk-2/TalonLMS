@@ -1,8 +1,10 @@
 **
 !package.json
 !bun.lock
-!mobile/
-!mobile/package.json
+!web/
+!web/package.json
+!packages/
+!packages/**
 !server/
 !server/package.json
 !server/gateway/

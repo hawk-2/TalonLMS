@@ -6,8 +6,7 @@ primary_region = 'iad'
   TALON_GATEWAY_HTTP2 = 'true'
   # No team code needed. Each student's own school sign-in is still checked.
   TALON_OPEN_ACCESS = 'true'
-  # The packaged desktop app on macOS and Linux, and the local mobile web dev server.
-  TALON_GATEWAY_WEB_ORIGINS = 'tauri://localhost,http://localhost:5173,http://127.0.0.1:5173'
+  TALON_GATEWAY_WEB_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173'
   # The volume keeps the topic cache and seeds Postgres from legacy focus data.
   TALON_FOCUS_DATA = '/data/talon/focus-data.json'
 
@@ -29,7 +28,7 @@ primary_region = 'iad'
     grace_period = '30s'
     interval = '30s'
     method = 'GET'
-    path = '/healthz'
+    path = "/readyz"
     timeout = '5s'
 
 [[vm]]

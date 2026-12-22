@@ -1,8 +1,0 @@
-[submodule "external/alula"]
-	path = external/alula
-	url = https://github.com/hawk-2/alula.git
-	branch = main
-[submodule "external/LMSpec"]
-	path = external/LMSpec
-	url = https://github.com/hawk-2/LMSpec.git
-	branch = main

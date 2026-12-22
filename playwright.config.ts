@@ -3,13 +3,15 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./web/tests",
   use: {
-    baseURL: "http://localhost:5187",
-    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+    baseURL: "http://127.0.0.1:4173",
+    browserName: "chromium",
+    launchOptions: process.env.CHROMIUM_PATH
+      ? { executablePath: process.env.CHROMIUM_PATH }
+      : {},
   },
   webServer: {
-    env: { TALON_WEB_PORT: "5187", VITE_MERLIN_WEB_URL: "http://localhost:5187/fixture" },
-    command: "bun run dev",
-    url: "http://localhost:5187",
-    reuseExistingServer: !process.env.CI,
+    command: "bun run --cwd web preview --host 127.0.0.1 --port 4173 --strictPort",
+    url: "http://127.0.0.1:4173",
+    reuseExistingServer: false,
   },
 });

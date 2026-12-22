@@ -1,8 +1,12 @@
 node_modules/
 dist/
-target/
-/desktop/src-tauri/gen/
+playwright-report/
 test-results/
+.reference/
+briefs/
+.env*
+recordings/
 
-/bazel-*
-/playwright-report/
+server/deploy/corvus-src/
+server/deploy/.corvus-src.*/
+.vercel/

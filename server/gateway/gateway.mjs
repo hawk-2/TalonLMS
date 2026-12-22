@@ -1,3 +1,4 @@
+import { readiness } from './readiness.mjs';
 // Turns LMSpec gRPC from Corvus and Merlin into one JSON snapshot the app can fetch.
 // It only reads and keeps the adapters' credentials out of the app.
 //
@@ -309,7 +310,8 @@ const focus = createFocus({
 // One line per request: method, a fixed route name, status and time. No address, header, body or user.
 const log = ({ method, route, status, ms }) => console.log(`req ${method} ${route} ${status} ${ms}ms`);
 
-const handle = createHandler({ teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, studentStore, currentStudent, log });
+const ready = readiness([SOURCES[0].address, new URL(SIGNIN_URL).host]);
+const handle = createHandler({ ready, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS, snapshot, signIn, assignment: blackbaudAssignment, ai, focus, studentStore, currentStudent, log });
 const proxy = HOSTED ? createGrpcProxy({ address: SOURCES[0].address, instance: BLACKBAUD_INSTANCE, teamToken: TEAM_TOKEN, webOrigins: WEB_ORIGINS }) : undefined;
 // Lets everyone in without a team code. Each student's own sign-in is still checked.
 const OPEN = process.env.TALON_OPEN_ACCESS === 'true';

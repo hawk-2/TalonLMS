@@ -1,8 +1,14 @@
 {
-  "name": "talon-server",
+  "name": "@talon/estimate-server",
   "private": true,
   "type": "module",
+  "exports": {
+    "./rating.ts": "./estimates/rating.ts"
+  },
   "dependencies": {
+    "@hawk/ai-call": "workspace:*",
+    "@hawk/gateway-kit": "workspace:*",
+    "@hawk/lms-client": "workspace:*",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1"
   },

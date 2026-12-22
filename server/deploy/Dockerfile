@@ -2,9 +2,10 @@
 FROM oven/bun:1.4.5 AS dependencies
 WORKDIR /app
 COPY package.json bun.lock ./
-COPY mobile/package.json mobile/
 COPY server/package.json server/
-RUN bun install --frozen-lockfile --production --filter talon-server
+COPY web/package.json web/
+COPY packages/ packages/
+RUN bun install --frozen-lockfile --production --filter @talon/estimate-server
 
 FROM rust:1-bookworm AS corvus
 ARG BUF_VERSION=1.76.0

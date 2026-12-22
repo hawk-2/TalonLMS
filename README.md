@@ -1,78 +1,63 @@
-# TalonLMS
+# Talon
 
-The current app lives in [production](production/README.md). Run `cd production`, `bun install --frozen-lockfile`, then `bun run dev`. Build from that directory and publish `web/dist` at the site root. The UI, server, extension and four packages came from `hawk-2/talonLMS-prod@536dcf1`. The packages match `hawk-2/talon-libs@da8685f`. Make future changes here.
-
-## Setup for the existing desktop, mobile and legacy web clients
-
-Install Bun 1.4.5 and Bazelisk. Bazelisk reads the Bazel version from `.bazelversion`. Install Node 24 for the Expo, Vite and Playwright CLIs. From the repository root:
+Talon helps students plan homework and review what they learn.
 
 ```sh
-git submodule update --init
-bun install --frozen-lockfile
-bazelisk build //:web
-bazelisk test //:mobile_test //:server_test
-bun run playwright install chromium
-bazelisk test //:browser_test
+bun install
+bun run dev
+bun run test
+bun run typecheck
+bun run build
 ```
 
-The Bazel web build writes to `bazel-bin/web/dist`. The targets use the host tools and can download locked dependencies. On a machine with Rust and the Tauri system dependencies, run `bazelisk test //:desktop_test` to check the desktop shell and Rust crates.
+Browser tests use Playwright's Chromium; install it with `bunx playwright install chromium`, or set `CHROMIUM_PATH` to an installed Chrome executable.
 
-## Web
+## Use it on your own homework
 
-Initialize the [Alula](https://github.com/hawk-2/alula) and [LMSpec](https://github.com/hawk-2/LMSpec) submodules with `git submodule update --init` before building. Web and desktop import the upstream Lit components and typed tokens directly. Buf builds the shared wire descriptors from LMSpec’s Academic and Classroom services using its own dependency lockfile. To advance both pins to upstream main, run `git submodule update --remote external/alula external/LMSpec`, test, and commit the updated gitlinks.
+```bash
+bun run build && bun server/live/main.ts
+```
 
-From the repository root, run `bun run dev`. Open http://localhost:5173.
+This serves the app at `http://127.0.0.1:4190/`, on this computer only. It opens by asking you to link Blackbaud or Google Classroom. You can also add homework by hand, or turn on mock data to look around as a made-up student. Mock data only lasts for the tab you turned it on in. Once a school is linked, mock data is only available after you sign out in Settings. Mock data and your own plans are saved separately.
 
-After sign-in, the web app plans around your live Blackbaud records. Tonight shows your plan for tonight with time estimates, the focus timer, and last night's report. Classroom includes assignments and announcements. Plan shows your current week and suggested study blocks. Leaderboard ranks tonight's focus sessions. Talon has no chat.
+A copy of the app hosted as plain files offers mock data and adding homework by hand. It can link Blackbaud too, with the setup under [Put it on a website](#put-it-on-a-website).
 
-Run `bun run build` to check TypeScript and write to `web/dist` for local Tauri builds.
+Settings come from the environment, and all of them are optional:
 
-In the **Blackbaud** card on the right in **Settings**, enter your school username or email and Talon team code. Open Blackbaud in a new tab, sign in, then copy the full Blackbaud callback URL from the address bar and paste it into Talon. Talon opens Home as soon as sign-in is confirmed and refreshes classes in the background. Talon saves the sign-in in this browser so it can restore your session after reload. Sign out to clear it and remove the current class records and study blocks.
+- `TALON_GATEWAY` connects Blackbaud. `TALON_TEAM_CODE` is only for a school service that asks for one.
+- `MERLIN_BIN` is the folder with the built `merlin` and `merlin-login`, which read Google Classroom.
+- `GOOGLE_CLIENT_FILE` is the desktop app file from Google Cloud that `merlin-login` signs in with. It's `~/.merlin/client.json` if you don't set it.
+- `MODEL_KEY` turns on quizzes, rated estimates and test dates read by a model. Without it, estimates use fixed numbers and there's no quiz.
 
-The web client defaults to the Talon gateway at `https://talon-hawk2.fly.dev`. Vite proxies gateway calls during development. Set `VITE_TALON_GATEWAY` to use another trusted gateway. For a production web build on a separate origin, [configure that origin on the gateway](server/README.md#hosted-corvus-gateway-on-flyio).
+For Blackbaud, Talon opens the school's own sign-in page in a separate Chrome window and waits for the address it ends on. For Google, it opens Google's page in your browser. It doesn't read either page or your password. Both logins are saved in `~/.talon`, readable by your user only, and never reach the web page. **Sign out** in Settings deletes that account's login; delete `~/.talon/chrome` to clear the Blackbaud window's own cookies too. Plans stay in the browser you made them in.
 
-Run `tools/deploy-web.sh` to build the web app and deploy it to https://talon-mock.vercel.app. It needs a Vercel login with access to the project. The site forwards gateway calls through its own address ([web/vercel.json](web/vercel.json)), so it doesn't need a gateway origin entry. Set `TALON_VERCEL_PROJECT` and `TALON_VERCEL_SCOPE` to deploy somewhere else.
+## Install it
 
-## Mobile
+On a computer, open Talon in Chrome and press the install icon in the address bar. On an iPhone, open it in Safari and choose Share, then Add to Home Screen. Link your school inside the installed app, because an iPhone keeps its data separate from Safari's. Talon needs a connection to open.
 
-[Expo app, direct gRPC and gRPC-Web](mobile/README.md) — run the mobile commands from `mobile/`.
 
-## Desktop
+## Put it on a website
 
-Install the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) and run `bun run desktop` from the root. The shell runs the same live workspace and Blackbaud sign-in as the web browser. The development shell uses Vite’s Fly proxy. A packaged build connects directly to Fly and needs its webview origin in the gateway allowlist. `server/deploy/fly.toml` allows `tauri://localhost`, which macOS and Linux builds use. Windows builds use `http://tauri.localhost`, which isn't allowed yet. Blackbaud sign-in opens in the system browser, and you paste the callback URL back into Talon.
+Deploy this repository from its root. [vercel.json](vercel.json) builds `web/dist` and forwards `/api/` to the [Fly gateway](server/README.md). Set `TALON_RELAY=wss://talon-wisp.fly.dev/` in the production project for hosted login. The site origin must appear in `RELAY_ORIGINS` on the relay.
 
-To build a macOS app, run `(cd desktop && ../node_modules/.bin/tauri build --bundles app)`. It's written to `desktop/src-tauri/target/release/bundle/macos`. The app isn't signed or notarized.
+A website can't open a separate Chrome window, so Blackbaud's sign-in page opens in a new tab on Talon's own address. [Scramjet](https://github.com/MercuryWorkshop/scramjet) loads the page there, and [Epoxy](https://github.com/MercuryWorkshop/epoxy-tls) encrypts its traffic inside the browser and checks Blackbaud's certificate. A relay in `server/relay` passes the encrypted bytes along using the Wisp protocol, so it can see which servers the browser talks to but can't read the password. A relay that swaps in its own certificate is refused before anything is sent. The page runs on Talon's address, so you still have to trust the site that hosts it.
 
-Calamus tracks `main`. To refresh both desktop lockfiles, run `cargo update -p calamus --manifest-path desktop/crates/talon-store/Cargo.toml` and `cargo update -p calamus --manifest-path desktop/src-tauri/Cargo.toml` from the repository root.
+It needs three things:
 
-Run `cargo test --manifest-path desktop/crates/talon-store/Cargo.toml` to check persistence independently.
+1. The relay. `server/relay/fly.toml` runs it on Fly. `RELAY_ORIGINS` lists the sites that may use it, and it can reach any public server but no private network.
+2. A build that knows the relay's address: `TALON_RELAY=wss://your-relay.example/ bun run build`.
+3. A host that forwards `/api/` to the school service, so the browser only talks to one site.
 
-## Direct adapter connections
+The student only needs their school account. The school login is kept in that browser until they sign out in Settings. Google Classroom can't be linked from a website yet.
 
-Open **Settings → Connected classes** to read Google Classroom assignments and announcements from a direct adapter. Blackbaud uses the Fly gateway.
+Scramjet, its controller and Epoxy are licensed under AGPL-3.0. Their source is at the links above.
 
-- **Web** — Set `VITE_MERLIN_WEB_URL` before starting Vite or building. Each URL must point to an adapter serving binary gRPC-Web with CORS for your origin. Remote URLs require HTTPS. Enter optional credentials in Settings. Never include tokens in Vite variables. The stock native gRPC endpoints do not support browser requests.
-- **Desktop** — Start Merlin on loopback port 50052 and Corvus on 50051. Enter the current Google access token or Blackbaud session in Settings. Leave credentials blank for fixtures. Native calls use HTTP/2 directly.
-- **Mobile** — See [native and Expo web setup](mobile/README.md). All clients use the same [LMSpec descriptors and data mapping](mobile/lmspec).
+## Embed the hosted app
 
-Live clients send the current school credential as a per-RPC [LMSpec authorization package](https://github.com/hawk-2/LMSpec/blob/main/docs/authorization.md). Set `VITE_CORVUS_INSTANCE` to match the Corvus deployment (default `hunterschools`). The client owns credential renewal. Blackbaud sign-in and renewal credentials stay in browser local storage until sign-out or expiration. Use trusted endpoints only.
+Serve the built site over HTTPS. Allow only trusted parents in the host's Content-Security-Policy, for example `frame-ancestors 'self' https://portal.example`. Remove any conflicting X-Frame-Options header on the app. The local helper allows same-origin framing only.
 
-[Configure server-side Intelligence and Smart Chat, or deploy the Corvus gateway to Fly.io](server/README.md)
+```html
+<iframe src="https://talon.example/" title="Talon" width="100%" height="800"></iframe>
+```
 
-## Releases
-
-Talon uses one version for the whole repository, tagged `vX.Y.Z`. `0.x` releases are the prototype built before ForgeHacks and are published as pre-releases. The event build starts at `v1.0.0`.
-
-1. Add entries under Unreleased in [CHANGELOG.md](CHANGELOG.md) as you go.
-2. Run `tools/bump-version.sh X.Y.Z`. It sets the version in `mobile/app.json` and `mobile/package.json` and moves the Unreleased entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading. Commit that to the branch you're releasing.
-3. From a clean checkout of that commit, run `tools/release.sh X.Y.Z`. It checks that the changelog and the app version match, prints the release notes and asks before creating the annotated tag. It doesn't push.
-4. Push the tag with `git push origin vX.Y.Z`. The Release workflow publishes the GitHub release with the changelog section and a line saying whether it's a prototype or event build.
-5. Ship it to phones with `mobile/scripts/publish-update.sh "what changed"`. It refuses unless HEAD is the tag, publishes the update as `vX.Y.Z: what changed`, and adds the update group to the GitHub release.
-
-Use a patch version (0.2.1) for fixes and a minor version (0.3.0) for each test-run cycle's new features. Phones show the version they're running in Settings, under App updates.
-
-Run `tools/release-notes.sh vX.Y.Z` to see a tag's notes without the workflow.
-
-When the event rebuild starts at noon ET on December 20, tag its first commit with `git tag -a event-start -m "ForgeHacks build starts"` and push the tag. Every event release then links to the full `event-start` diff.
-
-Every mobile update is a release. See [Publishing an update](mobile/README.md#publishing-an-update).
+With hosted linking configured, enter your username and choose **Copy sign-in link instead** to skip the proxy. Select and copy the link, open it in another tab, then paste the final Blackbaud callback address into the original frame. Keep both addresses private. The attempt expires after ten minutes. Browsers may isolate embedded storage from the standalone site. When browser storage is blocked, the login lasts only until the frame reloads.

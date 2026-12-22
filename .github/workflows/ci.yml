@@ -1,37 +1,22 @@
-name: CI
+name: Production CI
+
 on:
-  pull_request:
   push:
-    branches: [main]
-permissions:
-  contents: read
+  pull_request:
+
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run playwright install --with-deps chromium
-      - run: bazelisk test //:web //:mobile_test //:server_test //:browser_test
-  desktop:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
-      - run: bazelisk test //:desktop_test
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test
+      - run: bun run format:check
+      - run: bun run typecheck
+      - run: bun run build
